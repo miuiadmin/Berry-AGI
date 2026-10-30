@@ -1,0 +1,66 @@
+# ORSI
+
+> 给任何编码 Agent 装上「自我改进」的一层。
+>
+> 项目与产品名：ORSI ｜ 核心能力：RSI ｜ 工程底座：Harness
+
+## 一句话
+
+ORSI 不造 Agent。它把 RSI（Recursive Self-Improvement，递归自我改进）做成一层可安装的 Harness，适配你已经在用的 Claude Code、Codex、DSH、Qoder、WorkBuddy 等 Agent。装上去之后，Agent 在真实任务中积累经验，持续改进自己的提示词、技能、工作流与记忆，并且每一处改动都可评估、可审计、可回滚。
+
+## 为什么不做 Agent
+
+- 市面上的 Agent 已经很好，且由厂商快速迭代；再造一个 Agent 投入大、很难被广泛采用。
+- 用户不想换工具，切换 Agent 的成本远高于给现有 Agent 加一层能力。
+- 真正缺的不是又一个 Agent，而是跟着用户走、跨 Agent 的经验沉淀与自我改进。
+- 现有 Agent 的扩展面（skills、hooks、plugins、MCP、SDK、RPC）已经足够成熟，可以承载一层独立的 harness。
+
+## 边界
+
+| 做 | 不做 |
+|---|---|
+| 可插拔的 RSI 层 | 新的 Agent 或聊天界面 |
+| 适配现有 Agent 的扩展点 | 修改 Agent 二进制、逆向破解 |
+| 经验、技能、评测、演进 | 模型训练、权重与推理服务 |
+| 本地优先、可审计、可回滚 | 静默自我修改 |
+
+## 当前状态
+
+构思期（Pre-alpha）：文档先行，尚无代码。产品名、目标 Agent 名单与命名层级已定；形态组合、首个适配目标与评测方案仍在决策中。
+
+## 文档入口
+
+本项目使用 Curia 2.2 管理文档。放东西之前先读 [Curia 规范](.agents/README.md)。
+
+- [ORSI 立项提案](.agents/plans/2026-10-31-orsi-proposal.md)：定位、目标、成功判据、形态选项与风险。
+- [ORSI 架构草案](.agents/plans/2026-10-31-orsi-architecture.md)：内核分层、适配器契约、RSI 闭环、能力矩阵与资产模型。
+- [ORSI 路线图](.agents/plans/2026-10-31-orsi-roadmap.md)：P0 到 P5 的阶段与退出标准。
+- [ORSI 决策计划](.agents/plans/2026-10-31-orsi-open-decisions.md)：尚未定稿的问题与优先级。
+- [术语表](.agents/GLOSSARY.md)：ORSI、RSI、Harness、Adapter 等统一叫法。
+- [参考项目来源](参考项目/SOURCES.md)：四个参考实现的版本、tag 与注意事项。
+
+## 仓库结构
+
+```text
+orsi/
+├── README.md           # 本文件
+├── AGENTS.md           # 工作区规则；CLAUDE.md 是其符号链接
+├── .agents/            # 制度与过程：plans / research / notes / skills / archive / tools
+├── docs/               # 外部事实与知识（当前无登记）
+├── packages/           # 代码（待建）
+└── 参考项目/           # 只读参考实现（四个钉住版本的源码）
+```
+
+## 参考源码
+
+`参考项目/` 钉住了与本机已安装 CLI 版本一致的参考实现：`deepseek-harness-0.2.1-rc.5/`、`pi-1.1.0/`、`codex-0.163.0/`，以及指向本机还原源码的软链接 `claude-code-999.0.0-restored`。这些目录只读，不受 Curia 管理；来源与版本见 [参考项目/SOURCES.md](参考项目/SOURCES.md)。
+
+## 文档管理
+
+Curia 的四句口诀决定文档归属：没做的进 `plans/`，做完的进 `research/`，为什么进 `notes/`，过时的翻状态或归档；可复用的干法进 `skills/`，外部事实进 `docs/`。改动文档后在仓库根运行：
+
+```bash
+node .agents/tools/check-docs.mjs
+```
+
+提交把关用 `--strict`，安装钩子的方法见 [AGENTS.md](AGENTS.md) 规则 8。
