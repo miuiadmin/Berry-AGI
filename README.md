@@ -36,6 +36,7 @@ ORSI 不造 Agent。它把 RSI（Recursive Self-Improvement，递归自我改进
 - [ORSI 架构草案](.agents/plans/2026-10-31-orsi-architecture.md)：内核分层、适配器契约、RSI 闭环、能力矩阵与资产模型。
 - [ORSI 路线图](.agents/plans/2026-10-31-orsi-roadmap.md)：P0 到 P5 的阶段与退出标准。
 - [ORSI 决策计划](.agents/plans/2026-10-31-orsi-open-decisions.md)：尚未定稿的问题与优先级。
+- [Harness² 深度调研](.agents/research/2026-10-31-harness2-survey.md)：最接近 ORSI 的已发表方法，及其可复用机制与产品缺口。
 - [术语表](.agents/GLOSSARY.md)：ORSI、RSI、Harness、Adapter 等统一叫法。
 - [参考项目来源](参考项目/SOURCES.md)：四个参考实现的版本、tag 与注意事项。
 
@@ -53,7 +54,7 @@ orsi/
 
 ## 参考源码
 
-`参考项目/` 钉住了与本机已安装 CLI 版本一致的参考实现：`deepseek-harness-0.2.1-rc.5/`、`pi-1.1.0/`、`codex-0.163.0/`，以及指向本机还原源码的软链接 `claude-code-999.0.0-restored`。这些目录只读，不受 Curia 管理；来源与版本见 [参考项目/SOURCES.md](参考项目/SOURCES.md)。
+`参考项目/` 钉住了与本机已安装 CLI 版本一致的参考实现（`deepseek-harness-0.2.1-rc.5/`、`pi-1.1.0/`、`codex-0.163.0/`），一份研究参考（`harness2-1cfe254/`），以及指向本机还原源码的软链接 `claude-code-999.0.0-restored`。这些目录只读，不受 Curia 管理；来源与版本见 [参考项目/SOURCES.md](参考项目/SOURCES.md)。
 
 ## 文档管理
 
