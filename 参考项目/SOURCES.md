@@ -55,5 +55,5 @@
 - **无 tag 仓库**：`harness2-1cfe254`、`RSIAgent-4d7ef43`、`rrsi-be50316`、`RSIHub-d655429`、`JevAgentHarness-f293219`、`EvoOntology-c94389b`、`autoresearch-228791f`、`ModularRSI-ed1e545`、`RSIGym-c84f25d`、`HarnessOfHarness-077bf42`、`Life-Harness-4844bbb`、`prime-agent-c6d4da9`、`envharness-fab7d57`、`ReviewBench-228f2a8`、`RSI-Anything-8ba44cd`、`aibuildai-llm-posttrain-agent-c8bd734`、`Data-Insight-Agent-With-Ontology-f9e7cd7` 用短提交作为版本标识；其中 `HarnessOfHarness-077bf42` 与 `prime-agent-c6d4da9` 的实际 HEAD 与最初候选提交不同，以目录名为准。
 - **稀疏克隆**：`OpenResearch-0.2.23`（agent-skills、src、docs）、`hindsight-1.1.0`（hindsight-api、hindsight-clients、skills、hindsight-system-evals）、`Raven-0.2.6`（agents、evolver、benchmarks、bridge）、`agno-3.1.12`（cookbook/frameworks/harness_teams、cookbook/frameworks/harness_workflows）；其余为完整工作树。
 - **许可证注意**：`karpathy/autoresearch` 无许可证；`tianputao/Data-Insight-Agent-With-Ontology` 无 LICENSE；`Tencent/teamai-cli`、`PrimeIntellect-ai/prime-agent`、`evolvent-ai/RSIGym` 的 GitHub API 返回 NOASSERTION，使用前需确认；`IQuestLab/ModularRSI` 主仓 Apache-2.0，但核心贡献标注 CC BY-NC 4.0，只能作研究参考；`claude-code-999.0.0-restored` 为非官方还原源码，版权归 Anthropic。
-- **占用**：约 2.4GB（大型数据目录主要在 ModularRSI、Life-Harness、HarnessOfHarness、RSIGym、HiRoute）。
+- **占用**：约 2.5GB（大型数据目录主要在 ModularRSI、Life-Harness、HarnessOfHarness、RSIGym、HiRoute）。
 - **与 Git 的关系**：`参考项目/` 下的克隆与软链接全部被 `.gitignore` 排除，只有本文件与 `.agents/` 下的目录文档随仓库提交。

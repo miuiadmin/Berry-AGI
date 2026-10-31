@@ -47,7 +47,7 @@ Updated: 2026-10-31
 | 31 | [参数错误（文章不可用）](https://mp.weixin.qq.com/s/X7JOXiIbLPf5bhXoleFag) | unknown | — | Other | none | 不可用 |
 | 32 | [JevAgentHarness: Benchmarking, Deploying and T…](https://mp.weixin.qq.com/s/r9DgNwwjF5CYPZ_bX0eqXw) | JevAgentHarness | [JevAgentHarness/JevAgentHarness](https://github.com/JevAgentHarness/JevAgentHarness) | Harness | high | 已克隆 `JevAgentHarness-f293219` |
 | 33 | [OpenResearch：将你的AI变成研究智能体](https://mp.weixin.qq.com/s/s5eVplIwvvOlGFrJ56oQtg) | OpenResearch | [alphaXiv/OpenResearch](https://github.com/alphaXiv/OpenResearch) | Harness | medium | 已克隆 `OpenResearch-0.2.23` |
-| 34 | [Pi 1.4.0 的「队列化」到底在改什么：Codemode worker 排队机制的原理、…](https://mp.weixin.qq.com/s/_viQg04nO8K-6q9CMrYfGw) | Pi (pi coding agent) | [earendil-works/pi](https://github.com/earendil-works/pi) | Harness | medium | 仅登记 |
+| 34 | [Pi 1.4.0 的「队列化」到底在改什么：Codemode worker 排队机制的原理、…](https://mp.weixin.qq.com/s/_viQg04nO8K-6q9CMrYfGw) | Pi (pi coding agent) | [earendil-works/pi](https://github.com/earendil-works/pi) | Harness | medium | 已克隆（既有）`pi-1.1.0` |
 | 35 | [open-dots 把编码任务丢进沙箱，dots平替](https://mp.weixin.qq.com/s/MYkX5wyQRz6Hnl2xE7W6dA) | open-dots（现更名 Open Duet / open-duet） | [Anil-matcha/open-duet](https://github.com/Anil-matcha/open-duet) | Workflow | medium | 仅登记 |
 | 36 | [HiRoute：AI 智能路由与协作引擎](https://mp.weixin.qq.com/s/7pxjDESKhLJxYk7CIdeZEg) | HiRoute | [higress-group/HiRoute](https://github.com/higress-group/HiRoute) | Infra | medium | 已克隆 `HiRoute-0.3.1` |
 | 37 | [Agno v3.1.11 发布：Harness Agent 入队](https://mp.weixin.qq.com/s/SLDkUxX6yBysQKY9GjVSiA) | Agno | [agno-agi/agno](https://github.com/agno-agi/agno) | Workflow | medium | 已克隆 `agno-3.1.12` |
