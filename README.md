@@ -56,7 +56,7 @@ orsi/
 
 ## 参考源码
 
-`参考项目/` 钉住了与本机已安装 CLI 版本一致的参考实现（`deepseek-harness-0.2.1-rc.5/`、`pi-1.1.0/`、`codex-0.163.0/`），以及 34 个研究参考（方法论、RSI、记忆、评测、工作流与适配器，完整清单见 [参考项目/SOURCES.md](参考项目/SOURCES.md)），外加指向本机还原源码的软链接 `claude-code-999.0.0-restored`。这些目录只读，不受 Curia 管理；逐篇来源与入库状态见 [微信 Agent 语料目录](.agents/research/2026-10-31-wechat-corpus-catalog.md)。
+`参考项目/` 钉住了与本机已安装 CLI 版本一致的参考实现（`deepseek-harness-0.2.1-rc.5/`、`pi-1.1.0/`、`codex-0.163.0/`），以及 44 个研究参考（方法论、RSI、记忆、评测、工作流与适配器，完整清单见 [参考项目/SOURCES.md](参考项目/SOURCES.md)），外加指向本机还原源码的软链接 `claude-code-999.0.0-restored`。这些目录只读，不受 Curia 管理；逐篇来源与入库状态见 [微信 Agent 语料目录](.agents/research/2026-10-31-wechat-corpus-catalog.md)。
 
 ## 文档管理
 

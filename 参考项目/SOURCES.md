@@ -52,12 +52,22 @@
 | `skillcorpus-0.4.0/` | [EverMind-AI/SkillCorpus](https://github.com/EverMind-AI/SkillCorpus) | 0.4.0 | v0.4.0 / 7b3a0ea | Apache-2.0 | 3.8M |
 | `open-duet-0.7.0/` | [Anil-matcha/open-duet](https://github.com/Anil-matcha/open-duet) | 0.7.0 | v0.7.0 / b2e462b | Apache-2.0 | 13M |
 | `agentic-harness-engineering-182ea06/` | [china-qijizhifeng/agentic-harness-engineering](https://github.com/china-qijizhifeng/agentic-harness-engineering) | 182ea06 | 无 tag / 182ea06 | MIT | 7.5M |
+| `skillopt-0.2.0/` | [microsoft/SkillOpt](https://github.com/microsoft/SkillOpt) | 0.2.0 | v0.2.0 / e4ea6a6 | MIT | 5.5M |
+| `superpowers-7.0.1/` | [obra/superpowers](https://github.com/obra/superpowers) | 7.0.1 | v7.0.1 / 2ce8aa1 | MIT | 2.7M |
+| `memos-2.0.34/` | [MemTensor/MemOS](https://github.com/MemTensor/MemOS) | 2.0.34 | v2.0.34 / 41bf5c7 | Apache-2.0 | 97M |
+| `harbor-0.25.0/` | [harbor-framework/harbor](https://github.com/harbor-framework/harbor) | 0.25.0 | v0.25.0 / fdba28f | Apache-2.0 | 145M |
+| `everalgo-7398133/` | [EverMind-AI/EverAlgo](https://github.com/EverMind-AI/EverAlgo) | 7398133 | 无 tag / 7398133 | Apache-2.0 | 8.4M |
+| `everme-0.33.14/` | [EverMind-AI/EverMe](https://github.com/EverMind-AI/EverMe) | 0.33.14 | v0.33.14 / e77806c | Apache-2.0 | 4.9M |
+| `evermembench-e10b3d5/` | [EverMind-AI/EverMemBench](https://github.com/EverMind-AI/EverMemBench) | e10b3d5 | 无 tag / e10b3d5 | 无 LICENSE | 508K |
+| `evoagentbench-948a172/` | [EverMind-AI/EvoAgentBench](https://github.com/EverMind-AI/EvoAgentBench) | 948a172 | 无 tag / 948a172 | MIT | 1.5M |
+| `hypermem-15c7009/` | [EverMind-AI/HyperMem](https://github.com/EverMind-AI/HyperMem) | 15c7009 | 无 tag / 15c7009 | Apache-2.0 | 780K |
+| `evermind-plugins-3318dc1/` | [EverMind-AI/Plugins](https://github.com/EverMind-AI/Plugins) | 3318dc1 | 无 tag / 3318dc1 | Apache-2.0 | 3.0M |
 
 ## 说明
 
 - **浅克隆**：全部为 `git clone --depth 1`，目录即版本。切换到其他版本：`git fetch --depth 1 origin tag <新tag> && git checkout FETCH_HEAD`。
-- **无 tag 仓库**：`harness2-1cfe254`、`RSIAgent-4d7ef43`、`rrsi-be50316`、`RSIHub-d655429`、`JevAgentHarness-f293219`、`EvoOntology-c94389b`、`autoresearch-228791f`、`ModularRSI-ed1e545`、`RSIGym-c84f25d`、`HarnessOfHarness-077bf42`、`Life-Harness-4844bbb`、`prime-agent-c6d4da9`、`envharness-fab7d57`、`ReviewBench-228f2a8`、`RSI-Anything-8ba44cd`、`aibuildai-llm-posttrain-agent-c8bd734`、`Data-Insight-Agent-With-Ontology-f9e7cd7`、`agentic-harness-engineering-182ea06` 用短提交作为版本标识；其中 `HarnessOfHarness-077bf42` 与 `prime-agent-c6d4da9` 的实际 HEAD 与最初候选提交不同，以目录名为准。
+- **无 tag 仓库**：`harness2-1cfe254`、`RSIAgent-4d7ef43`、`rrsi-be50316`、`RSIHub-d655429`、`JevAgentHarness-f293219`、`EvoOntology-c94389b`、`autoresearch-228791f`、`ModularRSI-ed1e545`、`RSIGym-c84f25d`、`HarnessOfHarness-077bf42`、`Life-Harness-4844bbb`、`prime-agent-c6d4da9`、`envharness-fab7d57`、`ReviewBench-228f2a8`、`RSI-Anything-8ba44cd`、`aibuildai-llm-posttrain-agent-c8bd734`、`Data-Insight-Agent-With-Ontology-f9e7cd7`、`agentic-harness-engineering-182ea06`、`everalgo-7398133`、`evermembench-e10b3d5`、`evoagentbench-948a172`、`hypermem-15c7009`、`evermind-plugins-3318dc1` 用短提交作为版本标识；其中 `HarnessOfHarness-077bf42` 与 `prime-agent-c6d4da9` 的实际 HEAD 与最初候选提交不同，以目录名为准。
 - **稀疏克隆**：`OpenResearch-0.2.23`（agent-skills、src、docs）、`hindsight-1.1.0`（hindsight-api、hindsight-clients、skills、hindsight-system-evals）、`Raven-0.2.6`（agents、evolver、benchmarks、bridge）、`agno-3.1.12`（cookbook/frameworks/harness_teams、cookbook/frameworks/harness_workflows）；其余为完整工作树。
 - **许可证注意**：`karpathy/autoresearch` 无许可证；`tianputao/Data-Insight-Agent-With-Ontology` 无 LICENSE；`Tencent/teamai-cli`、`PrimeIntellect-ai/prime-agent`、`evolvent-ai/RSIGym` 的 GitHub API 返回 NOASSERTION，使用前需确认；`IQuestLab/ModularRSI` 主仓 Apache-2.0，但核心贡献标注 CC BY-NC 4.0，只能作研究参考；`claude-code-999.0.0-restored` 为非官方还原源码，版权归 Anthropic。
-- **占用**：约 2.6GB（大型数据目录主要在 ModularRSI、Life-Harness、HarnessOfHarness、RSIGym、HiRoute）。
+- **占用**：约 3.0GB（大型数据目录主要在 ModularRSI、Life-Harness、HarnessOfHarness、RSIGym、HiRoute、Harbor、MemOS）。
 - **与 Git 的关系**：`参考项目/` 下的克隆与软链接全部被 `.gitignore` 排除，只有本文件与 `.agents/` 下的目录文档随仓库提交。

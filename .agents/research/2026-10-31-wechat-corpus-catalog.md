@@ -4,7 +4,7 @@ Type: reference
 Status: current
 Updated: 2026-10-31
 
-一句话说明：登记本批 47 篇微信文章、42 个主项目、30 个已克隆仓库（含 4 个补漏仓库）与 22 项仅登记资料，作为 ORSI 的检索目录；本批只做登记，不做深度研究。
+一句话说明：登记本批 47 篇微信文章、42 个主项目、40 个已克隆仓库（30 个文章相关 + 10 个关联组件）与 22 项仅登记资料，作为 ORSI 的检索目录；本批只做登记，不做深度研究。
 
 ## 事实映射
 
@@ -97,6 +97,23 @@ Updated: 2026-10-31
 | `open-duet-0.7.0/` | [Anil-matcha/open-duet](https://github.com/Anil-matcha/open-duet) | v0.7.0 | Apache-2.0 | 13M | 35 |
 | `agentic-harness-engineering-182ea06/` | [china-qijizhifeng/agentic-harness-engineering](https://github.com/china-qijizhifeng/agentic-harness-engineering) | 182ea06 | MIT | 7.5M | 2 |
 
+### 关联项目补录（非文章主仓）
+
+这些仓库不是文章 1 到 47 的主项目仓库，而是主项目 README、正文或组件清单中提到的组件、基线或对比系统；审计时按「与 ORSI 直接相关、开源、体量可接受」补克隆。
+
+| 文件夹 | 仓库 | 版本 | 许可证 | 大小 | 关联文章 |
+|---|---|---|---|---|---|
+| `skillopt-0.2.0/` | [microsoft/SkillOpt](https://github.com/microsoft/SkillOpt) | v0.2.0 | MIT | 5.5M | 41（提及） |
+| `superpowers-7.0.1/` | [obra/superpowers](https://github.com/obra/superpowers) | v7.0.1 | MIT | 2.7M | 2（工具链来源） |
+| `memos-2.0.34/` | [MemTensor/MemOS](https://github.com/MemTensor/MemOS) | v2.0.34 | Apache-2.0 | 97M | 38（对比） |
+| `harbor-0.25.0/` | [harbor-framework/harbor](https://github.com/harbor-framework/harbor) | v0.25.0 | Apache-2.0 | 145M | 23、43（提及） |
+| `everalgo-7398133/` | [EverMind-AI/EverAlgo](https://github.com/EverMind-AI/EverAlgo) | 7398133 | Apache-2.0 | 8.4M | 28（组件） |
+| `everme-0.33.14/` | [EverMind-AI/EverMe](https://github.com/EverMind-AI/EverMe) | v0.33.14 | Apache-2.0 | 4.9M | 28（组件） |
+| `evermembench-e10b3d5/` | [EverMind-AI/EverMemBench](https://github.com/EverMind-AI/EverMemBench) | e10b3d5 | 无 LICENSE | 508K | 28（组件） |
+| `evoagentbench-948a172/` | [EverMind-AI/EvoAgentBench](https://github.com/EverMind-AI/EvoAgentBench) | 948a172 | MIT | 1.5M | 28（组件） |
+| `hypermem-15c7009/` | [EverMind-AI/HyperMem](https://github.com/EverMind-AI/HyperMem) | 15c7009 | Apache-2.0 | 780K | 28（组件） |
+| `evermind-plugins-3318dc1/` | [EverMind-AI/Plugins](https://github.com/EverMind-AI/Plugins) | 3318dc1 | Apache-2.0 | 3.0M | 28（组件） |
+
 ### 仅登记、不克隆
 
 | 项目或仓库 | 原因 |
@@ -134,7 +151,7 @@ Updated: 2026-10-31
 - 抓取：47 篇中 35 篇服务端直出，12 篇为分享页，用浏览器渲染补齐；1 篇不可用。
 - 登记 workflow：47 个轻量登记 agent 各读一篇本地原文，提取项目、组织、仓库、类别、摘要、相关性、克隆建议；1 个综合 agent 按仓库与项目去重，生成克隆与登记清单。共 48 个 agent，0 错误。
 - 仓库核对：对文章出现的 23 个 GitHub 链接与 workflow 补充的候选仓库用 `gh api` 核对存在、stars、license、默认分支、最后推送、大小与 tag；26 个克隆候选全部核对后才执行克隆。
-- 克隆：30 个仓库按 tag 或提交钉版，全部 `--depth 1`；其中 OpenResearch、Hindsight、Raven、Agno 使用稀疏克隆，仅取与 ORSI 相关的目录。首轮 26 个，补漏审计追加 EverOS、SkillCorpus、open-duet、Agentic Harness Engineering 4 个。克隆位于 `参考项目/`，被 `.gitignore` 排除，只有本目录与 [SOURCES.md](../../参考项目/SOURCES.md) 随仓库提交。
+- 克隆：40 个仓库按 tag 或提交钉版，全部 `--depth 1`；其中 OpenResearch、Hindsight、Raven、Agno 使用稀疏克隆，仅取与 ORSI 相关的目录。首轮 26 个，补漏审计追加 EverOS、SkillCorpus、open-duet、Agentic Harness Engineering 4 个，关联项目再补 SkillOpt、superpowers、MemOS、Harbor 与 6 个 EverMind 组件。克隆位于 `参考项目/`，被 `.gitignore` 排除，只有本目录与 [SOURCES.md](../../参考项目/SOURCES.md) 随仓库提交。
 - 本文是目录与元数据，不是效果验证；具体结论见 [Harness² 深度调研](2026-10-31-harness2-survey.md) 与 [Agent 工作流与 RSI 生态调研](2026-10-31-agent-workflow-and-rsi-landscape.md)。
 
 ## 结论
@@ -171,12 +188,16 @@ Updated: 2026-10-31
 
 ## 补漏审计（2026-10-31）
 
-- 审计方法：从 47 篇原文、HTML 与 workflow 记录中提取全部 GitHub 链接，与 [SOURCES.md](../../参考项目/SOURCES.md) 逐一比对；同时检查克隆仓库的 `.gitmodules` 与 README 中的组件外链。
-- 补克隆 4 个：EverOS、SkillCorpus（Raven 的记忆与技能组件）、open-duet（文章 35 的项目，原名 open-dots）、Agentic Harness Engineering（Life-Harness 的集成子模块，AHE 官方实现）。
-- 有意不克隆：CopilotKit/AG-UI（前端 SDK 与协议，体量大）、PilotDeck（AGPL）、spring-ai-alibaba（Java 企业框架，约 232MB）、open-ontologies（约 233MB）、fusepoint/mournlight/focusboard（HoH 的游戏 demo，无许可证）、mem0/graphiti/letta（文章 38 的对比项）、JEPA-Anything（RSI-Anything 前序工作）、RLVE/agent-world-model（文章 29 的其它论文）、ScriptMem/knowledge-base/inference-agent（次要或依赖）、owlready2（依赖）、Awesome-RSI-Research（清单）、DeLoop（仅项目页）。
+- 审计方法：从 47 篇原文、HTML 与 workflow 记录中提取全部 GitHub 链接，与 [SOURCES.md](../../参考项目/SOURCES.md) 逐一比对；同时扫描克隆仓库的 `.gitmodules`、README、CONTEXT 与 docs 中的组件外链。
+- 文章主仓补克隆 4 个：EverOS、SkillCorpus（Raven 的记忆与技能组件）、open-duet（文章 35 的项目，原名 open-dots）、Agentic Harness Engineering（Life-Harness 的集成子模块，AHE 官方实现）。
+- 关联项目补克隆 10 个：SkillOpt、superpowers、MemOS、Harbor，以及 EverMind 的 EverAlgo、EverMe、EverMemBench、EvoAgentBench、HyperMem、Plugins。它们不是文章主仓，但与 ORSI 的技能优化、记忆与自进化评测直接相关。
+- 稀疏目录补齐：Raven 增加 `raven/`、`plugins-dist/`、`skills/`；Hindsight 增加 `hindsight-integrations/`、`hindsight-cli/`；Agno 增加 `libs/agno/`。
+- 命名提及但未单独建仓：OpenClaw（约 11.9GB）、Hermes Agent（约 1.38GB）、OpenCode（约 618MB）是文章中的基线或对比系统，只登记不克隆；SkillOpt、MemOS、Harbor 已作为关联组件补克隆。
+- 有意不克隆：CopilotKit/AG-UI（前端 SDK 与协议，体量大）、PilotDeck（AGPL）、spring-ai-alibaba（Java 企业框架，约 232MB）、open-ontologies（约 233MB）、fusepoint/mournlight/focusboard（HoH 的游戏 demo，无许可证）、mem0/graphiti/letta（文章 38 的对比项）、JEPA-Anything（RSI-Anything 前序工作）、RLVE/agent-world-model（文章 29 的其它论文）、ScriptMem（CC BY-NC 4.0 的记忆评测基准，不是实现）、knowledge-base/inference-agent（次要或依赖）、owlready2（依赖）、Awesome-RSI-Research（清单）、DeLoop（仅项目页）。
 - 子模块：Life-Harness 的 `AgentBench/data/alfworld_repo` 与 `WebShop` 是评测环境，未初始化；`integrations/agentic-harness-engineering` 已单独克隆；`NexAU` 的 GitHub 链接返回 404。
 - 链接噪声：`PrimeIntellect-ai/prime-agentcd` 是原文笔误，`repos/review-bench` 与 `yourorg/yourrepo` 是排版占位，均不当作仓库。
 - 非 GitHub 代码仓：本批原文未发现 GitLab、Gitee、HuggingFace 的仓库链接。
+- 不可用文章：文章 31（`X7JOXiIbLPf5bhXoleFag`）返回“参数错误”，搜狗与 Bing 均未索引该 ID，无法恢复标题或项目。
 
 ## 维护方式
 
