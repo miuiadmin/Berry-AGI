@@ -37,6 +37,8 @@ ORSI 不造 Agent。它把 RSI（Recursive Self-Improvement，递归自我改进
 - [ORSI 路线图](.agents/plans/2026-10-31-orsi-roadmap.md)：P0 到 P5 的阶段与退出标准。
 - [ORSI 决策计划](.agents/plans/2026-10-31-orsi-open-decisions.md)：尚未定稿的问题与优先级。
 - [Harness² 深度调研](.agents/research/2026-10-31-harness2-survey.md)：最接近 ORSI 的已发表方法，及其可复用机制与产品缺口。
+- [Agent 工作流与 RSI 生态调研](.agents/research/2026-10-31-agent-workflow-and-rsi-landscape.md)：四篇微信文章与五个项目的核验结论。
+- [微信 Agent 语料目录（2026-10-31 批次）](.agents/research/2026-10-31-wechat-corpus-catalog.md)：47 篇文章、42 个项目、26 个已克隆仓库的检索目录。
 - [术语表](.agents/GLOSSARY.md)：ORSI、RSI、Harness、Adapter 等统一叫法。
 - [参考项目来源](参考项目/SOURCES.md)：四个参考实现的版本、tag 与注意事项。
 
@@ -54,7 +56,7 @@ orsi/
 
 ## 参考源码
 
-`参考项目/` 钉住了与本机已安装 CLI 版本一致的参考实现（`deepseek-harness-0.2.1-rc.5/`、`pi-1.1.0/`、`codex-0.163.0/`），研究参考（`harness2-1cfe254/`、`spec-kit-1.2.5/`、`spec-superflow-2.1.0/`、`RSIAgent-4d7ef43/`），以及指向本机还原源码的软链接 `claude-code-999.0.0-restored`。这些目录只读，不受 Curia 管理；来源与版本见 [参考项目/SOURCES.md](参考项目/SOURCES.md)。
+`参考项目/` 钉住了与本机已安装 CLI 版本一致的参考实现（`deepseek-harness-0.2.1-rc.5/`、`pi-1.1.0/`、`codex-0.163.0/`），以及 30 个研究参考（方法论、RSI、记忆、评测、工作流与适配器，完整清单见 [参考项目/SOURCES.md](参考项目/SOURCES.md)），外加指向本机还原源码的软链接 `claude-code-999.0.0-restored`。这些目录只读，不受 Curia 管理；逐篇来源与入库状态见 [微信 Agent 语料目录](.agents/research/2026-10-31-wechat-corpus-catalog.md)。
 
 ## 文档管理
 

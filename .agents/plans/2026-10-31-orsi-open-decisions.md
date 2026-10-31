@@ -14,6 +14,7 @@ Updated: 2026-10-31
 
 - [Harness² 深度调研](../research/2026-10-31-harness2-survey.md)
 - [Agent 工作流与 RSI 生态调研](../research/2026-10-31-agent-workflow-and-rsi-landscape.md)
+- [微信 Agent 语料目录（2026-10-31 批次）](../research/2026-10-31-wechat-corpus-catalog.md)
 
 两份调研只提供候选机制与证据，不构成决定；下列未完成事项仍全部待定，未选择任何路线。
 
