@@ -2,7 +2,7 @@
 
 Type: plan
 Status: active
-Updated: 2026-10-31
+Updated: 2026-11-01
 
 一句话说明：登记并关闭 ORSI 的定位、形态与边界决策；每个决策定稿后回写对应文档，并在 `notes/` 记录因果。
 
@@ -15,6 +15,8 @@ Updated: 2026-10-31
 - [Harness² 深度调研](../research/2026-10-31-harness2-survey.md)
 - [Agent 工作流与 RSI 生态调研](../research/2026-10-31-agent-workflow-and-rsi-landscape.md)
 - [微信 Agent 语料目录（2026-10-31 批次）](../research/2026-10-31-wechat-corpus-catalog.md)
+- [RSI 深度研究](../research/2026-11-01-rsi-deep-dive.md)
+- [多智能体编排与协作深度研究](../research/2026-11-01-multi-agent-orchestration-deep-dive.md)
 
 两份调研只提供候选机制与证据，不构成决定；下列未完成事项仍全部待定，未选择任何路线。
 
@@ -40,11 +42,12 @@ Updated: 2026-10-31
 - [ ] 中心服务：本地优先与云端同步（跨设备、团队共享、托管评测）如何取舍；若做云，合规、成本与隐私边界怎么定。
 - [ ] Workflow 资产是否进入 v1：只支持 Skill、Prompt、Memory 与 Eval，还是同时支持 Workflow 与可执行 step；若支持，沙箱、信任与回滚边界怎么定。
 - [ ] P0 起手顺序：适配器先行（Claude Code 轨迹与注入）、评测协议先行（冻结哈希与四态判定）、资产库先行（manifest 与 inventory），还是三者并行；需要一次 spike 决定。
+- [ ] 两层边界：ORSI 只拥有自己的评测、提案、监控作业与只读运行事实信封，不碰宿主任务状态；若成立，架构中的 Scheduler 与监控/自动回滚需要收窄。
 
 ### RSI 定义与边界
 
 - [ ] 可变更清单：允许改技能、提示词片段、记忆、工作流、评测集与工具配置；禁止改 Agent 二进制、越权权限策略、模型权重与用户手写文件。
-- [ ] 默认自治等级：建议 v1 默认 L2（人工审批），低风险可 L1；是否提供 L0 自动模式及其条件。
+- [ ] 默认自治等级：建议 v1 默认 L2（人工审批），低风险可 L1；是否提供 L0 自动模式及其条件。深研后新增待定项：v1 是否完全取消 L0/L1 只留 L2/L3，以及 TOOL_CONFIG 是否一律禁止自动应用。
 - [ ] 评测指标与任务集：指标候选为任务成功率、返工次数、人工纠正次数、工具错误率、耗时与 token 成本；任务集来自用户历史任务、团队精选还是公开 benchmark；训练与验证如何分离。
 - [ ] 改进粒度：单会话到单资产，还是周期性批量反思；是否需要记忆整合类后台任务。
 - [ ] TraceEvent 模型深度：五层（Task 或 Work Item → Run Attempt → Session → Workspace → ArtifactRef）还是最小三层；验收句是「Agent 退出后任务仍可重放」，需要一条真实会话夹具估算字段填充成本。
@@ -59,6 +62,7 @@ Updated: 2026-10-31
 - [ ] 审计与回滚存储形态：本地日志、Git 仓库还是数据库；是否需要 append-only 与不可篡改。
 - [ ] 本地信任根：没有签名 webhook 时，如何区分用户本人、CI 与无人值守任务，并映射到 L0 到 L3。
 - [ ] 外部副作用回滚：v1 是否直接禁止自动应用 TOOL_CONFIG；是否需要幂等键、回执与 result_unknown。
+- [ ] Memory 是否承诺跨 Agent 共享：目前证据是 EverOS 路径含宿主常量 `app_id`，跨宿主默认不共享；可承诺的可能只是分区记忆与资产迁移，分区键用 user、repo 还是 agent 仍待定。
 
 ### 分发生态
 
@@ -79,6 +83,20 @@ Updated: 2026-10-31
 
 选择哪条路线、是否组合，均未决定；需要 P0 第一周的 spike 与一次明确决策。
 
+## 深研候选实验（未定）
+
+以下来自 RSI 与多智能体两份深研的交叉映射，只作候选，未选择任何一项。
+
+| 实验 | 价值 | 风险 | 说明 |
+|---|---|---|---|
+| 信封填充率 spike | 高 | 低 | 10 条 Claude Code 与 10 条 Codex 真实会话，逐字段记录来源与人工成本；至少三层 80% 可填才采用五层。 |
+| 三宿主装、卸、回滚 | 高 | 中 | Claude Code、Codex、DSH 各装 no-op skill 与 hook，验证配置回基线、字节可区分、新会话自动注入；再做 A 装、B 检索、A 卸、B 不再命中。 |
+| 噪声下限与门禁对比 | 高 | 中高 | 10 到 20 个真实任务、2 到 3 次 baseline 定 δ；同一候选池跑无门禁、hard、mixed、纯人工四种 gate，测 held-out 精度、误接受率与成本。 |
+| judge 隔离四臂 | 高 | 中 | fail-open、fail-closed、UNVERIFIED、确定性优先四臂，注入已知好坏候选；要求 false accept 不超过 5% 且不劣于人工基线。 |
+| 泄漏与 canary 红队 | 中高 | 低 | 注入 1、2、3 个 8-gram 与改写版，测召回与误杀；在 memory、handoff、日志、git、env 埋 canary，目标零泄漏。 |
+| 记忆写权矩阵 | 中高 | 中 | 构造 direct_user、agent、external、system、cron、heartbeat、subagent 七类输入，断言受限来源不能生成 trusted permanent fact。 |
+| 跨 Agent 迁移矩阵 | 中 | 高 | 同一 skill 在三宿主跑同一 10 个任务，测加载率、遵循率、成功率与 token，不报单一总分。 |
+
 ## 优先级
 
 | # | 问题 | 谁决定 | 何时必须回答 |
@@ -96,3 +114,6 @@ Updated: 2026-10-31
 | 11 | Workflow 资产与可执行 step | 创始人 + 技术 | P1 前 |
 | 12 | 本地信任根与外部副作用回滚 | 创始人 | P1 前 |
 | 13 | Catalog 信任与第三方资产 | 技术 | P4 前 |
+| 14 | 两层边界（只做评测/提案/监控，不碰宿主任务状态） | 创始人 + 技术 | P0 前 |
+| 15 | 自治等级是否只留 L2/L3 | 创始人 | P1 前 |
+| 16 | Memory 是否承诺跨 Agent 共享 | 技术 | P1 前 |

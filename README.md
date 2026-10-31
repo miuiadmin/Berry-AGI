@@ -38,6 +38,8 @@ ORSI 不造 Agent。它把 RSI（Recursive Self-Improvement，递归自我改进
 - [ORSI 决策计划](.agents/plans/2026-10-31-orsi-open-decisions.md)：尚未定稿的问题与优先级。
 - [Harness² 深度调研](.agents/research/2026-10-31-harness2-survey.md)：最接近 ORSI 的已发表方法，及其可复用机制与产品缺口。
 - [Agent 工作流与 RSI 生态调研](.agents/research/2026-10-31-agent-workflow-and-rsi-landscape.md)：四篇微信文章与五个项目的核验结论。
+- [RSI 深度研究](.agents/research/2026-11-01-rsi-deep-dive.md)：40 个参考仓库上的 RSI 工程骨架、保留规则、记忆与评测协议。
+- [多智能体编排与协作深度研究](.agents/research/2026-11-01-multi-agent-orchestration-deep-dive.md)：编排契约、角色分权、裁判隔离、跨 Agent 分发与协作。
 - [微信 Agent 语料目录（2026-10-31 批次）](.agents/research/2026-10-31-wechat-corpus-catalog.md)：47 篇文章、42 个项目、26 个已克隆仓库的检索目录。
 - [术语表](.agents/GLOSSARY.md)：ORSI、RSI、Harness、Adapter 等统一叫法。
 - [参考项目来源](参考项目/SOURCES.md)：四个参考实现的版本、tag 与注意事项。
