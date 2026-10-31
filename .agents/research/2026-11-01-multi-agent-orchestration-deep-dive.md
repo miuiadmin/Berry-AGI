@@ -66,7 +66,7 @@ ORSI 的第二重点是多智能体编排与协作。本调研回答：
 
 | 资产 | Claude Code | Codex | DSH | Qoder | WorkBuddy |
 |---|---|---|---|---|---|
-| skills | `.claude/skills` | `.codex/skills` 与 `.agents/skills` | `.dsh/skills` 与 `.agents/skills` | Qoder CLI 用 `.qoder/skills`；IDE 待核实 | 待实机；5.7+ 用 `.workbuddy-ai/` |
+| skills | `.claude/skills` | `.codex/skills` 与 `.agents/skills` | `.dsh/skills` 与 `.agents/skills` | Qoder Desktop 0.4.11 已装；skills 根待手测；IDE/CLI 未装 | 待实机；5.7+ 用 `.workbuddy-ai/` |
 | rules | `.claude/rules` | 用户级 `AGENTS.md`；项目级走 hook | 用户级 `AGENTS.md`；项目级 session-start hook | `.qoder/rules` | `.workbuddy/rules`（assumed） |
 | hooks | `.claude/settings.json` | `.codex/hooks.json` | `dsh-hooks` 适配器 | `.qoder/settings.json` | `.workbuddy/settings.json`（assumed） |
 | MCP | `.mcp.json` 或 `.claude.json` | `.codex/config.toml` | `dsh-mcp-client` | Qoder settings（Claude 格式） | 首存在读三个候选文件（buddy） |
@@ -78,7 +78,7 @@ ORSI 的第二重点是多智能体编排与协作。本调研回答：
 - 只有 teamai 与 spec-kit 用内容哈希判断卸载；SkillsGate 按名字递归删除，SkillCorpus 按 identity marker `rmtree`。把「字节账本」说成四者共同点是错的。
 - `.agents/skills` 已是事实上的跨 harness 共享目录：Muse、Codex、spec-kit 的 DSH 都读它。它只是发现路径，不是跨 Agent 记忆。
 - superpowers 的 manifest 是提交在仓库里的，不是安装时生成；只有 Muse 枚举 15 个 skill，Claude plugin 既无 skills 也无 hooks；Muse 的 session-start 输出嵌套 `hookSpecificOutput.additionalContext`，与 Claude Code 同形，只有 Copilot 或未知平台走顶层 `additionalContext`。
-- Qoder 要区分 IDE 与 CLI；WorkBuddy 5.7+ 有新根 `.workbuddy-ai/`，旧矩阵只写 `.workbuddy/settings.json` 会漏掉升级迁移面。
+- Qoder 要分 Desktop、IDE 与 CLI：本机 0.4.11 是 Qoder Desktop（`com.qoder.app`），不是 IDE 或 CLI；Desktop 的 skills 根与 hook 投递待手测，IDE 与 CLI 均未安装。WorkBuddy 5.7+ 有新根 `.workbuddy-ai/`，旧矩阵只写 `.workbuddy/settings.json` 会漏掉升级迁移面。
 - EverOS 的路径是 `<app_id>/<project_id>/users/<uid>/`，`app_id` 是宿主常量；同一仓库的 worktree 共享 project，但跨宿主默认不共享记忆。Raven 0.2.6 源码里找不到「共享组记忆」，不能把它当已实现机制。
 - HL-Mem 对 `config.version` 有窄范围 latest-wins；默认冲突是 `l0_only` 与 `manual_required`，内置 LLM conflict judge 已退役。把「灰区默认交给 LLM 审计」当仲裁层是错的。
 
@@ -145,7 +145,7 @@ ORSI 的第二重点是多智能体编排与协作。本调研回答：
 - Memory 是否承诺跨 Agent 共享，还是只做分区记忆与资产迁移？分区键用 user、repo 还是 agent（决策 #10）。
 - 资产格式取每宿主原生清单加渲染层，还是统一 manifest 加降级（决策 #11）？Workflow 是否进 v1、可执行 step 是否单列 primitive？
 - 共享记忆与多 Agent 协作是否进 v1：Raven 0.2.6 找不到「共享组记忆」，EverOS 跨宿主默认不共享，目前没有可信效果证据。
-- WorkBuddy 与 Qoder 的 hooks、MCP、memory 面证据最弱；谁实机验证、结果写回哪份文档。
+- WorkBuddy 与 Qoder 的 hooks、MCP、memory 面证据最弱；实机探测结果见 [宿主能力探测与评测仪器化](2026-11-01-host-probe-and-eval-instrumentation.md)。
 
 ### 证据缺口
 
@@ -173,6 +173,6 @@ ORSI 的第二重点是多智能体编排与协作。本调研回答：
 
 - 本文基于 40 个参考仓库、47 篇语料与 15 个研究 agent 的静态阅读；没有运行多智能体系统，也没有在真实用户任务上验证。
 - 多数参考实现是研究代码或厂商模板，不是产品；许可证与商用边界见 [SOURCES.md](../../参考项目/SOURCES.md)。
-- 分发矩阵中的 assumed、source、unknown 不能当 verified；WorkBuddy 与 Qoder 的 hooks、MCP、memory 面需要实机探测。
+- 分发矩阵中的 assumed、source、unknown 不能当 verified；WorkBuddy 与 Qoder 的 hooks、MCP、memory 面需要实机探测，最新探测见 [宿主能力探测与评测仪器化](2026-11-01-host-probe-and-eval-instrumentation.md)。
 - 编排效果数字来自二手文章或厂商口径，不能作为 ORSI 自身效果证据；ORSI 必须用自己的匹配基线实验证明。
 - 本文的建议与 schema 均为候选，不是决定；五层信封、四态、Workflow v1、市场与分发渠道仍待 [决策计划](../plans/2026-10-31-orsi-open-decisions.md) 定稿。

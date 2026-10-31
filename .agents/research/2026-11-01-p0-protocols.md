@@ -83,19 +83,19 @@ Memory 侧只有 HL-Mem 同时机械化写权、证据门槛与失效；RSIAgent
 
 ### 适配器矩阵
 
-事件数按核验后的口径：Claude Code 2.1.311 为 33（还原源码 27，应降为 source）；Codex 12（11 是 wire 枚举，漏 SessionEnd）；DSH 事件矩阵 82；Qoder 0.4.11 为 18；WorkBuddy `HookEvent` 枚举 28（14 只是子集数组）。
+事件数按核验后的口径：Claude Code 2.1.311 为 33（还原源码 27，应降为 source）；Codex 12（11 是 wire 枚举，漏 SessionEnd）；DSH 事件矩阵 82；Qoder Desktop 0.4.11 为 runtime 28 / SDK 18 / docs 23 / UI 10，Qoder IDE 与 CLI 均未安装；WorkBuddy `HookEvent` 枚举 28（14 只是子集数组）。
 
 | 宿主 | skills | rules | hooks | MCP | subagents | memory | 安装通道 | 证据 |
 |---|---|---|---|---|---|---|---|---|
 | Claude Code | `.claude/skills`、`~/.claude/skills` | `.claude/rules`、CLAUDE.md 四层 | `settings.json`，33 事件 | `.mcp.json`、`~/.claude.json` | `.claude/agents` | `~/.claude/projects/<slug>/memory/MEMORY.md` | `claude plugin install/uninstall` | verified，源码为还原版，需对 2.1.311 复核 |
 | Codex | `$CODEX_HOME/skills`、`~/.agents/skills`、项目 `<cwd>/.agents/skills`、`$CODEX_HOME/skills/.system` | `$CODEX_HOME/AGENTS.md` 与项目链 | `$CODEX_HOME/hooks.json`、`.codex/hooks.json`、plugin hooks，12 事件 | `$CODEX_HOME/config.toml` | `$CODEX_HOME/agents`、`.codex/agents` | `$CODEX_HOME/memories` | `codex plugin add/remove` | verified，0.163.0 与源码一致 |
 | DSH | 5 级 roots，含 `.dsh/skills` 与 `.agents/skills` | `$DSH_HOME/AGENTS.md` 与项目链 | `dsh-hooks-claude-code`、`dsh-hooks-codex`；native event bus，82 事件 | `dsh-mcp-client` | `packages/subagent/*` | 未见内建；第三方 MCP | `dsh plugin --profile <p> add/remove` | verified，0.2.1-rc.5 与源码一致 |
-| Qoder | `~/.qoder/skills`、`.qoder/skills` | `.qoder/rules`、`QODER.md` | `settings.json`，18 事件 | `settings.json` 的 `mcpServers` | `~/.qoder/agents` | `~/.qoder/memory/MEMORY.md` | 仅 GUI marketplace；CLI 未装 | source(bundle) + verified(local) |
+| Qoder Desktop 0.4.11 | Desktop 已装；skills 根待手测；IDE/CLI 未装 | `.qoder/rules`、`QODER.md`（IDE/CLI 文档） | `settings.json`，runtime 28 / SDK 18 | `settings.json` 的 `mcpServers` | `~/.qoder/agents` | `~/.qoder/memory/MEMORY.md`（CLI 文档） | 仅 GUI marketplace；无 CLI API | verified(bundle)+docs；加载未测 |
 | WorkBuddy | `~/.workbuddy/skills`；5.7+ `~/.workbuddy-ai/skills` | 项目 `.codebuddy/rules`；`~/.workbuddy/rules` assumed | `settings.json` 与 plugin hooks，28 事件 | 首存在三文件与项目 `.mcp.json` | `.codebuddy/agents`、`~/.workbuddy/agents` | 项目 memory 的 `MEMORY.md` | 仅 GUI marketplace | source(bundle) + verified(local)，根分裂 |
 
 三个必须分开的歧义：
 
-- Qoder 要分 IDE 与 CLI：本机只有 `Qoder.app` 0.4.11 与 `~/.qoder`，CLI 未安装；IDE 的 skills、agents、memory、plugins 可见，CLI 只有 spec-kit 的 `qodercli -p`、`.qoder/skills`、`QODER.md` 文档证据。
+- Qoder 要分 Desktop、IDE 与 CLI：本机 0.4.11 是 Qoder Desktop（`com.qoder.app`），不是 IDE 或 CLI；IDE 只剩 cache 与 prefs，CLI 未安装。Desktop 的 skills 根、hook 投递与 additionalContext 需 GUI 手测；IDE 与 CLI 只有文档与 spec-kit 描述符，不能把 Desktop 证据当 IDE 或 CLI 证据。
 - WorkBuddy 要分旧根与 5.7+ 新根：本机 5.3.14 以 `~/.workbuddy` 为主，teamai 只对 5.7+ 的 `.workbuddy-ai/skills` 有已验证交付，rules、hooks、MCP、agents 仍要求旧根；根切换还受 `WORKBUDDY_CONFIG_DIR` 与发行版影响。
 - Claude Code 要分还原源码与本机二进制：`claude-code-999.0.0-restored` 是 source map 还原，不能当作 2.1.311 的逐行事实，hook 事件、plugin 清单与 memory 路径都要在 2.1.311 上复跑。
 
@@ -166,7 +166,7 @@ Workflow v1 候选：声明式 YAML front matter 加 Markdown body，严格变�
 | 统计功效数字 | 本轮推导，依赖 sd 与正态或 t 假设 | 未实现，标 unverified |
 | 归因机制 | RRSI `selection.py`、AHE `evolve.py`、ModularRSI `self_evo/online_evo.py`、Harness² `library.py` | code-confirmed；无 Shapley |
 | Memory 机制 | HL-Mem `ingest/admission.py`、RSIAgent `explore/commit.py`、EverOS `docs/storage_layout.md`、MemOS ACL | code-confirmed；跨系统共性为 inference |
-| 适配器事件数 | Claude 2.1.311、Codex 0.163.0、DSH 0.2.1-rc.5、Qoder 0.4.11、WorkBuddy 5.3.14 | verified/source/local；还原源码与二进制差异需复核 |
+| 适配器事件数 | Claude 2.1.311、Codex 0.163.0、DSH 0.2.1-rc.5、Qoder Desktop 0.4.11、WorkBuddy 5.3.14 | verified/source/local；还原源码与二进制差异需复核 |
 | Workflow 机械边界 | Raven `dag_runner.py`、HiRoute `permit`、spec-superflow `execution-plan.mjs`、Agno HITL、Harbor artifact 清洗 | code-confirmed；Raven LKG、gate fail-open 已更正 |
 
 ## 适用边界

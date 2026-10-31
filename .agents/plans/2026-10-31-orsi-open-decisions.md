@@ -18,6 +18,7 @@ Updated: 2026-11-01
 - [RSI 深度研究](../research/2026-11-01-rsi-deep-dive.md)
 - [多智能体编排与协作深度研究](../research/2026-11-01-multi-agent-orchestration-deep-dive.md)
 - [P0 协议深研：评测、归因、适配器与 Workflow 契约](../research/2026-11-01-p0-protocols.md)
+- [宿主能力探测与评测仪器化](../research/2026-11-01-host-probe-and-eval-instrumentation.md)
 
 两份调研只提供候选机制与证据，不构成决定；下列未完成事项仍全部待定，未选择任何路线。
 
