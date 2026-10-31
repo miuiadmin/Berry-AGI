@@ -17,6 +17,7 @@ Updated: 2026-11-01
 - [微信 Agent 语料目录（2026-10-31 批次）](../research/2026-10-31-wechat-corpus-catalog.md)
 - [RSI 深度研究](../research/2026-11-01-rsi-deep-dive.md)
 - [多智能体编排与协作深度研究](../research/2026-11-01-multi-agent-orchestration-deep-dive.md)
+- [P0 协议深研：评测、归因、适配器与 Workflow 契约](../research/2026-11-01-p0-protocols.md)
 
 两份调研只提供候选机制与证据，不构成决定；下列未完成事项仍全部待定，未选择任何路线。
 
@@ -85,7 +86,7 @@ Updated: 2026-11-01
 
 ## 深研候选实验（未定）
 
-以下来自 RSI 与多智能体两份深研的交叉映射，只作候选，未选择任何一项。
+以下来自 RSI 与多智能体两份深研的交叉映射，只作候选，未选择任何一项。更细的协议、样本量与通过标准见 [P0 协议深研](../research/2026-11-01-p0-protocols.md)。
 
 | 实验 | 价值 | 风险 | 说明 |
 |---|---|---|---|
