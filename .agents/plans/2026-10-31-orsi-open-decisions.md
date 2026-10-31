@@ -10,6 +10,13 @@ Updated: 2026-10-31
 
 产品名已定 ORSI，RSI 是核心能力，Harness 是工程底座，层级为 ORSI ⊃ RSI ⊃ Harness ⊃ Adapter × N。目标 Agent 名单为 Claude Code、Codex、DSH、Qoder、WorkBuddy。本计划只保留尚未定稿的问题，已定事项见 [架构草案](2026-10-31-orsi-architecture.md) 与 [术语表](../GLOSSARY.md)。
 
+## 调研输入
+
+- [Harness² 深度调研](../research/2026-10-31-harness2-survey.md)
+- [Agent 工作流与 RSI 生态调研](../research/2026-10-31-agent-workflow-and-rsi-landscape.md)
+
+两份调研只提供候选机制与证据，不构成决定；下列未完成事项仍全部待定，未选择任何路线。
+
 ## 步骤
 
 1. 按优先级认领问题，记录真实考虑过的选项与落选原因。
@@ -30,6 +37,8 @@ Updated: 2026-10-31
 - [ ] WorkBuddy 扩展面：注入面是 rules、skills、plugins 还是 MCP；事件面是 hooks、SDK 还是日志；影响适配器可行性与排期。
 - [ ] 形态最终组合：CLI 加原生插件为主、MCP 兜底、守护进程补充，还是只启用其中一种；特别是是否需要常驻进程。
 - [ ] 中心服务：本地优先与云端同步（跨设备、团队共享、托管评测）如何取舍；若做云，合规、成本与隐私边界怎么定。
+- [ ] Workflow 资产是否进入 v1：只支持 Skill、Prompt、Memory 与 Eval，还是同时支持 Workflow 与可执行 step；若支持，沙箱、信任与回滚边界怎么定。
+- [ ] P0 起手顺序：适配器先行（Claude Code 轨迹与注入）、评测协议先行（冻结哈希与四态判定）、资产库先行（manifest 与 inventory），还是三者并行；需要一次 spike 决定。
 
 ### RSI 定义与边界
 
@@ -37,17 +46,37 @@ Updated: 2026-10-31
 - [ ] 默认自治等级：建议 v1 默认 L2（人工审批），低风险可 L1；是否提供 L0 自动模式及其条件。
 - [ ] 评测指标与任务集：指标候选为任务成功率、返工次数、人工纠正次数、工具错误率、耗时与 token 成本；任务集来自用户历史任务、团队精选还是公开 benchmark；训练与验证如何分离。
 - [ ] 改进粒度：单会话到单资产，还是周期性批量反思；是否需要记忆整合类后台任务。
+- [ ] TraceEvent 模型深度：五层（Task 或 Work Item → Run Attempt → Session → Workspace → ArtifactRef）还是最小三层；验收句是「Agent 退出后任务仍可重放」，需要一条真实会话夹具估算字段填充成本。
+- [ ] Eval 协议：是否采用证据包五元组（候选树哈希、基线树哈希、任务集版本、run id、环境指纹）、PASS/FAIL/UNVERIFIED/UNSCORED 四态、裁判隔离与异构 judge；用户任务没有 grader 时，历史重放、用户纠正信号与人工审批如何加权。
+- [ ] Memory 与经验库 schema：cue、lesson、evidence、confidence 加 scope、owner、expires_at、supersedes、conditions；自由格式目录还是结构化记录；库的检索、去重与过期策略。
+- [ ] 资产组合与 inventory：是否采用 layer、source、strategy 组合栈与内容哈希安装；spec-kit 的 inventory 不含 skills，ORSI 需要补哪些字段。
+- [ ] 内部自举：ORSI 自身的 CLAUDE.md、skills 与 hooks 变更是否强制跑 eval，生产事故是否转 eval。
 
 ### 数据、安全与合规
 
 - [ ] 轨迹采集隐私边界：默认本地、必须脱敏的字段、企业完全离线方案。
 - [ ] 审计与回滚存储形态：本地日志、Git 仓库还是数据库；是否需要 append-only 与不可篡改。
+- [ ] 本地信任根：没有签名 webhook 时，如何区分用户本人、CI 与无人值守任务，并映射到 L0 到 L3。
+- [ ] 外部副作用回滚：v1 是否直接禁止自动应用 TOOL_CONFIG；是否需要幂等键、回执与 result_unknown。
 
 ### 分发生态
 
 - [ ] 资产格式：统一 manifest 加适配器降级，还是各 Agent 原生格式各存一份；统一格式利于迁移，但会损失原生能力。
 - [ ] 分发渠道：npm、Homebrew、各 Agent 插件市场、企业私有源；与 Agent 市场审核规则是否冲突。
 - [ ] 开源策略与商业模式：核心开源加团队或云服务收费，还是完全开源；可后置。
+- [ ] Catalog 信任分级：discovery-only 与 install-allowed 是否分开；第三方 adapter、extension 与 workflow step 是代码执行面，是否必须 trust prompt、沙箱与最小权限。
+- [ ] 参考资产导入：spec-kit 与 spec-superflow 的 command、template、script 与 hook 只做设计参考，还是映射为 ORSI 的 Artifact 类型并只读导入验证。
+
+## 候选 P0 路线（均未定）
+
+| 路线 | 第一周产出 | 优点 | 风险 |
+|---|---|---|---|
+| A 适配器先行 | Claude Code 的 detect、install、uninstall 与一条真实轨迹 | 最早验证可安装性与事件面 | 评测与资产模型未定，容易返工 |
+| B 评测先行 | 冻结哈希、四态判定与 10 到 20 个任务骨架 | 先建立可信度与报告口径 | 没有真实轨迹输入，任务集可能空转 |
+| C 资产库先行 | manifest、inventory 与内容哈希安装 | 资产可版本化、可回滚 | 没有适配器，无法形成闭环 |
+| D 三线并行 | 每条各做一个最小纵切 | 最快看到端到端 | 人力与上下文压力最大 |
+
+选择哪条路线、是否组合，均未决定；需要 P0 第一周的 spike 与一次明确决策。
 
 ## 优先级
 
@@ -60,3 +89,9 @@ Updated: 2026-10-31
 | 5 | 可变更清单与默认自治等级 | 创始人 + 技术 | P1 前 |
 | 6 | 评测指标与任务集 | 技术 | P1 前 |
 | 7 | 隐私与审计形态 | 创始人 | P1 前 |
+| 8 | TraceEvent 层级与 P0 起手顺序 | 技术 | P0 第 1 周 |
+| 9 | Eval 协议与判定词表 | 技术 | P0 与 P1 之间 |
+| 10 | Memory schema 与库治理 | 技术 | P1 前 |
+| 11 | Workflow 资产与可执行 step | 创始人 + 技术 | P1 前 |
+| 12 | 本地信任根与外部副作用回滚 | 创始人 | P1 前 |
+| 13 | Catalog 信任与第三方资产 | 技术 | P4 前 |
