@@ -54,7 +54,7 @@ orsi/
 
 ## 参考源码
 
-`参考项目/` 钉住了与本机已安装 CLI 版本一致的参考实现（`deepseek-harness-0.2.1-rc.5/`、`pi-1.1.0/`、`codex-0.163.0/`），一份研究参考（`harness2-1cfe254/`），以及指向本机还原源码的软链接 `claude-code-999.0.0-restored`。这些目录只读，不受 Curia 管理；来源与版本见 [参考项目/SOURCES.md](参考项目/SOURCES.md)。
+`参考项目/` 钉住了与本机已安装 CLI 版本一致的参考实现（`deepseek-harness-0.2.1-rc.5/`、`pi-1.1.0/`、`codex-0.163.0/`），研究参考（`harness2-1cfe254/`、`spec-kit-1.2.5/`、`spec-superflow-2.1.0/`、`RSIAgent-4d7ef43/`），以及指向本机还原源码的软链接 `claude-code-999.0.0-restored`。这些目录只读，不受 Curia 管理；来源与版本见 [参考项目/SOURCES.md](参考项目/SOURCES.md)。
 
 ## 文档管理
 

@@ -11,11 +11,14 @@
 | `pi-1.1.0/` | pi coding agent | https://github.com/earendil-works/pi | 1.1.0 | `v1.1.0` / `abe508e` | npm `@earendil-works/pi-coding-agent 1.1.0` |
 | `codex-0.163.0/` | OpenAI Codex CLI | https://github.com/openai/codex | 0.163.0 | `rust-v0.163.0` / `8308618` | npm `@openai/codex 0.163.0` |
 | `harness2-1cfe254/` | Harness²（Google Research） | https://github.com/google-research/harness2 | 1cfe254 | 无 tag / `1cfe254`（2026-10-14） | 未安装，研究参考 |
+| `spec-kit-1.2.5/` | GitHub Spec Kit | https://github.com/github/spec-kit | 1.2.5 | `v1.2.5` / `4572a67` | 未安装，研究参考 |
+| `spec-superflow-2.1.0/` | spec-superflow | https://github.com/MageByte-Zero/spec-superflow | 2.1.0 | `v2.1.0` / `fb5d4d5` | 未安装，研究参考 |
+| `RSIAgent-4d7ef43/` | RSIAgent（AetherLabs） | https://github.com/AetherLabsAI/RSIAgent | 4d7ef43 | 无 tag / `4d7ef43`（2026-10-02） | 未安装，研究参考 |
 | `claude-code-999.0.0-restored` → 软链接 | Claude Code（还原源码） | 非官方；由 `@anthropic-ai/claude-code` npm 包 source map 还原 | 999.0.0-restored | — | 二进制 `2.1.311` |
 
 ## 说明
 
-- **浅克隆**：四个 GitHub 仓库均为 `git clone --depth 1`，目录即版本。切换到其他版本：
+- **浅克隆**：七个 GitHub 仓库均为 `git clone --depth 1`，目录即版本。切换到其他版本：
 
   ```bash
   git fetch --depth 1 origin tag <新tag> && git checkout FETCH_HEAD
@@ -29,6 +32,8 @@
 
 - **Harness²**：上游没有 tag 与 release，目录名用 `main` 当时的短提交 `1cfe254` 作为版本标识；许可证 Apache-2.0。调研结论见 [`.agents/research/2026-10-31-harness2-survey.md`](../.agents/research/2026-10-31-harness2-survey.md)。
 
-- **占用**：约 426MB（deepseek-harness ~205MB、codex ~130MB、claude-code 目标 ~41MB、pi ~35MB、harness2 ~15MB）。
+- **工作流与 RSI 参考**：`spec-kit-1.2.5`（MIT）、`spec-superflow-2.1.0`（MIT）、`RSIAgent-4d7ef43`（Apache-2.0）；RSIAgent 无 tag，目录名用提交短哈希。综合调研见 [`.agents/research/2026-10-31-agent-workflow-and-rsi-landscape.md`](../.agents/research/2026-10-31-agent-workflow-and-rsi-landscape.md)。
+
+- **占用**：约 491MB（deepseek-harness ~205MB、codex ~130MB、claude-code 目标 ~41MB、RSIAgent ~38MB、pi ~35MB、spec-kit ~23MB、harness2 ~15MB、spec-superflow ~3MB）。
 
 - **与 Git 的关系**：`参考项目/` 下的大型克隆与 Claude Code 软链接已在 `.gitignore` 中排除，只有本文件随仓库提交；版本信息以本文件为准。
