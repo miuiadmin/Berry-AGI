@@ -4,7 +4,7 @@ Type: reference
 Status: current
 Updated: 2026-10-31
 
-一句话说明：登记本批 47 篇微信文章、42 个项目、26 个已克隆仓库与 23 项仅登记资料，作为 ORSI 的检索目录；本批只做登记，不做深度研究。
+一句话说明：登记本批 47 篇微信文章、42 个主项目、30 个已克隆仓库（含 4 个补漏仓库）与 22 项仅登记资料，作为 ORSI 的检索目录；本批只做登记，不做深度研究。
 
 ## 事实映射
 
@@ -48,7 +48,7 @@ Updated: 2026-10-31
 | 32 | [JevAgentHarness: Benchmarking, Deploying and T…](https://mp.weixin.qq.com/s/r9DgNwwjF5CYPZ_bX0eqXw) | JevAgentHarness | [JevAgentHarness/JevAgentHarness](https://github.com/JevAgentHarness/JevAgentHarness) | Harness | high | 已克隆 `JevAgentHarness-f293219` |
 | 33 | [OpenResearch：将你的AI变成研究智能体](https://mp.weixin.qq.com/s/s5eVplIwvvOlGFrJ56oQtg) | OpenResearch | [alphaXiv/OpenResearch](https://github.com/alphaXiv/OpenResearch) | Harness | medium | 已克隆 `OpenResearch-0.2.23` |
 | 34 | [Pi 1.4.0 的「队列化」到底在改什么：Codemode worker 排队机制的原理、…](https://mp.weixin.qq.com/s/_viQg04nO8K-6q9CMrYfGw) | Pi (pi coding agent) | [earendil-works/pi](https://github.com/earendil-works/pi) | Harness | medium | 已克隆（既有）`pi-1.1.0` |
-| 35 | [open-dots 把编码任务丢进沙箱，dots平替](https://mp.weixin.qq.com/s/MYkX5wyQRz6Hnl2xE7W6dA) | open-dots（现更名 Open Duet / open-duet） | [Anil-matcha/open-duet](https://github.com/Anil-matcha/open-duet) | Workflow | medium | 仅登记 |
+| 35 | [open-dots 把编码任务丢进沙箱，dots平替](https://mp.weixin.qq.com/s/MYkX5wyQRz6Hnl2xE7W6dA) | open-dots（现更名 Open Duet / open-duet） | [Anil-matcha/open-duet](https://github.com/Anil-matcha/open-duet) | Workflow | medium | 已克隆 `open-duet-0.7.0` |
 | 36 | [HiRoute：AI 智能路由与协作引擎](https://mp.weixin.qq.com/s/7pxjDESKhLJxYk7CIdeZEg) | HiRoute | [higress-group/HiRoute](https://github.com/higress-group/HiRoute) | Infra | medium | 已克隆 `HiRoute-0.3.1` |
 | 37 | [Agno v3.1.11 发布：Harness Agent 入队](https://mp.weixin.qq.com/s/SLDkUxX6yBysQKY9GjVSiA) | Agno | [agno-agi/agno](https://github.com/agno-agi/agno) | Workflow | medium | 已克隆 `agno-3.1.12` |
 | 38 | [HL-Mem：让 Agent 像人一样记忆的本地化记忆系统](https://mp.weixin.qq.com/s/kNUoqHRWapbDYVtlej_bzg) | HL-Mem | [lohr13/hl_mem](https://github.com/lohr13/hl_mem) | Memory | high | 已克隆 `hl_mem-1.1.7` |
@@ -92,6 +92,10 @@ Updated: 2026-10-31
 | `HiRoute-0.3.1/` | [higress-group/HiRoute](https://github.com/higress-group/HiRoute) | v0.3.1 | Apache-2.0 | 111M | 36 |
 | `Data-Insight-Agent-With-Ontology-f9e7cd7/` | [tianputao/Data-Insight-Agent-With-Ontology](https://github.com/tianputao/Data-Insight-Agent-With-Ontology) | f9e7cd7 | 无 LICENSE | 8.0M | 6 |
 | `agno-3.1.12/` | [agno-agi/agno](https://github.com/agno-agi/agno) | v3.1.12 | Apache-2.0 | 1.4M | 37 |
+| `everos-1.5.1/` | [EverMind-AI/EverOS](https://github.com/EverMind-AI/EverOS) | v1.5.1 | Apache-2.0 | 16M | 28 |
+| `skillcorpus-0.4.0/` | [EverMind-AI/SkillCorpus](https://github.com/EverMind-AI/SkillCorpus) | v0.4.0 | Apache-2.0 | 3.8M | 28 |
+| `open-duet-0.7.0/` | [Anil-matcha/open-duet](https://github.com/Anil-matcha/open-duet) | v0.7.0 | Apache-2.0 | 13M | 35 |
+| `agentic-harness-engineering-182ea06/` | [china-qijizhifeng/agentic-harness-engineering](https://github.com/china-qijizhifeng/agentic-harness-engineering) | 182ea06 | MIT | 7.5M | 2 |
 
 ### 仅登记、不克隆
 
@@ -103,7 +107,6 @@ Updated: 2026-10-31
 | OpenBMB/PilotDeck | AGPL-3.0、约 68MB 的完整 Agent OS 产品，走造 Agent 路线，与 ORSI 外挂层定位相反；只可抽取其白盒记忆/工作区设计。 |
 | CopilotKit/CopilotKit（含 ag-ui-protocol/ag-ui） | 约 900MB 的前端 SDK 与 AG-UI 协议生态，与编码 Agent 的 harness/RSI 闭环不直接对口；CLiF 属商业产品且不在主仓。 |
 | fabio-rovai/open-ontologies | 约 233MB 的 Rust 知识图谱/本体基础设施，与 ORSI 相关性 low；plan/apply/rollback 模式可在线读文档吸收。 |
-| Anil-matcha/open-duet（原 open-dots） | 仓库已转向常驻 AI 同事工作台，编码沙箱只是可选路径；只有钩子式权限审批与 git 子命令三档分级值得参考。 |
 | cskyl/deloop | 仓库是 project page，描述为 code coming soon，无可克隆代码；DeLoop 论文的循环判据可先登记。 |
 | Lee1003-lee/Awesome-RSI-Research | 综述配套的论文清单加静态站点，无 harness/RSI 实现代码，内容可在线阅读。 |
 | Recursive Self-Improvement in AI: A Survey (Tsinghua et al.) | 两篇文章对应同一份 404 篇文献的 RSI 综述，未发现公开代码仓库，仅登记其概念分级与评测协议。 |
@@ -131,7 +134,7 @@ Updated: 2026-10-31
 - 抓取：47 篇中 35 篇服务端直出，12 篇为分享页，用浏览器渲染补齐；1 篇不可用。
 - 登记 workflow：47 个轻量登记 agent 各读一篇本地原文，提取项目、组织、仓库、类别、摘要、相关性、克隆建议；1 个综合 agent 按仓库与项目去重，生成克隆与登记清单。共 48 个 agent，0 错误。
 - 仓库核对：对文章出现的 23 个 GitHub 链接与 workflow 补充的候选仓库用 `gh api` 核对存在、stars、license、默认分支、最后推送、大小与 tag；26 个克隆候选全部核对后才执行克隆。
-- 克隆：26 个仓库按 tag 或提交钉版，全部 `--depth 1`；其中 OpenResearch、Hindsight、Raven、Agno 使用稀疏克隆，仅取与 ORSI 相关的目录。克隆位于 `参考项目/`，被 `.gitignore` 排除，只有本目录与 [SOURCES.md](../../参考项目/SOURCES.md) 随仓库提交。
+- 克隆：30 个仓库按 tag 或提交钉版，全部 `--depth 1`；其中 OpenResearch、Hindsight、Raven、Agno 使用稀疏克隆，仅取与 ORSI 相关的目录。首轮 26 个，补漏审计追加 EverOS、SkillCorpus、open-duet、Agentic Harness Engineering 4 个。克隆位于 `参考项目/`，被 `.gitignore` 排除，只有本目录与 [SOURCES.md](../../参考项目/SOURCES.md) 随仓库提交。
 - 本文是目录与元数据，不是效果验证；具体结论见 [Harness² 深度调研](2026-10-31-harness2-survey.md) 与 [Agent 工作流与 RSI 生态调研](2026-10-31-agent-workflow-and-rsi-landscape.md)。
 
 ## 结论
@@ -156,6 +159,8 @@ Updated: 2026-10-31
 - `RSIHub-d655429`：Select、Rollout、Analyze、Mutate、Guardrail、Evaluate、Absorb 七阶段与九类算子，评估器与谱系由框架托管。
 - `teamai-cli-0.28.1` 与 `skillsgate-0.1.6`：把 skills、rules、hooks、MCP 放共享 Git 或技能库，注入 Claude Code、Codex、Cursor、Qoder、WorkBuddy 等目标目录，是 ORSI 资产分发的直接先例。
 - `JevAgentHarness-f293219`：通过各框架 hook 在 8 个决策点接入 mini-SWE-agent、pi、Codex CLI、Claude Code，附 AgentDecisionBench 三层评测。
+- `agentic-harness-engineering-182ea06`：AHE 官方实现，observability-driven harness evolution，与 ORSI 的轨迹诊断→harness 编辑直接同构。
+- `everos-1.5.1` 与 `skillcorpus-0.4.0`：Raven 的记忆与技能语料组件，对应 ORSI 的 Memory 与 Skill 资产。
 - `hl_mem-1.1.7`：不可变事实链与 Event→Episode→Policy→Procedure/Skill 经验通道，对应 ORSI 的轨迹→记忆→技能管线。
 - `autoresearch-228791f`：最小闭环，改训练代码、短训练、按验证指标保留或回滚，代码量极小，适合读外层循环与回滚纪律。
 - `Life-Harness-4844bbb`：四层运行时干预，全部从训练轨迹挖掘，harness 只演化一次并在评测期冻结，可迁移到 18 个 backbone。
@@ -163,6 +168,15 @@ Updated: 2026-10-31
 ### 证据质量提示
 
 本批文章多为公众号导读或厂商稿，数字应视为文章声称，不是独立验证。RRSI、ModularRSI、RSIHub、Hermit、HoH、Raven、Prime Agent、RSIAgent、Life-Harness、RSI-Anything 等有论文或官方仓库，但多数仍是研究代码；Hindsight、MemoraX 等的指标来自厂商自报。`karpathy/autoresearch` 无许可证，`tianputao/Data-Insight-Agent-With-Ontology` 无 LICENSE，`Tencent/teamai-cli`、`PrimeIntellect-ai/prime-agent`、`evolvent-ai/RSIGym` 的 GitHub license 为 NOASSERTION，复用前需单独确认；`IQuestLab/ModularRSI` 主仓 Apache-2.0，但核心贡献标注 CC BY-NC 4.0，只能作研究参考。
+
+## 补漏审计（2026-10-31）
+
+- 审计方法：从 47 篇原文、HTML 与 workflow 记录中提取全部 GitHub 链接，与 [SOURCES.md](../../参考项目/SOURCES.md) 逐一比对；同时检查克隆仓库的 `.gitmodules` 与 README 中的组件外链。
+- 补克隆 4 个：EverOS、SkillCorpus（Raven 的记忆与技能组件）、open-duet（文章 35 的项目，原名 open-dots）、Agentic Harness Engineering（Life-Harness 的集成子模块，AHE 官方实现）。
+- 有意不克隆：CopilotKit/AG-UI（前端 SDK 与协议，体量大）、PilotDeck（AGPL）、spring-ai-alibaba（Java 企业框架，约 232MB）、open-ontologies（约 233MB）、fusepoint/mournlight/focusboard（HoH 的游戏 demo，无许可证）、mem0/graphiti/letta（文章 38 的对比项）、JEPA-Anything（RSI-Anything 前序工作）、RLVE/agent-world-model（文章 29 的其它论文）、ScriptMem/knowledge-base/inference-agent（次要或依赖）、owlready2（依赖）、Awesome-RSI-Research（清单）、DeLoop（仅项目页）。
+- 子模块：Life-Harness 的 `AgentBench/data/alfworld_repo` 与 `WebShop` 是评测环境，未初始化；`integrations/agentic-harness-engineering` 已单独克隆；`NexAU` 的 GitHub 链接返回 404。
+- 链接噪声：`PrimeIntellect-ai/prime-agentcd` 是原文笔误，`repos/review-bench` 与 `yourorg/yourrepo` 是排版占位，均不当作仓库。
+- 非 GitHub 代码仓：本批原文未发现 GitLab、Gitee、HuggingFace 的仓库链接。
 
 ## 维护方式
 
