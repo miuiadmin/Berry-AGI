@@ -6,6 +6,8 @@ Updated: 2026-11-01
 
 一句话说明：基于 40 个参考仓库与 47 篇语料，研究 RSI（递归自我改进）的可迁移工程骨架、保留规则、记忆与评测协议，并给出 ORSI 的候选设计，不是已定决策。
 
+> 范围变更（2026-11-01）：创始人决定 ORSI 同时实现完整 Agent runtime。本文「不做 Agent runtime」的避免项已被取代；RSI 机制、保留规则与评测协议仍然有效。见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
+
 ## 问题
 
 ORSI 的第一重点是 RSI。本调研回答：

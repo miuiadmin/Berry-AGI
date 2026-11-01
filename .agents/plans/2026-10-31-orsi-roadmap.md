@@ -2,9 +2,15 @@
 
 Type: plan
 Status: active
-Updated: 2026-10-31
+Updated: 2026-11-01
 
-一句话说明：按阶段推进 ORSI，从单 Agent 纵切跑到多 Agent 适配与分发；以退出标准为门禁，不以日期为门禁。
+一句话说明：现有阶段覆盖 RSI 改进层与多宿主适配；2026-11-01 创始人决定加入完整 Agent runtime，runtime 阶段与 P0 起手顺序待补充。
+
+## 范围变更（2026-11-01）
+
+创始人决定：ORSI 从「仅 RSI 改进层」扩展为「完整 Agent runtime + RSI」。现有 P0 到 P5 只覆盖改进层、适配器与分发，缺少 runtime 的 planner/executor、任务状态、workspace、调度与多智能体拓扑阶段；v1 路线图需要新增 runtime 最小纵切与评测阶段。
+
+以下阶段保留为 RSI 与适配器部分的历史参考；P0 是继续先做单宿主 canary 与评测契约，还是先做 runtime 纵切，需要重新拍板。决策记录见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
 
 ## 背景
 

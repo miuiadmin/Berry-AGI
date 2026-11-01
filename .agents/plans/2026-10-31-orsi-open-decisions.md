@@ -8,7 +8,7 @@ Updated: 2026-11-01
 
 ## 背景
 
-产品名已定 ORSI，RSI 是核心能力，Harness 是工程底座，层级为 ORSI ⊃ RSI ⊃ Harness ⊃ Adapter × N。目标 Agent 名单为 Claude Code、Codex、DSH、Qoder、WorkBuddy。本计划只保留尚未定稿的问题，已定事项见 [架构草案](2026-10-31-orsi-architecture.md) 与 [术语表](../GLOSSARY.md)。
+产品名已定 ORSI，同时包含 Agent runtime 与 RSI 改进层；Harness 是资产与评测底座，层级为 ORSI ⊃（Runtime + RSI Core + Harness）⊃ Adapter × N。目标 Agent 名单为 Claude Code、Codex、DSH、Qoder、WorkBuddy。本计划只保留尚未定稿的问题，已定事项见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)、[架构草案](2026-10-31-orsi-architecture.md) 与 [术语表](../GLOSSARY.md)。
 
 ## 调研输入
 
@@ -23,6 +23,15 @@ Updated: 2026-11-01
 
 两份调研只提供候选机制与证据，不构成决定；下列未完成事项仍全部待定，未选择任何路线。
 
+## 已定事项（2026-11-01）
+
+- **四层架构与命名**：Core、Host Adapter、Distribution Source、Embedding Surface；「渠道器」只作 Host Adapter 的内部简称，对外不用。
+- **首个适配目标**：Claude Code；Codex 作可复现对照，DSH 作深度插件形态，Qoder 与 WorkBuddy 先只读探测。
+- **范围扩展**：ORSI 从「仅 RSI 改进层」扩展为「完整 Agent runtime + RSI」；「只做控制面」与「控制面 + 轻量执行器」被否决。
+- **P1 评测口径**：10 条真实任务按 3/5/2 切分，只做方向性结论；连续指标 MDE 约 34 个百分点，不报告统计显著。
+
+决策记录见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
+
 ## 步骤
 
 1. 按优先级认领问题，记录真实考虑过的选项与落选原因。
@@ -35,18 +44,15 @@ Updated: 2026-11-01
 ### 命名与表述
 
 - [ ] 对外命名细节：包名、CLI 命令（建议 `orsi`）、域名；影响 README 示例、安装文档与分发渠道。
-- [ ] 四层命名与边界：是否保留「渠道器」作为 Host Adapter 的同义词，还是统一采用 Adapter Descriptor、Distribution Source、Embedding Surface；core、Host Adapter、分发源、产品嵌入面四层如何对外表述。
 - [ ] 与现有 Agent 的关系表述：兼容与增强，还是合作与生态；是否寻求厂商官方支持。
 
 ### 范围与形态
 
-- [ ] 首个适配 Agent：候选为 Claude Code（hooks、skills、plugins 最全）、Codex（hooks、skills、SDK）、DSH（插件化最深）；建议 Claude Code 先跑通，Codex 验证迁移，DSH 验证深度形态。
 - [ ] WorkBuddy 扩展面：注入面是 rules、skills、plugins 还是 MCP；事件面是 hooks、SDK 还是日志；影响适配器可行性与排期。
 - [ ] 形态最终组合：CLI 加原生插件为主、MCP 兜底、守护进程补充，还是只启用其中一种；特别是是否需要常驻进程。深研候选：CLI 作控制面、Host Adapter 作执行者、原生插件作投递壳、MCP 只读兜底、daemon 延后；见 [CLI 核心与适配器架构研究](../research/2026-11-01-cli-core-adapter-architecture.md)。
 - [ ] 中心服务：本地优先与云端同步（跨设备、团队共享、托管评测）如何取舍；若做云，合规、成本与隐私边界怎么定。
 - [ ] Workflow 资产是否进入 v1：只支持 Skill、Prompt、Memory 与 Eval，还是同时支持 Workflow 与可执行 step；若支持，沙箱、信任与回滚边界怎么定。
-- [ ] P0 起手顺序：适配器先行（Claude Code 轨迹与注入）、评测协议先行（冻结哈希与四态判定）、资产库先行（manifest 与 inventory），还是三者并行；需要一次 spike 决定。
-- [ ] 两层边界：ORSI 只拥有自己的评测、提案、监控作业与只读运行事实信封，不碰宿主任务状态；若成立，架构中的 Scheduler 与监控/自动回滚需要收窄。
+- [ ] P0 起手顺序：是先做单宿主 canary 与评测契约，还是先做 runtime 最小纵切，或两者并行；需要一次 spike 决定。
 
 ### RSI 定义与边界
 
@@ -55,7 +61,7 @@ Updated: 2026-11-01
 - [ ] 评测指标与任务集：指标候选为任务成功率、返工次数、人工纠正次数、工具错误率、耗时与 token 成本；任务集来自用户历史任务、团队精选还是公开 benchmark；训练与验证如何分离。
 - [ ] 改进粒度：单会话到单资产，还是周期性批量反思；是否需要记忆整合类后台任务。
 - [ ] TraceEvent 模型深度：五层（Task 或 Work Item → Run Attempt → Session → Workspace → ArtifactRef）还是最小三层；验收句是「Agent 退出后任务仍可重放」，需要一条真实会话夹具估算字段填充成本。
-- [ ] Eval 协议：是否采用证据包五元组（候选树哈希、基线树哈希、任务集版本、run id、环境指纹）、PASS/FAIL/UNVERIFIED/UNSCORED 四态、裁判隔离与异构 judge；用户任务没有 grader 时，历史重放、用户纠正信号与人工审批如何加权。
+- [ ] Eval 协议：P1 已定 10 条任务、3/5/2 切分、只做方向性结论；剩余待定：δ 与 MDE、B0/B1 精确定义、证据包与四态是否定稿、无 grader 时历史重放/用户纠正/人工 rubric 如何加权。
 - [ ] Memory 与经验库 schema：cue、lesson、evidence、confidence 加 scope、owner、expires_at、supersedes、conditions；自由格式目录还是结构化记录；库的检索、去重与过期策略。
 - [ ] 资产组合与 inventory：是否采用 layer、source、strategy 组合栈与内容哈希安装；spec-kit 的 inventory 不含 skills，ORSI 需要补哪些字段。
 - [ ] 内部自举：ORSI 自身的 CLAUDE.md、skills 与 hooks 变更是否强制跑 eval，生产事故是否转 eval。
@@ -106,7 +112,6 @@ Updated: 2026-11-01
 | # | 问题 | 谁决定 | 何时必须回答 |
 |---|---|---|---|
 | 1 | 包名、CLI 与域名等命名细节 | 创始人 | P0 前 |
-| 2 | 首个适配 Agent | 技术 | P0 第 1 周 |
 | 3 | WorkBuddy 扩展机制调研 | 技术 | P0 第 1 周 |
 | 4 | 形态组合 | 技术 | P0 结束 |
 | 5 | 可变更清单与默认自治等级 | 创始人 + 技术 | P1 前 |
@@ -118,7 +123,6 @@ Updated: 2026-11-01
 | 11 | Workflow 资产与可执行 step | 创始人 + 技术 | P1 前 |
 | 12 | 本地信任根与外部副作用回滚 | 创始人 | P1 前 |
 | 13 | Catalog 信任与第三方资产 | 技术 | P4 前 |
-| 14 | 两层边界（只做评测/提案/监控，不碰宿主任务状态） | 创始人 + 技术 | P0 前 |
 | 15 | 自治等级是否只留 L2/L3 | 创始人 | P1 前 |
 | 16 | Memory 是否承诺跨 Agent 共享 | 技术 | P1 前 |
-| 17 | 四层命名与 CLI 契约边界 | 创始人 + 技术 | P0 前 |
+| 18 | Runtime 最小范围与首个里程碑 | 创始人 + 技术 | P0 前 |

@@ -2,9 +2,13 @@
 
 Type: proposal
 Status: draft
-Updated: 2026-10-31
+Updated: 2026-11-01
 
-一句话说明：为现有编码 Agent 提供一层可安装的 RSI 层，让经验、技能与评测跟随用户跨 Agent 迁移，而不是再造一个 Agent。
+一句话说明：本提案 v0 的原始定位是「为现有 Agent 提供可安装的 RSI 层」；2026-11-01 创始人决定扩展为「完整 Agent runtime + RSI」，以下内容保留为历史，v1 提案待重写。
+
+## 范围变更（2026-11-01）
+
+创始人决定：ORSI 从「仅 RSI 改进层」扩展为「完整 Agent runtime + RSI」。本文以下的目标、成功判据、非目标与方案选项都建立在「不做 Agent、不接管用户入口」的 v0 假设上，已被取代；保留作为历史与背景。v1 提案需要重写 runtime 定位、成功判据与形态选项。决策记录见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
 
 ## 背景
 

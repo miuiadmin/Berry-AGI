@@ -1,40 +1,40 @@
 # ORSI
 
-> 给任何编码 Agent 装上「自我改进」的一层。
+> 给编码 Agent 装上自我改进与编排的一层。
 >
-> 项目与产品名：ORSI ｜ 核心能力：RSI ｜ 工程底座：Harness
+> 项目与产品名：ORSI ｜ 核心能力：RSI + Agent runtime ｜ 工程底座：Harness
 
 ## 一句话
 
-ORSI 不造 Agent。它把 RSI（Recursive Self-Improvement，递归自我改进）做成一层可安装的 Harness，适配你已经在用的 Claude Code、Codex、DSH、Qoder、WorkBuddy 等 Agent。装上去之后，Agent 在真实任务中积累经验，持续改进自己的提示词、技能、工作流与记忆，并且每一处改动都可评估、可审计、可回滚。
+ORSI 是一个面向编码任务的 Agent runtime 与 RSI 改进层。它既可以自己编排用户任务与多智能体协作，也可以适配 Claude Code、Codex、DSH、Qoder、WorkBuddy 等现有 Agent，把运行轨迹变成可评测、可回滚、可跨 Agent 迁移的 harness 资产。
 
-## 为什么不做 Agent
+## 为什么同时做 runtime 与改进层
 
-- 市面上的 Agent 已经很好，且由厂商快速迭代；再造一个 Agent 投入大、很难被广泛采用。
-- 用户不想换工具，切换 Agent 的成本远高于给现有 Agent 加一层能力。
-- 真正缺的不是又一个 Agent，而是跟着用户走、跨 Agent 的经验沉淀与自我改进。
-- 现有 Agent 的扩展面（skills、hooks、plugins、MCP、SDK、RPC）已经足够成熟，可以承载一层独立的 harness。
+- 市面上的 Agent 已经很好，ORSI 直接复用它们的模型、工具与生态，而不是从零造一个模型或聊天产品。
+- 但用户任务需要跨 Agent 编排、状态、workspace 与 handoff，单靠插件层无法控制任务边界与执行语义。
+- 经验、技能与评测需要跨 Agent 携带；只有把 runtime 与 RSI 放在同一闭环里，才能让「编排」和「改进」互相验证。
+- 现有 Agent 的扩展面（skills、hooks、plugins、MCP、SDK、RPC）仍然重要，用于 Host Adapter 与外部执行器。
 
 ## 边界
 
 | 做 | 不做 |
 |---|---|
-| 可插拔的 RSI 层 | 新的 Agent 或聊天界面 |
-| 适配现有 Agent 的扩展点 | 修改 Agent 二进制、逆向破解 |
-| 经验、技能、评测、演进 | 模型训练、权重与推理服务 |
-| 本地优先、可审计、可回滚 | 静默自我修改 |
+| Agent runtime 与用户任务编排 | 模型训练、权重与推理服务 |
+| 多智能体拓扑、状态、workspace、handoff | 修改第三方 Agent 二进制、逆向破解 |
+| 可插拔 RSI 层、资产、评测与回滚 | 静默自我修改、无法审计的自动应用 |
+| 适配现有 Agent 作为外部执行器 | 把用户锁死在单一 Agent 或单一模型 |
 
 ## 当前状态
 
-构思期（Pre-alpha）：文档先行，尚无代码。产品名、目标 Agent 名单与命名层级已定；形态组合、首个适配目标与评测方案仍在决策中。
+构思期（Pre-alpha）：文档先行，尚无代码。已定：四层架构（Core、Host Adapter、Distribution Source、Embedding Surface）、首个适配 Claude Code、范围扩展为完整 Agent runtime + RSI、P1 评测先做 10 条任务的方向性结论。待定：runtime 最小范围、形态组合、评测参数与 P0 起手顺序，见 [范围决策笔记](.agents/notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
 
 ## 文档入口
 
 本项目使用 Curia 2.2 管理文档。放东西之前先读 [Curia 规范](.agents/README.md)。
 
-- [ORSI 立项提案](.agents/plans/2026-10-31-orsi-proposal.md)：定位、目标、成功判据、形态选项与风险。
-- [ORSI 架构草案](.agents/plans/2026-10-31-orsi-architecture.md)：内核分层、适配器契约、RSI 闭环、能力矩阵与资产模型。
-- [ORSI 路线图](.agents/plans/2026-10-31-orsi-roadmap.md)：P0 到 P5 的阶段与退出标准。
+- [ORSI 立项提案](.agents/plans/2026-10-31-orsi-proposal.md)：v0 定位、目标与范围变更记录（runtime 扩展已取代原始「不做 Agent」假设）。
+- [ORSI 架构草案](.agents/plans/2026-10-31-orsi-architecture.md)：v0 改进层内核、适配器契约、RSI 闭环与资产模型；runtime 架构待 v1 重写。
+- [ORSI 路线图](.agents/plans/2026-10-31-orsi-roadmap.md)：P0 到 P5 的 RSI 与适配器阶段；runtime 阶段待补充。
 - [ORSI 决策计划](.agents/plans/2026-10-31-orsi-open-decisions.md)：尚未定稿的问题与优先级。
 - [Harness² 深度调研](.agents/research/2026-10-31-harness2-survey.md)：最接近 ORSI 的已发表方法，及其可复用机制与产品缺口。
 - [Agent 工作流与 RSI 生态调研](.agents/research/2026-10-31-agent-workflow-and-rsi-landscape.md)：四篇微信文章与五个项目的核验结论。

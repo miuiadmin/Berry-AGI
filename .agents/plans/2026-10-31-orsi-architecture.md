@@ -2,9 +2,15 @@
 
 Type: spec
 Status: draft
-Updated: 2026-10-31
+Updated: 2026-11-01
 
-一句话说明：定义 ORSI 的 Agent 无关内核、适配器契约、RSI 闭环与资产模型；当前为 v0 草案，随 P0 勘察修订。
+一句话说明：本文件 v0 定义 Agent 无关的改进层内核、适配器契约、RSI 闭环与资产模型；2026-11-01 创始人决定扩展为完整 Agent runtime + RSI，以下正文保留为 v0 参考，runtime 架构待 v1 重写。
+
+## 范围变更（2026-11-01）
+
+创始人决定：ORSI 同时实现完整 Agent runtime。本文 v0 的「不接管用户入口、不做编排」假设已被取代；Runtime 层（planner/executor、task/run/session/workspace、调度、多智能体拓扑）需要新增，Host Adapter 仍用于外部 Agent，RSI Core 仍改进资产。
+
+以下正文是 v0 改进层架构，保留作为参考，不作为 runtime 部分的规格。决策记录见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
 
 ## 背景
 

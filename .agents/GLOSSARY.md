@@ -38,13 +38,15 @@
 
 ## ORSI 项目
 
-**ORSI**：项目与产品名，整体指「给现有 Agent 加自我改进层」这件事。_Avoid_: Agency、把 Harness 当产品名
+**ORSI**：项目与产品名，同时包含完整 Agent runtime 与 RSI 改进层。_Avoid_: Agency、把 Harness 当产品名
 
 **RSI（Recursive Self-Improvement）**：递归自我改进；基于真实运行轨迹，持续改进 Harness 的闭环。_Avoid_: 自动进化、自我训练
 
-**Harness**：围绕模型的工程脚手架——提示词、技能、记忆、工作流、工具编排、验证与评测；是 RSI 改进的对象与底座。_Avoid_: Agent 框架、运行时
+**Harness**：围绕模型的工程脚手架——提示词、技能、记忆、工作流、工具编排、验证与评测；是 RSI 改进的对象与底座。_Avoid_: Agent 框架、模型服务
 
-**Agent**：能规划并执行多步任务的编码智能体，如 Claude Code、Codex、DSH、Qoder、WorkBuddy；ORSI 不造 Agent。_Avoid_: 助手、模型
+**Agent**：能规划并执行多步任务的编码智能体，如 Claude Code、Codex、DSH、Qoder、WorkBuddy；ORSI 自己实现 Agent runtime，同时复用现有 Agent 作为外部执行器。_Avoid_: 助手、模型
+
+**Runtime（运行时）**：ORSI 的 planner/executor 循环、任务/运行/会话/workspace、调度与多智能体拓扑；与 Harness、RSI Core 并列。_Avoid_: Harness（两者不同层）、Agent 框架
 
 **Adapter（适配器）**：某个 Agent 的适配层，负责探测、注入资产、采集事件与申报能力。_Avoid_: 插件、驱动
 
@@ -68,4 +70,4 @@
 
 **自治等级（autonomy level）**：L0 自动、L1 通知、L2 审批、L3 人工；风险越高等级越高，v1 默认 L2。_Avoid_: 权限级别
 
-**BYOA（Bring Your Own Agent）**：用户继续使用自己选择的 Agent，ORSI 以外挂方式增强。_Avoid_: 自带助手
+**BYOA（Bring Your Own Agent）**：用户继续使用自己选择的 Agent；在 ORSI 完整 runtime 下作为外部执行器兼容模式，不再是唯一形态。_Avoid_: 自带助手

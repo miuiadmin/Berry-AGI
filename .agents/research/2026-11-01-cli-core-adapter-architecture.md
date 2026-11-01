@@ -6,6 +6,8 @@ Updated: 2026-11-01
 
 一句话说明：验证「CLI 核心 + 渠道器」是否成立，结论是 CLI 应作控制面、核心应是同一契约背后的库、每个宿主一个薄 Host Adapter；「渠道器」不能同时指宿主适配、分发渠道与产品集成面。
 
+> 范围变更（2026-11-01）：创始人决定 ORSI 同时实现完整 Agent runtime。本文「ORSI 不做用户任务编排器」的边界结论已被取代；CLI 控制面、四层切分与 Adapter 契约仍然有效，runtime 需要作为新增层纳入 v1 架构。见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
+
 ## 问题
 
 用户提出：ORSI 的核心做成 CLI，方便引入其他产品；核心保持通用，另做「渠道器」适配不同渠道。本调研回答：
