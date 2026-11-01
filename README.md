@@ -44,6 +44,8 @@ ORSI 是一个面向编码任务的 Agent runtime 与 RSI 改进层。它既可�
 - [P0 协议深研](.agents/research/2026-11-01-p0-protocols.md)：评测统计、资产归因、适配器矩阵与 Workflow 契约的候选协议与实验。
 - [宿主能力探测与评测仪器化](.agents/research/2026-11-01-host-probe-and-eval-instrumentation.md)：Qoder/WorkBuddy 产品线、五宿主证据等级、canary 与 TaskPool/Eval Runner。
 - [CLI 核心与适配器架构研究](.agents/research/2026-11-01-cli-core-adapter-architecture.md)：CLI 控制面、Host Adapter、分发源与产品嵌入面的四层切分。
+- [DeepSeek Super-agent 架构与原型调研](.agents/research/2026-11-01-deepseek-super-agent-architecture.md)：五个模块到 dsh-superagent 原型的实现状态、证据审计与 ORSI runtime/RSI 候选映射。
+- [Super-agent 第二轮证据与复核](.agents/research/2026-11-01-super-agent-evidence-review.md)：前文采集、文章与原型分歧表、能力矩阵、实验数字复算与第一轮逐条复核。
 - [微信 Agent 语料目录（2026-10-31 批次）](.agents/research/2026-10-31-wechat-corpus-catalog.md)：47 篇文章、42 个项目、26 个已克隆仓库的检索目录。
 - [术语表](.agents/GLOSSARY.md)：ORSI、RSI、Harness、Adapter 等统一叫法。
 - [参考项目来源](参考项目/SOURCES.md)：四个参考实现的版本、tag 与注意事项。
