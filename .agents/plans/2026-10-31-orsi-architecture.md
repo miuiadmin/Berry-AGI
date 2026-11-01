@@ -10,7 +10,7 @@ Updated: 2026-11-01
 
 创始人决定：ORSI 同时实现完整 Agent runtime。本文 v0 的「不接管用户入口、不做编排」假设已被取代；Runtime 层（planner/executor、task/run/session/workspace、调度、多智能体拓扑）需要新增，Host Adapter 仍用于外部 Agent，RSI Core 仍改进资产。
 
-以下正文是 v0 改进层架构，保留作为参考，不作为 runtime 部分的规格。决策记录见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
+以下正文是 v0 改进层架构，保留作为参考，不作为 runtime 部分的规格。runtime 架构见 [ORSI 架构 v1](2026-11-01-orsi-architecture-v1.md)；决策记录见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
 
 ## 背景
 

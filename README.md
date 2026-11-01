@@ -26,14 +26,15 @@ ORSI 是一个面向编码任务的 Agent runtime 与 RSI 改进层。它既可�
 
 ## 当前状态
 
-构思期（Pre-alpha）：文档先行，尚无代码。已定：四层架构（Core、Host Adapter、Distribution Source、Embedding Surface）、首个适配 Claude Code、范围扩展为完整 Agent runtime + RSI、P1 评测先做 10 条任务的方向性结论。待定：runtime 最小范围、形态组合、评测参数与 P0 起手顺序，见 [范围决策笔记](.agents/notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
+构思期（Pre-alpha）：文档先行，尚无代码。已定：四层架构（Core、Host Adapter、Distribution Source、Embedding Surface）、首个适配 Claude Code、范围扩展为完整 Agent runtime + RSI、P1 评测先做 10 条任务的方向性结论、架构 v1（事件源内核 + 能力化 runtime + 进程化适配器 + 内建 RSI，P0 顺序 M0 到 M3）。待定：runtime 的具体实现细节、形态组合与评测参数，见 [范围决策笔记](.agents/notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md) 与 [架构 v1](.agents/plans/2026-11-01-orsi-architecture-v1.md)。
 
 ## 文档入口
 
 本项目使用 Curia 2.2 管理文档。放东西之前先读 [Curia 规范](.agents/README.md)。
 
 - [ORSI 立项提案](.agents/plans/2026-10-31-orsi-proposal.md)：v0 定位、目标与范围变更记录（runtime 扩展已取代原始「不做 Agent」假设）。
-- [ORSI 架构草案](.agents/plans/2026-10-31-orsi-architecture.md)：v0 改进层内核、适配器契约、RSI 闭环与资产模型；runtime 架构待 v1 重写。
+- [ORSI 架构 v1](.agents/plans/2026-11-01-orsi-architecture-v1.md)：事件源内核、能力化 runtime、进程化适配器与内建 RSI。
+- [ORSI 架构草案](.agents/plans/2026-10-31-orsi-architecture.md)：v0 改进层内核、适配器契约、RSI 闭环与资产模型；runtime 架构见 v1。
 - [ORSI 路线图](.agents/plans/2026-10-31-orsi-roadmap.md)：P0 到 P5 的 RSI 与适配器阶段；runtime 阶段待补充。
 - [ORSI 决策计划](.agents/plans/2026-10-31-orsi-open-decisions.md)：尚未定稿的问题与优先级。
 - [Harness² 深度调研](.agents/research/2026-10-31-harness2-survey.md)：最接近 ORSI 的已发表方法，及其可复用机制与产品缺口。

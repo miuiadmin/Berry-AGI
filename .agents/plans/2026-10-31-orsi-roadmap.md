@@ -10,7 +10,7 @@ Updated: 2026-11-01
 
 创始人决定：ORSI 从「仅 RSI 改进层」扩展为「完整 Agent runtime + RSI」。现有 P0 到 P5 只覆盖改进层、适配器与分发，缺少 runtime 的 planner/executor、任务状态、workspace、调度与多智能体拓扑阶段；v1 路线图需要新增 runtime 最小纵切与评测阶段。
 
-以下阶段保留为 RSI 与适配器部分的历史参考；P0 是继续先做单宿主 canary 与评测契约，还是先做 runtime 纵切，需要重新拍板。决策记录见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
+以下阶段保留为 RSI 与适配器部分的历史参考；P0 是继续先做单宿主 canary 与评测契约，还是先做 runtime 纵切，已由 [ORSI 架构 v1](2026-11-01-orsi-architecture-v1.md) 定为 M0 到 M3。决策记录见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
 
 ## 背景
 

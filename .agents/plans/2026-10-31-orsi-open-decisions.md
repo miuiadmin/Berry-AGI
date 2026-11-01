@@ -29,8 +29,9 @@ Updated: 2026-11-01
 - **首个适配目标**：Claude Code；Codex 作可复现对照，DSH 作深度插件形态，Qoder 与 WorkBuddy 先只读探测。
 - **范围扩展**：ORSI 从「仅 RSI 改进层」扩展为「完整 Agent runtime + RSI」；「只做控制面」与「控制面 + 轻量执行器」被否决。
 - **P1 评测口径**：10 条真实任务按 3/5/2 切分，只做方向性结论；连续指标 MDE 约 34 个百分点，不报告统计显著。
+- **架构 v1**：事件源内核 + 能力化 runtime + 进程化适配器 + 内建 RSI；CLI 控制面、`orsi serve`、SQLite WAL + CAS、Rust Kernel/CLI + TypeScript SDK/适配器；P0 顺序 M0 内核骨架 → M1 Runtime 纵切 → M2 外部宿主与评测 → M3 RSI 闭环，M4 多宿主并行。
 
-决策记录见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
+决策记录见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md) 与 [架构 v1 决策笔记](../notes/implemented/architecture/2026-11-01-architecture-v1.md)。
 
 ## 步骤
 
@@ -49,10 +50,9 @@ Updated: 2026-11-01
 ### 范围与形态
 
 - [ ] WorkBuddy 扩展面：注入面是 rules、skills、plugins 还是 MCP；事件面是 hooks、SDK 还是日志；影响适配器可行性与排期。
-- [ ] 形态最终组合：CLI 加原生插件为主、MCP 兜底、守护进程补充，还是只启用其中一种；特别是是否需要常驻进程。深研候选：CLI 作控制面、Host Adapter 作执行者、原生插件作投递壳、MCP 只读兜底、daemon 延后；见 [CLI 核心与适配器架构研究](../research/2026-11-01-cli-core-adapter-architecture.md)。
+- [ ] 分发与插件细节：原生插件投递壳、MCP 只读面、daemon 的边界与顺序，按 [架构 v1](2026-11-01-orsi-architecture-v1.md) 的 Adapter Protocol 细化。
 - [ ] 中心服务：本地优先与云端同步（跨设备、团队共享、托管评测）如何取舍；若做云，合规、成本与隐私边界怎么定。
 - [ ] Workflow 资产是否进入 v1：只支持 Skill、Prompt、Memory 与 Eval，还是同时支持 Workflow 与可执行 step；若支持，沙箱、信任与回滚边界怎么定。
-- [ ] P0 起手顺序：是先做单宿主 canary 与评测契约，还是先做 runtime 最小纵切，或两者并行；需要一次 spike 决定。
 
 ### RSI 定义与边界
 
@@ -113,11 +113,11 @@ Updated: 2026-11-01
 |---|---|---|---|
 | 1 | 包名、CLI 与域名等命名细节 | 创始人 | P0 前 |
 | 3 | WorkBuddy 扩展机制调研 | 技术 | P0 第 1 周 |
-| 4 | 形态组合 | 技术 | P0 结束 |
+| 4 | 分发与插件细节 | 技术 | P0 结束 |
 | 5 | 可变更清单与默认自治等级 | 创始人 + 技术 | P1 前 |
 | 6 | 评测指标与任务集 | 技术 | P1 前 |
 | 7 | 隐私与审计形态 | 创始人 | P1 前 |
-| 8 | TraceEvent 层级与 P0 起手顺序 | 技术 | P0 第 1 周 |
+| 8 | TraceEvent 层级 | 技术 | P0 第 1 周 |
 | 9 | Eval 协议与判定词表 | 技术 | P0 与 P1 之间 |
 | 10 | Memory schema 与库治理 | 技术 | P1 前 |
 | 11 | Workflow 资产与可执行 step | 创始人 + 技术 | P1 前 |
@@ -125,4 +125,3 @@ Updated: 2026-11-01
 | 13 | Catalog 信任与第三方资产 | 技术 | P4 前 |
 | 15 | 自治等级是否只留 L2/L3 | 创始人 | P1 前 |
 | 16 | Memory 是否承诺跨 Agent 共享 | 技术 | P1 前 |
-| 18 | Runtime 最小范围与首个里程碑 | 创始人 + 技术 | P0 前 |
