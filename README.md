@@ -46,6 +46,10 @@ ORSI 是一个面向编码任务的 Agent runtime 与 RSI 改进层。它既可�
 - [CLI 核心与适配器架构研究](.agents/research/2026-11-01-cli-core-adapter-architecture.md)：CLI 控制面、Host Adapter、分发源与产品嵌入面的四层切分。
 - [DeepSeek Super-agent 架构与原型调研](.agents/research/2026-11-01-deepseek-super-agent-architecture.md)：五个模块到 dsh-superagent 原型的实现状态、证据审计与 ORSI runtime/RSI 候选映射。
 - [Super-agent 第二轮证据与复核](.agents/research/2026-11-01-super-agent-evidence-review.md)：前文采集、文章与原型分歧表、能力矩阵、实验数字复算与第一轮逐条复核。
+- [长程记忆与上下文管理](.agents/research/2026-11-01-memory-context-deep-dive.md)：三宿主、六个记忆系统与 EverMemBench 的写入、检索、巩固、遗忘与 ORSI 候选协议。
+- [事件源内核与调度控制面](.agents/research/2026-11-01-kernel-scheduler-control-plane.md)：事件日志、投影、快照、调度、租约、预算、失败分类与恢复的参考实现矩阵与 ORSI 候选协议。
+- [工具运行时与执行安全](.agents/research/2026-11-02-tool-runtime-security.md)：沙箱、权限、凭据、网络、审批、注入与副作用边界的参考实现矩阵与 ORSI 候选协议。
+- [Plan 表示与执行语义](.agents/research/2026-11-02-plan-execution-semantics.md)：Step 类型、依赖边、验收、重规划与人工门的参考实现矩阵与 ORSI 候选协议。
 - [微信 Agent 语料目录（2026-10-31 批次）](.agents/research/2026-10-31-wechat-corpus-catalog.md)：47 篇文章、42 个项目、26 个已克隆仓库的检索目录。
 - [术语表](.agents/GLOSSARY.md)：ORSI、RSI、Harness、Adapter 等统一叫法。
 - [参考项目来源](参考项目/SOURCES.md)：四个参考实现的版本、tag 与注意事项。
