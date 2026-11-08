@@ -130,7 +130,8 @@ RES-0 用四个半径等级与四个预算维度做预检；这是 GatePre 的�
 - 12 个确定性分类任务，分 dev/gate/anchor/transfer；
 - 4 个候选补丁：good、gate-only、harmful、placebo；
 - 期望结果：good = C3，gate-only = C2，harmful = reject，placebo = C0；
-- 不调用模型、不联网、不写用户数据；只证明标准能拒绝「gate 涨了但 anchor 坏了」的改动。
+- 一个真实任务 smoke：BigCodeBench/0（Apache-2.0），baseline 函数桩 FAIL、candidate canonical solution PASS；只有一个 case、没有 anchor/transfer，最高 C1；
+- 不调用模型、不联网、不写用户数据；只证明标准能拒绝「gate 涨了但 anchor 坏了」的改动，并在真实 unittest 上跑通 C1。
 
 ## 非目标
 

@@ -26,7 +26,7 @@ ORSI 是一个面向编码任务的 Agent runtime 与 RSI 改进层。它既可�
 
 ## 当前状态
 
-早期实现（Pre-alpha）：M0 内核骨架已落地，M1 与 M2 尚未开始，规格已起草。代码在 `packages/` 的 Rust workspace：`orsi-core`（事件链、SQLite 投影、CAS、Task/Run/Step/Proposal 状态机、Adapter 客户端）、`orsi-cli`（`init/version/doctor` 与实验性生命周期命令）、`orsi-adapter-fixture`（握手 conformance 夹具）、`orsi-eval-demo`（RES-0 评测标准的玩具评测器）；仓库 167 项测试已在 2026-11-08 用 `~/.cargo/bin/cargo test --workspace --offline` 复跑通过（cargo 1.99.1 / rustc 1.99.1）。已定：四层架构（Core、Host Adapter、Distribution Source、Embedding Surface）、首个适配 Claude Code、范围扩展为完整 Agent runtime + RSI、P1 评测先做 10 条任务的方向性结论、架构 v1（事件源内核 + 能力化 runtime + 进程化适配器 + 内建 RSI，P0 顺序 M0 到 M3）。待定：M1/M2 的具体实现、M2x 强制执行、形态组合与评测参数，见 [范围决策笔记](.agents/notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)、[M0 实现决策](.agents/notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md) 与 [架构 v1](.agents/plans/2026-11-01-orsi-architecture-v1.md)。
+早期实现（Pre-alpha）：M0 内核骨架已落地，M1 与 M2 尚未开始，规格已起草。代码在 `packages/` 的 Rust workspace：`orsi-core`（事件链、SQLite 投影、CAS、Task/Run/Step/Proposal 状态机、Adapter 客户端）、`orsi-cli`（`init/version/doctor` 与实验性生命周期命令）、`orsi-adapter-fixture`（握手 conformance 夹具）、`orsi-eval-demo`（RES-0 评测标准的玩具评测器）；仓库 169 项测试已在 2026-11-08 用 `~/.cargo/bin/cargo test --workspace --offline` 复跑通过（cargo 1.99.1 / rustc 1.99.1）。已定：四层架构（Core、Host Adapter、Distribution Source、Embedding Surface）、首个适配 Claude Code、范围扩展为完整 Agent runtime + RSI、P1 评测先做 10 条任务的方向性结论、架构 v1（事件源内核 + 能力化 runtime + 进程化适配器 + 内建 RSI，P0 顺序 M0 到 M3）。待定：M1/M2 的具体实现、M2x 强制执行、形态组合与评测参数，见 [范围决策笔记](.agents/notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)、[M0 实现决策](.agents/notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md) 与 [架构 v1](.agents/plans/2026-11-01-orsi-architecture-v1.md)。
 
 ## 快速开始
 
@@ -50,7 +50,8 @@ cargo run -p orsi-eval-demo --offline
 - [M1.0 事件与迁移验证研究](.agents/research/2026-11-07-m1-event-v2-migration-validation.md)：对 ADR-1/2/3/7/12 的代码、规格与外部证据交叉验证；26 条决策、13 类关键缺陷、35 项验证矩阵与签字顺序。
 - [M1.0 ADR 包](.agents/plans/2026-11-08-m1-adr-package.md)：把验证结论收敛为 ADR-1/2/3/7/12 的可签文本、12 项 owner 决策与签署记录；未签前为 draft。
 - [RES-0 RSI 评测标准](.agents/plans/2026-11-08-rsi-eval-standard-v0.md)：C0-C3 claim grade、dev/gate/anchor/transfer 四 split、五轴报告与影响半径/验证预算；v0 草案。
-- [RES-0 玩具评测器](packages/orsi-eval-demo/README.md)：12 个确定性任务与 4 个候选补丁，演示 gate 涨了但 anchor 坏了必须拒绝。
+- [RSI 评测数据集现状](.agents/research/2026-11-08-rsi-eval-datasets.md)：DGM/HGM/SIFT/RSIHub/RSIGym/EvoAgentBench 实际用什么、任务量与许可，以及 RES-0 的接入顺序。
+- [RES-0 玩具评测器](packages/orsi-eval-demo/README.md)：12 个确定性任务与 4 个候选补丁，演示 gate 涨了但 anchor 坏了必须拒绝；附 BigCodeBench 单任务 smoke。
 - [M2 外部宿主与评测实施规格](.agents/plans/2026-11-04-m2-host-eval-implementation.md)：Host Adapter 0.2、typed capability、TraceEvent 归一、30 类对象、10 条 3/5/2 任务池、35/45 运行矩阵、ORSI-CANON-1、direction/decision 双字段与 M2/M2x 边界。
 - [M3 本地 RSI 闭环实施规格](.agents/plans/2026-11-04-m3-rsi-loop-implementation.md)：FailureCase 到 Diagnosis、Proposal、评测、Attribution、Gate、Apply、Monitor、Consolidate、Rollback 的本地单用户闭环与 M3a/M3b 边界。
 - [ORSI 架构草案](.agents/plans/2026-10-31-orsi-architecture.md)：v0 改进层内核、适配器契约、RSI 闭环与资产模型；runtime 架构见 v1。

@@ -7,3 +7,4 @@
 pub mod evaluator;
 pub mod fixtures;
 pub mod model;
+pub mod real_smoke;

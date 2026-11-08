@@ -84,16 +84,21 @@ pub fn evaluate(baseline: &Skill, candidate: &Candidate, tasks: &[Task]) -> Eval
     let transfer = split_summary(&splits, Split::Transfer);
 
     let gate_gain = gate.candidate_passed as i32 - gate.baseline_passed as i32;
-    let anchor_retained = anchor.candidate_passed >= anchor.baseline_passed;
+    let has_anchor = anchor.total > 0;
+    let has_transfer = transfer.total > 0;
+    let anchor_retained = !has_anchor || anchor.candidate_passed >= anchor.baseline_passed;
     let transfer_gain = transfer.candidate_passed as i32 - transfer.baseline_passed as i32;
 
-    // C1 (single-round gain without retention measurement) is intentionally not
-    // produced here: every demo candidate runs the anchor split. C4 is reserved.
+    // C0 = no gain; C1 = gain without an anchor split; C2 = gain + retention;
+    // C3 = C2 + transfer gain. A failed anchor is a rejection, not a low grade.
+    // C4 (compounding) is reserved and not produced by this demo.
     let (claim_grade, decision) = if gate_gain <= 0 {
         (ClaimGrade::C0, Decision::Reject)
-    } else if !anchor_retained {
+    } else if has_anchor && !anchor_retained {
         (ClaimGrade::Reject, Decision::Reject)
-    } else if transfer_gain <= 0 {
+    } else if !has_anchor {
+        (ClaimGrade::C1, Decision::Accept)
+    } else if !has_transfer || transfer_gain <= 0 {
         (ClaimGrade::C2, Decision::Accept)
     } else {
         (ClaimGrade::C3, Decision::Accept)

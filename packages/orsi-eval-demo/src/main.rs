@@ -3,10 +3,15 @@
 use orsi_eval_demo::evaluator;
 use orsi_eval_demo::fixtures;
 use orsi_eval_demo::model::{EvalReport, Split, SplitSummary};
+use orsi_eval_demo::real_smoke;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let json = args.iter().any(|arg| arg == "--json");
+    if args.iter().any(|arg| arg == "--real") {
+        run_real(json);
+        return;
+    }
     let only = args
         .iter()
         .position(|arg| arg == "--candidate")
@@ -70,6 +75,49 @@ fn main() {
     }
     println!();
     println!("use --json for per-task results, cost, and claim-grade fields");
+}
+
+fn run_real(json: bool) {
+    let case = fixtures::real_case();
+    match real_smoke::run(&case) {
+        Ok(report) => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).expect("report is serializable")
+                );
+                return;
+            }
+            println!(
+                "RES-0 real smoke: {} ({}, {})",
+                report.task_id, report.source, report.license
+            );
+            println!(
+                "baseline: {} (exit {:?})",
+                pass_label(report.baseline.passed),
+                report.baseline.exit_code
+            );
+            println!(
+                "candidate: {} (exit {:?})",
+                pass_label(report.candidate.passed),
+                report.candidate.exit_code
+            );
+            println!(
+                "claim_grade: {} ({})",
+                report.claim_grade.as_str(),
+                report.scope
+            );
+            println!("decision: {}", report.decision.as_str());
+        }
+        Err(error) => {
+            eprintln!("real smoke failed: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn pass_label(passed: bool) -> &'static str {
+    if passed { "PASS" } else { "FAIL" }
 }
 
 fn summary(report: &EvalReport, split: Split) -> &SplitSummary {

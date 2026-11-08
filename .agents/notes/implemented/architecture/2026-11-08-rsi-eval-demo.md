@@ -10,6 +10,7 @@ RSI 领域有 benchmark 和协议，但没有一套可比的评测合同：任�
 
 - 新增 [RES-0 标准](../../../plans/2026-11-08-rsi-eval-standard-v0.md)：`C0` 单例、`C1` 单轮增益、`C2` 匹配预算加保留、`C3` 迁移加独立验证、`C4` 复利保留不开放；四个 split 为 dev/gate/anchor/transfer；五轴报告为 gain/retention/transfer/cost/attribution。
 - 新增 `packages/orsi-eval-demo` Rust crate：12 个确定性分类任务，baseline 为 8 条关键词规则；四个候选补丁分别得到 good=C3、gate-only=C2、harmful=Reject、placebo=C0。
+- demo 增加 `--real` smoke：跑 BigCodeBench v0.1.4 的 `BigCodeBench/0`（Apache-2.0），baseline 函数桩 FAIL、candidate canonical solution PASS；只有一个 case、没有 anchor/transfer，最高 C1。
 - demo 只做确定性 verifier，不调用模型、不联网、不写用户数据；目的是证明标准能拒绝「gate 涨了但 anchor 坏了」的改动，而不是证明某个 Agent 更强。
 - 不占用 `packages/orsi-eval`；正式 evaluator 仍按 M2 规格独立实现，demo 稳定后再晋升。
 - demo 的 C1 与 C4 不实现：所有候选都跑 anchor，C1 的「未测保留率」分支没有对象；C4 需要多轮复利证据，v0 不开放。
@@ -24,7 +25,7 @@ RSI 领域有 benchmark 和协议，但没有一套可比的评测合同：任�
 
 ## Consequences
 
-- `cargo test --workspace --offline` 167 项通过；demo 自身 6 项测试固定四个候选的期望结果。
+- `cargo test --workspace --offline` 169 项通过；demo 自身 8 项测试固定四个候选的期望结果与 BigCodeBench 单任务 smoke。
 - demo 是标准的可执行说明书，不是 M3 证据：它没有真实模型、没有统计功效、没有外部副作用；任何对外结论仍按 M2/M3 的 EvalReport 与 Gate。
 - `orsi-eval-demo` 进入 workspace members；后续若晋升为 `orsi-eval`，demo 的 fixture 与报告字段应作为迁移测试保留。
 - RES-0 的 C1/C4、anchor 最小条数、匹配预算归一与诊断性改动路径仍是开放问题，见标准文档。

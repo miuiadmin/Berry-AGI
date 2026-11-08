@@ -72,10 +72,42 @@ fn placebo_candidate_earns_c0() {
 }
 
 #[test]
+fn gate_only_run_is_c1_without_an_anchor_split() {
+    let tasks: Vec<_> = fixtures::tasks()
+        .into_iter()
+        .filter(|task| task.split == Split::Gate)
+        .collect();
+    let baseline = fixtures::baseline_skill();
+    let candidate = fixtures::candidate("good");
+    let report = evaluator::evaluate(&baseline, &candidate, &tasks);
+    assert_eq!(summary(&report, Split::Anchor).total, 0);
+    assert_eq!(report.claim_grade, ClaimGrade::C1);
+    assert_eq!(report.decision, Decision::Accept);
+}
+
+#[test]
 fn report_is_deterministic_and_serializable() {
     let first = serde_json::to_string(&report("good")).expect("serialize");
     let second = serde_json::to_string(&report("good")).expect("serialize");
     assert_eq!(first, second);
     assert!(first.contains("\"claim_grade\":\"C3\""));
     assert!(first.contains("\"decision\":\"ACCEPT\""));
+}
+
+#[test]
+fn real_smoke_bigcodebench_case_is_c1() {
+    if std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .map(|output| !output.status.success())
+        .unwrap_or(true)
+    {
+        eprintln!("python3 not available; skipping real smoke");
+        return;
+    }
+    let report = orsi_eval_demo::real_smoke::run(&fixtures::real_case()).expect("real smoke runs");
+    assert!(!report.baseline.passed);
+    assert!(report.candidate.passed);
+    assert_eq!(report.claim_grade, ClaimGrade::C1);
+    assert_eq!(report.decision, Decision::Accept);
 }
