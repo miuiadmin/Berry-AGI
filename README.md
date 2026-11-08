@@ -26,14 +26,29 @@ ORSI 是一个面向编码任务的 Agent runtime 与 RSI 改进层。它既可�
 
 ## 当前状态
 
-构思期（Pre-alpha）：文档先行，尚无代码。已定：四层架构（Core、Host Adapter、Distribution Source、Embedding Surface）、首个适配 Claude Code、范围扩展为完整 Agent runtime + RSI、P1 评测先做 10 条任务的方向性结论、架构 v1（事件源内核 + 能力化 runtime + 进程化适配器 + 内建 RSI，P0 顺序 M0 到 M3）。待定：runtime 的具体实现细节、形态组合与评测参数，见 [范围决策笔记](.agents/notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md) 与 [架构 v1](.agents/plans/2026-11-01-orsi-architecture-v1.md)。
+早期实现（Pre-alpha）：M0 内核骨架已落地，M1 与 M2 尚未开始，规格已起草。代码在 `packages/` 的 Rust workspace：`orsi-core`（事件链、SQLite 投影、CAS、Task/Run/Step/Proposal 状态机、Adapter 客户端）、`orsi-cli`（`init/version/doctor` 与实验性生命周期命令）、`orsi-adapter-fixture`（握手 conformance 夹具）；仓库 161 项测试已在 2026-11-05 用 `~/.cargo/bin/cargo test --workspace --offline` 复跑通过（cargo 1.99.1 / rustc 1.99.1）。已定：四层架构（Core、Host Adapter、Distribution Source、Embedding Surface）、首个适配 Claude Code、范围扩展为完整 Agent runtime + RSI、P1 评测先做 10 条任务的方向性结论、架构 v1（事件源内核 + 能力化 runtime + 进程化适配器 + 内建 RSI，P0 顺序 M0 到 M3）。待定：M1/M2 的具体实现、M2x 强制执行、形态组合与评测参数，见 [范围决策笔记](.agents/notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)、[M0 实现决策](.agents/notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md) 与 [架构 v1](.agents/plans/2026-11-01-orsi-architecture-v1.md)。
+
+## 快速开始
+
+```bash
+cargo test --workspace --offline
+cargo run -p orsi-cli -- init --home ./.orsi
+cargo run -p orsi-cli -- doctor --home ./.orsi
+```
 
 ## 文档入口
 
-本项目使用 Curia 2.2 管理文档。放东西之前先读 [Curia 规范](.agents/README.md)。
+本项目使用 Curia 2.4 管理文档。放东西之前先读 [Curia 规范](.agents/README.md)。
 
 - [ORSI 立项提案](.agents/plans/2026-10-31-orsi-proposal.md)：v0 定位、目标与范围变更记录（runtime 扩展已取代原始「不做 Agent」假设）。
 - [ORSI 架构 v1](.agents/plans/2026-11-01-orsi-architecture-v1.md)：事件源内核、能力化 runtime、进程化适配器与内建 RSI。
+- [M0 内核实现决策](.agents/notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md)：事件链、单事务 append、只读 doctor、CAS、状态机与 Adapter 握手的落地选择。
+- [模块总体设计](.agents/plans/orsi-core/design.md)：[orsi-core](.agents/plans/orsi-core/design.md)、[orsi-cli](.agents/plans/orsi-cli/design.md)、[orsi-adapter-fixture](.agents/plans/orsi-adapter-fixture/design.md) 三个已落地模块的契约、不变量与验收。
+- [M1 Runtime 实施规格](.agents/plans/2026-11-03-m1-runtime-implementation.md)：事件 v2、schema v2 迁移、Plan/Attempt、Context、Model、Tool、Executor、Replay 与恢复的单 Agent 纵切规格。
+- [M1 实施就绪报告](.agents/plans/2026-11-06-m1-implementation-readiness.md)：从 M0 到单 Agent 纵切的 crate/模块图、任务 DAG、关键路径、spike、ADR、gate 分母与风险。
+- [M1.0 事件与迁移验证研究](.agents/research/2026-11-07-m1-event-v2-migration-validation.md)：对 ADR-1/2/3/7/12 的代码、规格与外部证据交叉验证；26 条决策、13 类关键缺陷、35 项验证矩阵与签字顺序。
+- [M2 外部宿主与评测实施规格](.agents/plans/2026-11-04-m2-host-eval-implementation.md)：Host Adapter 0.2、typed capability、TraceEvent 归一、30 类对象、10 条 3/5/2 任务池、35/45 运行矩阵、ORSI-CANON-1、direction/decision 双字段与 M2/M2x 边界。
+- [M3 本地 RSI 闭环实施规格](.agents/plans/2026-11-04-m3-rsi-loop-implementation.md)：FailureCase 到 Diagnosis、Proposal、评测、Attribution、Gate、Apply、Monitor、Consolidate、Rollback 的本地单用户闭环与 M3a/M3b 边界。
 - [ORSI 架构草案](.agents/plans/2026-10-31-orsi-architecture.md)：v0 改进层内核、适配器契约、RSI 闭环与资产模型；runtime 架构见 v1。
 - [ORSI 路线图](.agents/plans/2026-10-31-orsi-roadmap.md)：P0 到 P5 的 RSI 与适配器阶段；runtime 阶段待补充。
 - [ORSI 决策计划](.agents/plans/2026-10-31-orsi-open-decisions.md)：尚未定稿的问题与优先级。
@@ -50,6 +65,28 @@ ORSI 是一个面向编码任务的 Agent runtime 与 RSI 改进层。它既可�
 - [事件源内核与调度控制面](.agents/research/2026-11-01-kernel-scheduler-control-plane.md)：事件日志、投影、快照、调度、租约、预算、失败分类与恢复的参考实现矩阵与 ORSI 候选协议。
 - [工具运行时与执行安全](.agents/research/2026-11-02-tool-runtime-security.md)：沙箱、权限、凭据、网络、审批、注入与副作用边界的参考实现矩阵与 ORSI 候选协议。
 - [Plan 表示与执行语义](.agents/research/2026-11-02-plan-execution-semantics.md)：Step 类型、依赖边、验收、重规划与人工门的参考实现矩阵与 ORSI 候选协议。
+- [模型网关与模型策略](.agents/research/2026-11-02-model-gateway-routing-cost.md)：模型描述、路由、回退、用量账本与模型策略评测的参考实现矩阵与 ORSI 候选协议。
+- [记录与重放](.agents/research/2026-11-02-recording-replay-determinism.md)：ReplayBundle、五档重放模式、副作用安全、差异归因与 ReplayContract 的参考实现矩阵与 ORSI 候选协议。
+- [Workspace、Artifact 与 Handoff](.agents/research/2026-11-02-workspace-artifact-handoff.md)：隔离模型、工作区快照、Artifact 血缘、交接合并与清理的参考实现矩阵与 ORSI 候选协议。
+- [Host Adapter Protocol 与事件方言](.agents/research/2026-11-02-host-adapter-protocol.md)：五宿主嵌入面、能力协商、事件归一、安装账本与 C0-C4 conformance 的参考实现矩阵与 ORSI 0.2 候选协议。
+- [控制面与产品表面](.agents/research/2026-11-02-control-plane-surfaces.md)：CLI、daemon、SDK、MCP、流式事件、多客户端、审批与审计导出的参考实现矩阵与 ORSI Control Plane v0 候选协议。
+- [分发与供应链](.agents/research/2026-11-02-distribution-supply-chain.md)：Bundle、注册源、签名与 provenance、信任分级、安装/升级/回滚/撤销的参考实现矩阵与 ORSI Distribution v0 候选协议。
+- [存储与数据生命周期](.agents/research/2026-11-02-storage-durability-lifecycle.md)：SQLite schema 迁移、事件归档与快照、CAS GC、备份恢复与加密的参考实现矩阵与 ORSI Storage v0 候选协议。
+- [RSI 诊断、归因与经验固化](.agents/research/2026-11-03-rsi-diagnosis-attribution.md)：失败分类、证据分级、单变量归因、诊断质量与 Experience 准入的参考实现矩阵与 ORSI Diagnosis v0 候选协议。
+- [安全与治理](.agents/research/2026-11-03-security-governance.md)：威胁模型、信任边界、注入传播、策略引擎、密钥治理与事件响应的参考实现矩阵与 ORSI Security v0 候选协议。
+- [MCP 与工具生态](.agents/research/2026-11-03-mcp-tool-ecosystem.md)：协议断代、传输、OAuth/受众、工具/资源注入、服务器分发与网关聚合的参考实现矩阵与 ORSI MCP Profile v0 候选协议。
+- [多智能体执行](.agents/research/2026-11-03-multi-agent-execution.md)：admission、父子边、上下文隔离、取消树、预算预留、Handoff 验收与 trace conformance 的参考实现矩阵与 ORSI Multi-Agent Execution v0 候选协议。
+- [编码 Agent 评测与基准设计](.agents/research/2026-11-03-evaluation-benchmark-design.md)：任务池、TaskCard、验证器与 judge、pass@k/pass^k、MDE、污染与 sealed、RSI 实验与迁移的基准矩阵与 Evaluation & Benchmark Protocol v0 候选协议。
+- [ORSI 机会地图](.agents/research/2026-11-03-orsi-opportunity-map.md)：七路扫描、四个发散镜头与红队回读后的机会矩阵、Top 5 bets、三轨议程、范围对账与 no-go 清单。
+- [跨领域机制迁移](.agents/research/2026-11-03-cross-domain-mechanism-transfer.md)：分布式、OS、编译器、HCI、审计、机器人安全、游戏引擎与免疫/经济的机制迁移矩阵、Top 5 真迁移与假类比清单。
+- [经验、技能与负迁移](.agents/research/2026-11-03-skill-experience-lifecycle.md)：Skill 与 Experience 双对象、AssetAdmission、检索暴露、负经验、迁移评测、可执行技能治理与 M3/M4 边界。
+- [Agent 事故响应与可验证审计](.agents/research/2026-11-03-incident-response-audit.md)：事故分类/检测、containment、ForensicBundle/Custody、离线验签、撤销/回滚、单用户降级与团队最小流程。
+- [SRD 与前瞻学习](.agents/research/2026-11-04-srd-prospective-learning.md)：Self-Retrospection Distillation 的事后经验转事前预见、Pitfall/Knowledge 消融、证据等级与 ORSI 的 no-go 边界。
+- [长时程续跑与压缩](.agents/research/2026-11-05-long-horizon-continuation.md)：Claude/Codex/DSH/pi 的续跑、压缩与副作用矩阵，M1.5 恢复正确性、M1.x-R 候选协议与 20 条任务 failpoint 评测。
+- [确定性故障注入与崩溃一致性](.agents/research/2026-11-05-deterministic-fault-injection.md)：FDB/TigerBeetle/Jepsen/Antithesis/SQLite 的故障模型、ORSI 的 D0/D1/D2 分层、failpoint 注册表、R2 60/R5 135 矩阵与 oracle。
+- [M2x 强制执行研究](.agents/research/2026-11-05-m2x-enforcement-research.md)：Grant 单次消费、四 PEP、SecretBroker、Verified sandbox、network/sealed 的平台矩阵、负例与 M2a/M2x 边界。
+- [验证器与 Judge 有效性](.agents/research/2026-11-06-verifier-judge-validity.md)：oracle 空洞、JVR、奖励黑客、污染分类与 judge 校准；VerifierQuality/Contamination/Judge 报告与 M2/M2x 边界。
+- [M4 多智能体与 Handoff](.agents/research/2026-11-06-m4-multi-agent-handoff.md)：M4a 拓扑、admission、ContextPacket、CancelTree、BudgetGrant、HandoffAcceptance 与 M4b 跨宿主边界。
 - [微信 Agent 语料目录（2026-10-31 批次）](.agents/research/2026-10-31-wechat-corpus-catalog.md)：47 篇文章、42 个项目、26 个已克隆仓库的检索目录。
 - [术语表](.agents/GLOSSARY.md)：ORSI、RSI、Harness、Adapter 等统一叫法。
 - [参考项目来源](参考项目/SOURCES.md)：四个参考实现的版本、tag 与注意事项。
@@ -60,19 +97,20 @@ ORSI 是一个面向编码任务的 Agent runtime 与 RSI 改进层。它既可�
 orsi/
 ├── README.md           # 本文件
 ├── AGENTS.md           # 工作区规则；CLAUDE.md 是其符号链接
+├── Cargo.toml          # Rust workspace
 ├── .agents/            # 制度与过程：plans / research / notes / skills / archive / tools
-├── docs/               # 外部事实与知识（当前无登记）
-├── packages/           # 代码（待建）
-└── 参考项目/           # 只读参考实现（四个钉住版本的源码）
+├── docs/               # 外部事实、现行标准与知识（standard 带 Version）
+├── packages/           # Rust workspace：orsi-core / orsi-cli / orsi-adapter-fixture
+└── 参考项目/           # 只读参考实现（钉住版本的源码）
 ```
 
 ## 参考源码
 
-`参考项目/` 钉住了与本机已安装 CLI 版本一致的参考实现（`deepseek-harness-0.2.1-rc.5/`、`pi-1.1.0/`、`codex-0.163.0/`），以及 44 个研究参考（方法论、RSI、记忆、评测、工作流与适配器，完整清单见 [参考项目/SOURCES.md](参考项目/SOURCES.md)），外加指向本机还原源码的软链接 `claude-code-999.0.0-restored`。这些目录只读，不受 Curia 管理；逐篇来源与入库状态见 [微信 Agent 语料目录](.agents/research/2026-10-31-wechat-corpus-catalog.md)。
+`参考项目/` 钉住了与本机已安装 CLI 版本一致的参考实现（`deepseek-harness-0.2.1-rc.5/`、`pi-1.1.0/`、`codex-0.163.0/`），以及 44 个研究参考（方法论、RSI、记忆、评测、工作流与适配器，完整清单见 [参考项目/SOURCES.md](参考项目/SOURCES.md)），外加指向本机还原源码的软链接 `claude-code-999.0.0-restored`。这些目录只读，不受 Curia 管理；逐篇来源与入库状态见 [微信 Agent 语料目录](.agents/research/2026-10-31-wechat-corpus-catalog.md)。Curia 文档系统的上游 MIT 许可通知见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 文档管理
 
-Curia 的四句口诀决定文档归属：没做的进 `plans/`，做完的进 `research/`，为什么进 `notes/`，过时的翻状态或归档；可复用的干法进 `skills/`，外部事实进 `docs/`。改动文档后在仓库根运行：
+Curia 的四句口诀决定文档归属：没做的进 `plans/`，做完的进 `research/`，为什么进 `notes/`，过时的翻状态或归档；可复用的干法进 `skills/`，外部事实与现行标准进 `docs/`（现行标准用 `Type: standard`，带 `Version:`）。改动文档后在仓库根运行：
 
 ```bash
 node .agents/tools/check-docs.mjs

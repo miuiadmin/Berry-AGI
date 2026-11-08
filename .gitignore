@@ -4,3 +4,12 @@
 
 # macOS
 .DS_Store
+# Rust
+target/
+**/*.rs.bk
+
+# ORSI local state
+.orsi/
+*.db
+*.db-wal
+*.db-shm
