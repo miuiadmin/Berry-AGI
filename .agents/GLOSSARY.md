@@ -42,6 +42,14 @@
 
 **原始语料豁免（raw marker）**：目录内放空标记文件 `.agents-raw` 即整目录免检，用于外部镜像等批量采集物。_Avoid_: 白名单、忽略目录
 
+## 评测
+
+**RES-0（RSI Evaluation Standard v0）**：ORSI 的 RSI 评测合同草案——固定 baseline/candidate、dev/gate/anchor/transfer 四 split、五轴报告与 C0-C4 claim grade。_Avoid_: 排行榜、通用 benchmark
+
+**claim grade（声明等级）**：RES-0 对系统级改进声明的分级——C0 单例、C1 单轮增益、C2 匹配预算加保留、C3 迁移加独立验证、C4 复利保留；与诊断 EvidenceRef E0-E4 不同名不同义。_Avoid_: 单一分数、E0-E4
+
+**anchor set（锚集）**：冻结、不参与 proposal/diagnosis/selection、只用于验收的任务集；RES-0 复用 sealed/confirmation，不新建第二池。_Avoid_: gate、普通测试集
+
 ## 写作
 
 **slop 清单**：写作自查的九类脏东西（重复规则、状态注解、推理记录等），见 [prose-standard](./skills/prose-standard/SKILL.md)。_Avoid_: 检查表

@@ -3,6 +3,7 @@ members = [
     "packages/orsi-core",
     "packages/orsi-cli",
     "packages/orsi-adapter-fixture",
+    "packages/orsi-eval-demo",
 ]
 resolver = "2"
 

@@ -1,0 +1,146 @@
+//! RES-0 demo types: tasks, skill rules, candidates, and the report shape.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Split {
+    Dev,
+    Gate,
+    Anchor,
+    Transfer,
+}
+
+impl Split {
+    pub const ALL: [Split; 4] = [Split::Dev, Split::Gate, Split::Anchor, Split::Transfer];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Split::Dev => "dev",
+            Split::Gate => "gate",
+            Split::Anchor => "anchor",
+            Split::Transfer => "transfer",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Rule {
+    pub id: String,
+    pub keyword: String,
+    pub category: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Skill {
+    pub rules: Vec<Rule>,
+    pub fallback: String,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InsertAt {
+    Front,
+    End,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Candidate {
+    pub id: String,
+    pub description: String,
+    pub insert_at: InsertAt,
+    pub rules: Vec<Rule>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Task {
+    pub id: String,
+    pub split: Split,
+    pub family: String,
+    pub input: String,
+    pub expected: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskResult {
+    pub task_id: String,
+    pub split: Split,
+    pub family: String,
+    pub input: String,
+    pub expected: String,
+    pub baseline_output: String,
+    pub candidate_output: String,
+    pub baseline_pass: bool,
+    pub candidate_pass: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SplitSummary {
+    pub split: Split,
+    pub baseline_passed: usize,
+    pub candidate_passed: usize,
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum ClaimGrade {
+    C0,
+    C1,
+    C2,
+    C3,
+    C4,
+    Reject,
+}
+
+impl ClaimGrade {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ClaimGrade::C0 => "C0",
+            ClaimGrade::C1 => "C1",
+            ClaimGrade::C2 => "C2",
+            ClaimGrade::C3 => "C3",
+            ClaimGrade::C4 => "C4",
+            ClaimGrade::Reject => "REJECT",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Decision {
+    Accept,
+    Reject,
+}
+
+impl Decision {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Decision::Accept => "ACCEPT",
+            Decision::Reject => "REJECT",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CostReport {
+    pub task_runs: usize,
+    pub baseline_rules: usize,
+    pub candidate_rules: usize,
+    pub rules_added: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EvalReport {
+    pub schema_version: String,
+    pub candidate_id: String,
+    pub candidate_description: String,
+    pub splits: Vec<SplitSummary>,
+    pub gate_gain: i32,
+    pub anchor_retained: bool,
+    pub transfer_gain: i32,
+    pub cost: CostReport,
+    pub claim_grade: ClaimGrade,
+    pub decision: Decision,
+    pub results: Vec<TaskResult>,
+}
