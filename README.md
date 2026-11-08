@@ -47,6 +47,7 @@ cargo run -p orsi-cli -- doctor --home ./.orsi
 - [M1 Runtime 实施规格](.agents/plans/2026-11-03-m1-runtime-implementation.md)：事件 v2、schema v2 迁移、Plan/Attempt、Context、Model、Tool、Executor、Replay 与恢复的单 Agent 纵切规格。
 - [M1 实施就绪报告](.agents/plans/2026-11-06-m1-implementation-readiness.md)：从 M0 到单 Agent 纵切的 crate/模块图、任务 DAG、关键路径、spike、ADR、gate 分母与风险。
 - [M1.0 事件与迁移验证研究](.agents/research/2026-11-07-m1-event-v2-migration-validation.md)：对 ADR-1/2/3/7/12 的代码、规格与外部证据交叉验证；26 条决策、13 类关键缺陷、35 项验证矩阵与签字顺序。
+- [M1.0 ADR 包](.agents/plans/2026-11-08-m1-adr-package.md)：把验证结论收敛为 ADR-1/2/3/7/12 的可签文本、12 项 owner 决策与签署记录；未签前为 draft。
 - [M2 外部宿主与评测实施规格](.agents/plans/2026-11-04-m2-host-eval-implementation.md)：Host Adapter 0.2、typed capability、TraceEvent 归一、30 类对象、10 条 3/5/2 任务池、35/45 运行矩阵、ORSI-CANON-1、direction/decision 双字段与 M2/M2x 边界。
 - [M3 本地 RSI 闭环实施规格](.agents/plans/2026-11-04-m3-rsi-loop-implementation.md)：FailureCase 到 Diagnosis、Proposal、评测、Attribution、Gate、Apply、Monitor、Consolidate、Rollback 的本地单用户闭环与 M3a/M3b 边界。
 - [ORSI 架构草案](.agents/plans/2026-10-31-orsi-architecture.md)：v0 改进层内核、适配器契约、RSI 闭环与资产模型；runtime 架构见 v1。
