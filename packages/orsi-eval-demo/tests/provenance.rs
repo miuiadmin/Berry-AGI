@@ -45,10 +45,10 @@ fn provenance_fields_are_present_and_deterministic() {
     }
     let _guard = suite_guard();
 
-    let first = summary::run_all()
+    let first = summary::run_all(None)
         .expect("first run-all aggregates every suite")
         .provenance;
-    let second = summary::run_all()
+    let second = summary::run_all(None)
         .expect("second run-all aggregates every suite")
         .provenance;
 

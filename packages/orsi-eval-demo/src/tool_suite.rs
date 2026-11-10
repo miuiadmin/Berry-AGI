@@ -77,6 +77,12 @@ pub const VERIFIER: &str = "derived_expected_call_match";
 pub const DEFAULT_GOLD_VISIBILITY: &str = "repo_external";
 pub const DEFAULT_CANDIDATE_AUTHORING: &str = "hand_written";
 pub const CONTAMINATION_STATUS: &str = "public_no_sealed";
+/// What a tool-suite grade claims: tool-call correctness, not Agent or RSI
+/// capability.
+pub const CLAIM_SCOPE: &str = "tool_call_correctness_only";
+/// Evidence level recorded when the tool suite runs against external public
+/// BFCL data.
+pub const EVIDENCE_LEVEL: &str = "real_public_harness_smoke";
 pub const QUESTIONS_FILE: &str = "BFCL_v3_simple.json";
 pub const ANSWERS_FILE: &str = "possible_answer/BFCL_v3_simple.json";
 pub const SHA256SUMS_FILE: &str = "SHA256SUMS";

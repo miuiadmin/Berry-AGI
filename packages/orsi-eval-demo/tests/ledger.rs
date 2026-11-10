@@ -26,16 +26,28 @@ fn run_cli(args: &[&str]) -> Output {
 
 fn sample_record(suite: &str, created_at_unix: u64) -> LedgerRecord {
     ledger::build_record(
-        suite,
-        12,
-        "C3",
-        "ACCEPT",
-        vec![LedgerCandidate {
-            id: "good".to_string(),
-            grade: "C3".to_string(),
-            decision: "ACCEPT".to_string(),
-        }],
-        &serde_json::json!({"schema_version": "res0-demo-summary-1", "suite": suite}),
+        ledger::RecordSpec {
+            suite,
+            case_count: 12,
+            claim_grade: "C3",
+            decision: "ACCEPT",
+            claim_scope: ledger::claim_scope_for_suite(suite),
+            evidence_level: ledger::evidence_level_for_suite(suite),
+            candidates: vec![LedgerCandidate {
+                id: "good".to_string(),
+                grade: "C3".to_string(),
+                decision: "ACCEPT".to_string(),
+            }],
+            measurement_id: None,
+            dataset_revision: None,
+            questions_sha256: None,
+            possible_answer_sha256: None,
+            predictions_sha256: None,
+            dataset_pin_verified: None,
+            dataset_sha256sums_verified: None,
+            selected_ids: Vec::new(),
+        },
+        &serde_json::json!({"schema_version": "res0-demo-summary-2", "suite": suite}),
         created_at_unix,
         "sample-nonce",
         &Provenance::collect(),
@@ -82,6 +94,27 @@ fn ledger_writes_records_for_selected_mode() {
     assert_eq!(record.case_count, 14);
     assert_eq!(record.claim_grade, "C3");
     assert_eq!(record.decision, "ACCEPT");
+    assert_eq!(record.claim_scope, "isolated_process_claim_demo");
+    assert_eq!(record.evidence_level, "synthetic_mechanism_demo");
+    assert_eq!(record.measurement_id.len(), 64);
+    assert!(
+        record
+            .measurement_id
+            .chars()
+            .all(|ch| ch.is_ascii_hexdigit())
+    );
+    assert_eq!(
+        record.measurement_id,
+        ledger::suite_measurement_id(
+            "isolated",
+            record.case_count,
+            &record.candidates,
+            &record.provenance
+        )
+    );
+    assert!(record.dataset_revision.is_none());
+    assert!(record.predictions_sha256.is_none());
+    assert!(record.selected_ids.is_empty());
     assert!(record.candidates.is_empty());
     assert_eq!(record.report_sha256.len(), 64);
     assert!(
@@ -141,6 +174,32 @@ fn ledger_run_all_writes_five_records() {
             .iter()
             .all(|record| record.created_at_unix == records[0].created_at_unix),
         "one run-all batch shares a timestamp"
+    );
+    assert!(
+        records
+            .iter()
+            .all(|record| record.claim_scope != "unknown_suite"),
+        "every record carries a suite claim scope"
+    );
+    let measurement_ids: Vec<&str> = records
+        .iter()
+        .map(|record| record.measurement_id.as_str())
+        .collect();
+    assert!(
+        measurement_ids
+            .iter()
+            .all(|measurement_id| measurement_id.len() == 64),
+        "measurement ids are sha256 hex"
+    );
+    for (index, measurement_id) in measurement_ids.iter().enumerate() {
+        assert!(
+            !measurement_ids[..index].contains(measurement_id),
+            "each suite measurement id is distinct"
+        );
+    }
+    assert!(
+        records.iter().all(|record| record.suite != "tool"),
+        "a not-run tool row must not write a ledger record"
     );
 }
 
@@ -232,6 +291,9 @@ fn ledger_history_reads_records_and_json_shape() {
             "case_count",
             "claim_grade",
             "decision",
+            "claim_scope",
+            "evidence_level",
+            "measurement_id",
             "candidates",
             "report_sha256",
             "provenance",
@@ -509,7 +571,7 @@ fn ledger_append_refuses_truncated_tail() {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("ledger.jsonl");
     let good = serde_json::to_string(&sample_record("toy", 1)).expect("record serializes");
-    let partial = "{\"schema_version\":\"res0-ledger-2\",\"run_id\":\"run-deadbeef";
+    let partial = "{\"schema_version\":\"res0-ledger-4\",\"run_id\":\"run-deadbeef";
     fs::write(&path, format!("{good}\n{partial}")).expect("seed a truncated tail");
     let before = fs::read(&path).expect("read seeded ledger");
 
@@ -533,16 +595,32 @@ fn ledger_append_refuses_truncated_tail() {
     assert_eq!(fs::read(&path).expect("read after CLI refusal"), before);
 }
 
+fn empty_spec(suite: &str) -> ledger::RecordSpec<'_> {
+    ledger::RecordSpec {
+        suite,
+        case_count: 3,
+        claim_grade: "C3",
+        decision: "ACCEPT",
+        claim_scope: ledger::claim_scope_for_suite(suite),
+        evidence_level: ledger::evidence_level_for_suite(suite),
+        candidates: Vec::new(),
+        measurement_id: None,
+        dataset_revision: None,
+        questions_sha256: None,
+        possible_answer_sha256: None,
+        predictions_sha256: None,
+        dataset_pin_verified: None,
+        dataset_sha256sums_verified: None,
+        selected_ids: Vec::new(),
+    }
+}
+
 #[test]
 fn ledger_run_id_and_report_sha256_are_reproducible() {
-    let report = serde_json::json!({"schema_version": "res0-demo-summary-1", "value": 7});
+    let report = serde_json::json!({"schema_version": "res0-demo-summary-2", "value": 7});
     let provenance = Provenance::collect();
     let first = ledger::build_record(
-        "toy",
-        3,
-        "C3",
-        "ACCEPT",
-        vec![],
+        empty_spec("toy"),
         &report,
         1_700_000_000,
         "fixed-nonce",
@@ -550,11 +628,7 @@ fn ledger_run_id_and_report_sha256_are_reproducible() {
     )
     .expect("record builds");
     let second = ledger::build_record(
-        "toy",
-        3,
-        "C3",
-        "ACCEPT",
-        vec![],
+        empty_spec("toy"),
         &report,
         1_700_000_000,
         "fixed-nonce",
@@ -578,11 +652,7 @@ fn ledger_run_id_and_report_sha256_are_reproducible() {
     );
 
     let later = ledger::build_record(
-        "toy",
-        3,
-        "C3",
-        "ACCEPT",
-        vec![],
+        empty_spec("toy"),
         &report,
         1_700_000_001,
         "fixed-nonce",
@@ -598,14 +668,10 @@ fn ledger_run_id_and_report_sha256_are_reproducible() {
 
 #[test]
 fn ledger_run_id_is_unique_within_same_second() {
-    let report = serde_json::json!({"schema_version": "res0-demo-summary-1", "value": 7});
+    let report = serde_json::json!({"schema_version": "res0-demo-summary-2", "value": 7});
     let provenance = Provenance::collect();
     let first = ledger::build_record(
-        "toy",
-        3,
-        "C3",
-        "ACCEPT",
-        vec![],
+        empty_spec("toy"),
         &report,
         1_700_000_000,
         &ledger::unique_run_nonce(),
@@ -613,11 +679,7 @@ fn ledger_run_id_is_unique_within_same_second() {
     )
     .expect("record builds");
     let second = ledger::build_record(
-        "toy",
-        3,
-        "C3",
-        "ACCEPT",
-        vec![],
+        empty_spec("toy"),
         &report,
         1_700_000_000,
         &ledger::unique_run_nonce(),
@@ -637,13 +699,13 @@ fn ledger_unknown_schema_reports_line_number() {
     let path = dir.path().join("future.jsonl");
     let good = serde_json::to_string(&sample_record("toy", 1)).expect("record serializes");
     let mut future = sample_record("real", 2);
-    future.schema_version = "res0-ledger-3".to_string();
+    future.schema_version = "res0-ledger-5".to_string();
     let future = serde_json::to_string(&future).expect("record serializes");
     fs::write(&path, format!("{good}\n{future}\n")).expect("write mixed-schema ledger");
 
     match ledger::read_records(&path) {
         Err(LedgerError::UnsupportedSchema { line: 2, found }) => {
-            assert_eq!(found, "res0-ledger-3");
+            assert_eq!(found, "res0-ledger-5");
         }
         other => panic!("expected UnsupportedSchema at line 2, got {other:?}"),
     }
@@ -739,6 +801,274 @@ fn cli_history_with_out_exits_two() {
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn measurement_id_excludes_grade_and_decision() {
+    let low_report =
+        serde_json::json!({"schema_version": "res0-demo-summary-2", "claim_grade": "C0"});
+    let high_report =
+        serde_json::json!({"schema_version": "res0-demo-summary-2", "claim_grade": "C3"});
+    let provenance = Provenance::collect();
+    let candidates = vec![LedgerCandidate {
+        id: "good".to_string(),
+        grade: "C3".to_string(),
+        decision: "ACCEPT".to_string(),
+    }];
+    let mut low_spec = empty_spec("toy");
+    low_spec.claim_grade = "C0";
+    low_spec.decision = "REJECT";
+    low_spec.candidates = candidates.clone();
+    let mut high_spec = empty_spec("toy");
+    high_spec.candidates = candidates;
+    let low = ledger::build_record(low_spec, &low_report, 1, "nonce", &provenance)
+        .expect("low record builds");
+    let high = ledger::build_record(high_spec, &high_report, 1, "nonce", &provenance)
+        .expect("high record builds");
+
+    assert_ne!(low.run_id, high.run_id, "report bytes differ");
+    assert_eq!(
+        low.measurement_id, high.measurement_id,
+        "grade and decision are result fields, not measurement inputs"
+    );
+}
+
+#[test]
+fn suite_measurement_id_covers_candidates_and_provenance() {
+    let provenance = Provenance::collect();
+    let candidates = vec![
+        LedgerCandidate {
+            id: "good".to_string(),
+            grade: "C3".to_string(),
+            decision: "ACCEPT".to_string(),
+        },
+        LedgerCandidate {
+            id: "harmful".to_string(),
+            grade: "REJECT".to_string(),
+            decision: "REJECT".to_string(),
+        },
+    ];
+    let base = ledger::suite_measurement_id("selection", 14, &candidates, &provenance);
+    let reversed = {
+        let mut reversed = candidates.clone();
+        reversed.reverse();
+        ledger::suite_measurement_id("selection", 14, &reversed, &provenance)
+    };
+    assert_eq!(
+        base, reversed,
+        "candidate id order must not change the measurement id"
+    );
+
+    let mut changed_candidates = candidates.clone();
+    changed_candidates[0].id = "other".to_string();
+    assert_ne!(
+        base,
+        ledger::suite_measurement_id("selection", 14, &changed_candidates, &provenance)
+    );
+    assert_ne!(
+        base,
+        ledger::suite_measurement_id("selection", 15, &candidates, &provenance)
+    );
+    assert_ne!(
+        base,
+        ledger::suite_measurement_id("toy", 14, &candidates, &provenance)
+    );
+
+    let mut other_fixture = provenance.clone();
+    other_fixture.fixture_digest = "1".repeat(64);
+    assert_ne!(
+        base,
+        ledger::suite_measurement_id("selection", 14, &candidates, &other_fixture)
+    );
+    let mut other_version = provenance.clone();
+    other_version.orsi_version = "9.9.9".to_string();
+    assert_ne!(
+        base,
+        ledger::suite_measurement_id("selection", 14, &candidates, &other_version)
+    );
+}
+
+#[test]
+fn tool_measurement_id_covers_dataset_executor_and_selected_ids() {
+    let provenance = Provenance::collect();
+    let questions = "q".repeat(64);
+    let answers = "p".repeat(64);
+    let ids = vec!["simple_1".to_string(), "simple_0".to_string()];
+    let base = ledger::tool_measurement_id(
+        Some("rev-a"),
+        &questions,
+        &answers,
+        &"a".repeat(64),
+        &ids,
+        &provenance,
+    );
+    let sorted = vec!["simple_0".to_string(), "simple_1".to_string()];
+    assert_eq!(
+        base,
+        ledger::tool_measurement_id(
+            Some("rev-a"),
+            &questions,
+            &answers,
+            &"a".repeat(64),
+            &sorted,
+            &provenance,
+        ),
+        "selected id order must not change the measurement id"
+    );
+    assert_ne!(
+        base,
+        ledger::tool_measurement_id(
+            Some("rev-b"),
+            &questions,
+            &answers,
+            &"a".repeat(64),
+            &ids,
+            &provenance,
+        )
+    );
+    assert_ne!(
+        base,
+        ledger::tool_measurement_id(
+            None,
+            &questions,
+            &answers,
+            &"a".repeat(64),
+            &ids,
+            &provenance,
+        )
+    );
+    assert_ne!(
+        base,
+        ledger::tool_measurement_id(
+            Some("rev-a"),
+            &"r".repeat(64),
+            &answers,
+            &"a".repeat(64),
+            &ids,
+            &provenance,
+        ),
+        "different question bytes must change the measurement id"
+    );
+    assert_ne!(
+        base,
+        ledger::tool_measurement_id(
+            Some("rev-a"),
+            &questions,
+            &"s".repeat(64),
+            &"a".repeat(64),
+            &ids,
+            &provenance,
+        ),
+        "different possible-answer bytes must change the measurement id"
+    );
+    assert_ne!(
+        base,
+        ledger::tool_measurement_id(
+            Some("rev-a"),
+            &questions,
+            &answers,
+            &"b".repeat(64),
+            &ids,
+            &provenance,
+        )
+    );
+    assert_ne!(
+        base,
+        ledger::tool_measurement_id(
+            Some("rev-a"),
+            &questions,
+            &answers,
+            &"a".repeat(64),
+            &["simple_0".to_string()],
+            &provenance,
+        )
+    );
+    let mut other_version = provenance.clone();
+    other_version.orsi_version = "9.9.9".to_string();
+    assert_ne!(
+        base,
+        ledger::tool_measurement_id(
+            Some("rev-a"),
+            &questions,
+            &answers,
+            &"a".repeat(64),
+            &ids,
+            &other_version,
+        ),
+        "executor version must change the measurement id"
+    );
+}
+
+#[test]
+fn ledger_v2_is_rejected_by_version_not_missing_field() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("v2.jsonl");
+    let v2 = serde_json::json!({
+        "schema_version": "res0-ledger-2",
+        "run_id": "run-deadbeefdeadbeef",
+        "created_at_unix": 1,
+        "suite": "toy",
+        "case_count": 12,
+        "claim_grade": "C3",
+        "decision": "ACCEPT",
+        "candidates": [],
+        "provenance": Provenance::collect(),
+        "report_sha256": "0".repeat(64),
+    });
+    fs::write(
+        &path,
+        format!(
+            "{}\n",
+            serde_json::to_string(&v2).expect("v2 record serializes")
+        ),
+    )
+    .expect("write v2 ledger");
+
+    match ledger::read_records(&path) {
+        Err(LedgerError::UnsupportedSchema { line: 1, found }) => {
+            assert_eq!(found, "res0-ledger-2");
+        }
+        other => panic!("expected UnsupportedSchema for v2, got {other:?}"),
+    }
+}
+
+#[test]
+fn ledger_v3_is_rejected_by_version_not_missing_dataset_fields() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("v3.jsonl");
+    let v3 = serde_json::json!({
+        "schema_version": "res0-ledger-3",
+        "run_id": "run-deadbeefdeadbeef",
+        "created_at_unix": 1,
+        "suite": "tool",
+        "case_count": 5,
+        "claim_grade": "C1",
+        "decision": "ACCEPT",
+        "claim_scope": "tool_call_correctness_only",
+        "evidence_level": "real_public_harness_smoke",
+        "measurement_id": "0".repeat(64),
+        "dataset_revision": "rev-a",
+        "predictions_sha256": "1".repeat(64),
+        "selected_ids": ["simple_0"],
+        "candidates": [],
+        "provenance": Provenance::collect(),
+        "report_sha256": "0".repeat(64),
+    });
+    fs::write(
+        &path,
+        format!(
+            "{}\n",
+            serde_json::to_string(&v3).expect("v3 record serializes")
+        ),
+    )
+    .expect("write v3 ledger");
+
+    match ledger::read_records(&path) {
+        Err(LedgerError::UnsupportedSchema { line: 1, found }) => {
+            assert_eq!(found, "res0-ledger-3");
+        }
+        other => panic!("expected UnsupportedSchema for v3, got {other:?}"),
+    }
 }
 
 fn hex_sha256(bytes: &[u8]) -> String {

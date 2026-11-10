@@ -5,14 +5,23 @@
 //! grade/decision rows. It deliberately does not compute a total score, a
 //! ranking, a weighted aggregate, or an automatic best pick.
 //!
-//! A diff is only classified as improved/regressed when the two records are
-//! comparable. Comparability requires the same suite, the same `case_count`,
-//! the same candidate-id set, the same `provenance.fixture_digest` and the same
-//! `provenance.orsi_version`. A differing case set, candidate population or
-//! fixture/tool identity marks the comparison `not_comparable`: the raw values
-//! are still shown, but no direction is claimed. `UNSCORED` means "not
-//! measured" and is never ranked below `C0`; any axis with an `UNSCORED` side
-//! is reported as `not_measured` and also makes the comparison not comparable.
+//! A diff is only classified as improved/regressed when the two records have
+//! the same `measurement_id`. `measurement_id` names the measurement inputs
+//! (suite/case set/fixture version for demo suites; dataset file bytes,
+//! predictions bytes, selected ids and executor labels for the tool suite) and
+//! excludes grade and decision, so a result change on identical inputs is
+//! comparable. For the tool suite, a different dataset revision, questions
+//! digest, possible-answer digest, predictions digest or selected-id set marks
+//! the pair `not_comparable`: the raw values are still shown, but no direction
+//! is claimed and a C1 -> C0 change across different input bytes is not
+//! reported as a regression. For the demo suites that execute Python (`real`,
+//! `shared`, `isolated`, `selection`), a different target or a different known
+//! Python interpreter also marks the pair `not_comparable`; a missing Python
+//! probe stays a warning. `UNSCORED` means "not measured" and is never
+//! ranked below `C0`; any axis with an `UNSCORED` side is reported as
+//! `not_measured` and also makes the comparison not comparable. `NOT_RUN`
+//! records are not written to the ledger; a hand-edited ledger carrying one is
+//! rejected as an unknown grade or decision instead of being ranked as `C0`.
 //!
 //! Grade ordering is `C0 < C1 < C2 < C3 < C4`, with `REJECT` treated as the
 //! special worst outcome rather than a rank: any grade -> `REJECT` is a
@@ -146,9 +155,12 @@ pub struct CandidateDelta {
 }
 
 /// Provenance fields shown next to a comparison. `fixture_digest` and
-/// `orsi_version` are comparability keys; `build_commit`, target and
-/// `python_version` differences are warnings because `build_commit` may be
-/// `unknown` and a missing Python probe is legal.
+/// `orsi_version` feed demo-suite measurement ids, and `orsi_version` also
+/// feeds the tool measurement id. For the Python-executing demo suites,
+/// target and a known differing `python_version` are comparability keys; for
+/// the pure-Rust toy suite they are warnings. `build_commit` is always a
+/// warning because it may be `unknown`, and a missing Python probe stays a
+/// warning instead of making the pair not comparable.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProvenanceDelta {
     pub from_fixture_digest: String,
@@ -199,6 +211,8 @@ pub struct Comparison {
     pub suite: String,
     pub from_run_id: String,
     pub to_run_id: String,
+    pub from_measurement_id: String,
+    pub to_measurement_id: String,
     pub from_created_at_unix: u64,
     pub to_created_at_unix: u64,
     pub case_count: CaseCountDelta,
@@ -206,8 +220,8 @@ pub struct Comparison {
     pub decision: DecisionDelta,
     pub candidates: Vec<CandidateDelta>,
     pub provenance: ProvenanceDelta,
-    /// True when every axis could be compared: same case_count, candidate-id
-    /// set, `fixture_digest` and `orsi_version`, and no `UNSCORED` side.
+    /// True when both records carry the same `measurement_id`, no `UNSCORED`
+    /// side exists, and every axis could be compared.
     pub comparable: bool,
     /// Reasons the records are not comparable; empty exactly when `comparable`
     /// is true.
@@ -330,6 +344,10 @@ pub enum CompareError {
         run_id: String,
         value: String,
     },
+    UnknownDecision {
+        run_id: String,
+        value: String,
+    },
 }
 
 impl CompareError {
@@ -352,7 +370,8 @@ impl CompareError {
             | Self::NotEnoughRecords { .. }
             | Self::NonMonotonicSuiteTime { .. }
             | Self::NoComparableSuite
-            | Self::UnknownGrade { .. } => 1,
+            | Self::UnknownGrade { .. }
+            | Self::UnknownDecision { .. } => 1,
         }
     }
 }
@@ -451,6 +470,10 @@ impl fmt::Display for CompareError {
                 formatter,
                 "record {run_id} has unknown claim_grade {value:?}; known grades: UNSCORED, C0, C1, C2, C3, C4, REJECT"
             ),
+            Self::UnknownDecision { run_id, value } => write!(
+                formatter,
+                "record {run_id} has unknown decision {value:?}; known decisions: ACCEPT, REJECT, UNSCORED (NOT_RUN is a summary status, never a ledger measurement)"
+            ),
         }
     }
 }
@@ -481,37 +504,118 @@ pub fn compare_records(from: &LedgerRecord, to: &LedgerRecord) -> Result<Compari
     let from_ids = candidate_id_set(from);
     let to_ids = candidate_id_set(to);
     let candidate_set_same = from_ids == to_ids;
-    let measurement_comparable = from.case_count == to.case_count
-        && from.provenance.fixture_digest == to.provenance.fixture_digest
-        && from.provenance.orsi_version == to.provenance.orsi_version;
-    let suite_comparable = measurement_comparable && candidate_set_same;
+    // `measurement_id` is the comparability key: it covers the demo suite's
+    // case count, candidate-id set, fixture digest and tool version, and the
+    // tool suite's dataset file digests, predictions digest, selected ids,
+    // verifier/schema/scope/evidence labels and crate version.
+    // Grade and decision are deliberately excluded so a result change on the
+    // same measurement can be classified.
+    let same_measurement = from.measurement_id == to.measurement_id;
+    let environment_comparable = environment_comparable(from, to);
+    let suite_comparable = same_measurement && environment_comparable;
+    let is_tool = from.suite == "tool";
 
     let mut not_comparable = Vec::new();
-    if from.case_count != to.case_count {
+    if !same_measurement {
         not_comparable.push(format!(
-            "case_count differs ({} -> {}); the case set changed",
-            from.case_count, to.case_count
+            "measurement_id differs ({} -> {}); the records measured different inputs",
+            short_digest(&from.measurement_id),
+            short_digest(&to.measurement_id)
         ));
+        if is_tool {
+            if from.dataset_revision != to.dataset_revision {
+                not_comparable.push(format!(
+                    "dataset revision differs ({} -> {})",
+                    from.dataset_revision.as_deref().unwrap_or("not supplied"),
+                    to.dataset_revision.as_deref().unwrap_or("not supplied")
+                ));
+            }
+            if from.questions_sha256 != to.questions_sha256 {
+                not_comparable.push(format!(
+                    "questions_sha256 differs ({} -> {}); the question bytes changed",
+                    short_optional_digest(from.questions_sha256.as_deref()),
+                    short_optional_digest(to.questions_sha256.as_deref())
+                ));
+            }
+            if from.possible_answer_sha256 != to.possible_answer_sha256 {
+                not_comparable.push(format!(
+                    "possible_answer_sha256 differs ({} -> {}); the gold-answer bytes changed",
+                    short_optional_digest(from.possible_answer_sha256.as_deref()),
+                    short_optional_digest(to.possible_answer_sha256.as_deref())
+                ));
+            }
+            if from.provenance.orsi_version != to.provenance.orsi_version {
+                not_comparable.push(format!(
+                    "tool executor orsi_version differs ({} -> {}); the evaluator build changed",
+                    from.provenance.orsi_version, to.provenance.orsi_version
+                ));
+            }
+            if from.predictions_sha256 != to.predictions_sha256 {
+                not_comparable.push(format!(
+                    "predictions_sha256 differs ({} -> {}); the scored predictions bytes changed",
+                    short_optional_digest(from.predictions_sha256.as_deref()),
+                    short_optional_digest(to.predictions_sha256.as_deref())
+                ));
+            }
+            let from_selected = selected_id_set(from);
+            let to_selected = selected_id_set(to);
+            if from_selected != to_selected {
+                not_comparable.push(format!(
+                    "selected ids differ (from: [{}], to: [{}]); the sampled case set changed",
+                    join_ids(&from_selected),
+                    join_ids(&to_selected)
+                ));
+            }
+        } else {
+            if from.case_count != to.case_count {
+                not_comparable.push(format!(
+                    "case_count differs ({} -> {}); the case set changed",
+                    from.case_count, to.case_count
+                ));
+            }
+            if !candidate_set_same {
+                not_comparable.push(format!(
+                    "candidate set differs (from: [{}], to: [{}]); the suite-level strongest grade is not comparable",
+                    join_ids(&from_ids),
+                    join_ids(&to_ids)
+                ));
+            }
+            if from.provenance.fixture_digest != to.provenance.fixture_digest {
+                not_comparable.push(format!(
+                    "provenance.fixture_digest differs ({} -> {}); the embedded fixture set changed",
+                    short_digest(&from.provenance.fixture_digest),
+                    short_digest(&to.provenance.fixture_digest)
+                ));
+            }
+            if from.provenance.orsi_version != to.provenance.orsi_version {
+                not_comparable.push(format!(
+                    "provenance.orsi_version differs ({} -> {}); the evaluator build changed",
+                    from.provenance.orsi_version, to.provenance.orsi_version
+                ));
+            }
+        }
     }
-    if !candidate_set_same {
-        not_comparable.push(format!(
-            "candidate set differs (from: [{}], to: [{}]); the suite-level strongest grade is not comparable",
-            join_ids(&from_ids),
-            join_ids(&to_ids)
-        ));
-    }
-    if from.provenance.fixture_digest != to.provenance.fixture_digest {
-        not_comparable.push(format!(
-            "provenance.fixture_digest differs ({} -> {}); the embedded fixture set changed",
-            short_digest(&from.provenance.fixture_digest),
-            short_digest(&to.provenance.fixture_digest)
-        ));
-    }
-    if from.provenance.orsi_version != to.provenance.orsi_version {
-        not_comparable.push(format!(
-            "provenance.orsi_version differs ({} -> {}); the evaluator build changed",
-            from.provenance.orsi_version, to.provenance.orsi_version
-        ));
+    if !environment_comparable {
+        let from_target = target_label(from);
+        let to_target = target_label(to);
+        if from_target != to_target {
+            not_comparable.push(format!(
+                "target differs ({from_target} -> {to_target}); the Python execution environment changed"
+            ));
+        }
+        if python_versions_differ(from, to) {
+            not_comparable.push(format!(
+                "python_version differs ({} -> {}); the Python execution environment changed",
+                from.provenance
+                    .python_version
+                    .as_deref()
+                    .unwrap_or("unavailable"),
+                to.provenance
+                    .python_version
+                    .as_deref()
+                    .unwrap_or("unavailable")
+            ));
+        }
     }
 
     let claim_grade = grade_delta(
@@ -521,8 +625,14 @@ pub fn compare_records(from: &LedgerRecord, to: &LedgerRecord) -> Result<Compari
         &to.claim_grade,
         suite_comparable,
     )?;
-    let decision = decision_delta(&from.decision, &to.decision, suite_comparable);
-    let candidates = candidate_deltas(from, to, measurement_comparable)?;
+    let decision = decision_delta(
+        &from.run_id,
+        &to.run_id,
+        &from.decision,
+        &to.decision,
+        suite_comparable,
+    )?;
+    let candidates = candidate_deltas(from, to, suite_comparable)?;
 
     if claim_grade.direction == DeltaDirection::NotMeasured {
         not_comparable.push(format!(
@@ -593,6 +703,8 @@ pub fn compare_records(from: &LedgerRecord, to: &LedgerRecord) -> Result<Compari
         suite: from.suite.clone(),
         from_run_id: from.run_id.clone(),
         to_run_id: to.run_id.clone(),
+        from_measurement_id: from.measurement_id.clone(),
+        to_measurement_id: to.measurement_id.clone(),
         from_created_at_unix: from.created_at_unix,
         to_created_at_unix: to.created_at_unix,
         case_count: CaseCountDelta {
@@ -621,10 +733,9 @@ pub fn compare_records(from: &LedgerRecord, to: &LedgerRecord) -> Result<Compari
 ///
 /// Without `from`/`to`, each suite's latest comparable pair is compared. The
 /// latest record is paired with the latest earlier record that has the same
-/// comparability key (case count, candidate-id set, fixture digest and tool
-/// version); if no such record exists, the last two records are reported as
-/// not comparable rather than misclassified. Suites with fewer than two
-/// records are skipped. Suite records must be in non-decreasing
+/// `measurement_id`; if no such record exists, the last two records are
+/// reported as not comparable rather than misclassified. Suites with fewer
+/// than two records are skipped. Suite records must be in non-decreasing
 /// `created_at_unix` order, otherwise the ledger is rejected as a data error.
 pub fn load_and_compare(
     path: &Path,
@@ -757,8 +868,9 @@ fn compare_latest_pairs(
 }
 
 /// Pair the latest record with the latest earlier record that shares its
-/// comparability key. If none exists, fall back to the last two records; the
-/// resulting comparison is marked not comparable by `compare_records`.
+/// `measurement_id` and execution environment. If none exists, fall back to the
+/// last two records; the resulting comparison is marked not comparable by
+/// `compare_records`.
 fn latest_comparable_pair<'a>(group: &[&'a LedgerRecord]) -> (&'a LedgerRecord, &'a LedgerRecord) {
     let last = group[group.len() - 1];
     for earlier in group[..group.len() - 1].iter().rev() {
@@ -771,10 +883,39 @@ fn latest_comparable_pair<'a>(group: &[&'a LedgerRecord]) -> (&'a LedgerRecord, 
 
 fn same_comparability_key(left: &LedgerRecord, right: &LedgerRecord) -> bool {
     left.suite == right.suite
-        && left.case_count == right.case_count
-        && left.provenance.fixture_digest == right.provenance.fixture_digest
-        && left.provenance.orsi_version == right.provenance.orsi_version
-        && candidate_id_set(left) == candidate_id_set(right)
+        && left.measurement_id == right.measurement_id
+        && environment_comparable(left, right)
+}
+
+/// Whether the execution environment is comparable. The pure-Rust toy suite
+/// has no Python dependency, so target/interpreter differences are warnings.
+/// The Python-executing demo suites require the same target and, when both
+/// probes produced a value, the same interpreter. A missing probe stays
+/// comparable and is reported as a warning instead of a hard failure.
+fn environment_comparable(from: &LedgerRecord, to: &LedgerRecord) -> bool {
+    if !crate::ledger::suite_executes_python(&from.suite) {
+        return true;
+    }
+    target_label(from) == target_label(to) && !python_versions_differ(from, to)
+}
+
+fn target_label(record: &LedgerRecord) -> String {
+    format!(
+        "{}/{}",
+        record.provenance.target_os, record.provenance.target_arch
+    )
+}
+
+/// True only when both probes succeeded and disagree. One or two missing
+/// probes are not a hard difference; they remain a provenance warning.
+fn python_versions_differ(left: &LedgerRecord, right: &LedgerRecord) -> bool {
+    match (
+        &left.provenance.python_version,
+        &right.provenance.python_version,
+    ) {
+        (Some(left), Some(right)) => left != right,
+        _ => false,
+    }
 }
 
 fn candidate_id_set(record: &LedgerRecord) -> BTreeSet<&str> {
@@ -783,6 +924,10 @@ fn candidate_id_set(record: &LedgerRecord) -> BTreeSet<&str> {
         .iter()
         .map(|candidate| candidate.id.as_str())
         .collect()
+}
+
+fn selected_id_set(record: &LedgerRecord) -> BTreeSet<&str> {
+    record.selected_ids.iter().map(String::as_str).collect()
 }
 
 fn join_ids(ids: &BTreeSet<&str>) -> String {
@@ -939,7 +1084,26 @@ fn grade_delta(
 /// regression/improvement; any other different pair is reported as `changed`
 /// and does not by itself mark the comparison as a regression. When
 /// `comparable` is false, differing values are `not_comparable`.
-fn decision_delta(from: &str, to: &str, comparable: bool) -> DecisionDelta {
+///
+/// The decision axis is validated like the grade axis: only `ACCEPT`, `REJECT`
+/// and `UNSCORED` are known. `NOT_RUN` is a summary status, not a ledger
+/// measurement, so a hand-edited record carrying it is rejected instead of
+/// being treated as a measured `C0` pair.
+fn decision_delta(
+    from_run_id: &str,
+    to_run_id: &str,
+    from: &str,
+    to: &str,
+    comparable: bool,
+) -> Result<DecisionDelta, CompareError> {
+    for (run_id, value) in [(from_run_id, from), (to_run_id, to)] {
+        if !matches!(value, "ACCEPT" | "REJECT" | "UNSCORED") {
+            return Err(CompareError::UnknownDecision {
+                run_id: run_id.to_string(),
+                value: value.to_string(),
+            });
+        }
+    }
     let direction = if from == "UNSCORED" || to == "UNSCORED" {
         DeltaDirection::NotMeasured
     } else if from == to {
@@ -953,11 +1117,11 @@ fn decision_delta(from: &str, to: &str, comparable: bool) -> DecisionDelta {
     } else {
         DeltaDirection::Changed
     };
-    DecisionDelta {
+    Ok(DecisionDelta {
         from: from.to_string(),
         to: to.to_string(),
         direction,
-    }
+    })
 }
 
 fn candidate_deltas(
@@ -990,8 +1154,13 @@ fn candidate_deltas(
                     &counterpart.grade,
                     comparable,
                 )?;
-                let decision =
-                    decision_delta(&candidate.decision, &counterpart.decision, comparable);
+                let decision = decision_delta(
+                    &from.run_id,
+                    &to.run_id,
+                    &candidate.decision,
+                    &counterpart.decision,
+                    comparable,
+                )?;
                 deltas.push(CandidateDelta {
                     id: candidate.id.clone(),
                     status: CandidateStatus::Retained,
@@ -1004,7 +1173,7 @@ fn candidate_deltas(
                 });
             }
             None => {
-                validate_candidate_grade(from, candidate)?;
+                validate_candidate(from, candidate)?;
                 deltas.push(CandidateDelta {
                     id: candidate.id.clone(),
                     status: CandidateStatus::Removed,
@@ -1023,7 +1192,7 @@ fn candidate_deltas(
         if !seen.insert(id) {
             continue;
         }
-        validate_candidate_grade(to, candidate)?;
+        validate_candidate(to, candidate)?;
         deltas.push(CandidateDelta {
             id: candidate.id.clone(),
             status: CandidateStatus::Added,
@@ -1038,7 +1207,7 @@ fn candidate_deltas(
     Ok(deltas)
 }
 
-fn validate_candidate_grade(
+fn validate_candidate(
     record: &LedgerRecord,
     candidate: &LedgerCandidate,
 ) -> Result<(), CompareError> {
@@ -1046,15 +1215,22 @@ fn validate_candidate_grade(
         run_id: record.run_id.clone(),
         value: candidate.grade.clone(),
     })?;
+    if !matches!(
+        candidate.decision.as_str(),
+        "ACCEPT" | "REJECT" | "UNSCORED"
+    ) {
+        return Err(CompareError::UnknownDecision {
+            run_id: record.run_id.clone(),
+            value: candidate.decision.clone(),
+        });
+    }
     Ok(())
 }
 
 fn provenance_delta(from: &LedgerRecord, to: &LedgerRecord) -> ProvenanceDelta {
-    let from_target = format!(
-        "{}/{}",
-        from.provenance.target_os, from.provenance.target_arch
-    );
-    let to_target = format!("{}/{}", to.provenance.target_os, to.provenance.target_arch);
+    let from_target = target_label(from);
+    let to_target = target_label(to);
+    let python_suite = crate::ledger::suite_executes_python(&from.suite);
     let mut warnings = Vec::new();
     if from.provenance.build_commit != to.provenance.build_commit {
         warnings.push(format!(
@@ -1062,10 +1238,12 @@ fn provenance_delta(from: &LedgerRecord, to: &LedgerRecord) -> ProvenanceDelta {
             from.provenance.build_commit, to.provenance.build_commit
         ));
     }
-    if from_target != to_target {
+    if from_target != to_target && !python_suite {
         warnings.push(format!("target differs ({from_target} -> {to_target})"));
     }
-    if from.provenance.python_version != to.provenance.python_version {
+    if from.provenance.python_version != to.provenance.python_version
+        && !(python_suite && python_versions_differ(from, to))
+    {
         warnings.push(format!(
             "python_version differs ({} -> {}); the probe may be unavailable on either side",
             from.provenance
@@ -1095,4 +1273,8 @@ fn provenance_delta(from: &LedgerRecord, to: &LedgerRecord) -> ProvenanceDelta {
 
 fn short_digest(value: &str) -> &str {
     value.get(..16).unwrap_or(value)
+}
+
+fn short_optional_digest(value: Option<&str>) -> &str {
+    value.map(short_digest).unwrap_or("not supplied")
 }

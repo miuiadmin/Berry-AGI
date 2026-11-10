@@ -135,21 +135,25 @@ fn main() {
             eprintln!("--tool-suite cannot be combined with {conflict}");
             std::process::exit(2);
         }
-        run_tool_suite(&args, json, out);
+        run_tool_suite(&args, json, out, ledger);
         return;
     }
-    if let Some(flag) = [
-        "--bfcl-data",
-        "--predictions",
-        "--sample",
-        "--seed",
-        "--candidate-authoring",
-        "--candidate-id",
-    ]
-    .into_iter()
-    .find(|flag| args.iter().any(|arg| arg == flag))
+    if !args.iter().any(|arg| arg == "--run-all")
+        && let Some(flag) = [
+            "--bfcl-data",
+            "--predictions",
+            "--sample",
+            "--seed",
+            "--candidate-authoring",
+            "--candidate-id",
+            "--tool-predictions",
+            "--tool-sample",
+            "--tool-seed",
+        ]
+        .into_iter()
+        .find(|flag| args.iter().any(|arg| arg == flag))
     {
-        eprintln!("{flag} requires --tool-suite");
+        eprintln!("{flag} requires --tool-suite or --run-all");
         std::process::exit(2);
     }
 
@@ -158,7 +162,7 @@ fn main() {
             eprintln!("{message}");
             std::process::exit(2);
         }
-        run_all(json, out, ledger);
+        run_all(&args, json, out, ledger);
         return;
     }
     if args.iter().any(|arg| arg == "--isolated-suite") {
@@ -225,11 +229,13 @@ fn main() {
         .collect();
     write_ledger_record(
         ledger,
-        "toy",
-        tasks.len(),
-        &toy_grade,
-        &toy_decision,
-        toy_candidates,
+        suite_record_spec(
+            "toy",
+            tasks.len(),
+            &toy_grade,
+            &toy_decision,
+            toy_candidates,
+        ),
         &reports,
     );
     if json {
@@ -269,7 +275,7 @@ fn main() {
     println!("use --json for per-task results, cost, and claim-grade fields");
 }
 
-fn run_tool_suite(args: &[String], json: bool, out: Option<&Path>) {
+fn run_tool_suite(args: &[String], json: bool, out: Option<&Path>, ledger: Option<&Path>) {
     let data_dir = match required_path_flag(args, "--bfcl-data", "tool suite") {
         Ok(path) => path,
         Err(message) => {
@@ -353,6 +359,7 @@ fn run_tool_suite(args: &[String], json: bool, out: Option<&Path>) {
         print_json(&report);
     }
     write_out(&report, out);
+    write_tool_ledger_record(ledger, &report);
     if json {
         return;
     }
@@ -442,11 +449,13 @@ fn run_real(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
             write_out(&report, out);
             write_ledger_record(
                 ledger,
-                "real",
-                1,
-                report.claim_grade.as_str(),
-                report.decision.as_str(),
-                Vec::new(),
+                suite_record_spec(
+                    "real",
+                    1,
+                    report.claim_grade.as_str(),
+                    report.decision.as_str(),
+                    Vec::new(),
+                ),
                 &report,
             );
             if json {
@@ -490,11 +499,13 @@ fn run_shared_suite(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
             write_out(&report, out);
             write_ledger_record(
                 ledger,
-                "shared",
-                report.cases.len(),
-                report.claim_grade.as_str(),
-                report.decision.as_str(),
-                Vec::new(),
+                suite_record_spec(
+                    "shared",
+                    report.cases.len(),
+                    report.claim_grade.as_str(),
+                    report.decision.as_str(),
+                    Vec::new(),
+                ),
                 &report,
             );
             if json {
@@ -627,11 +638,13 @@ fn run_isolated_suite(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
             write_out(&report, out);
             write_ledger_record(
                 ledger,
-                "isolated",
-                report.cases.len(),
-                report.claim_grade.as_str(),
-                report.decision.as_str(),
-                Vec::new(),
+                suite_record_spec(
+                    "isolated",
+                    report.cases.len(),
+                    report.claim_grade.as_str(),
+                    report.decision.as_str(),
+                    Vec::new(),
+                ),
                 &report,
             );
             if json {
@@ -800,11 +813,13 @@ fn run_selection_suite(args: &[String], json: bool, out: Option<&Path>, ledger: 
         .collect();
     write_ledger_record(
         ledger,
-        "selection",
-        rows.first().map(|row| row.report.cases.len()).unwrap_or(0),
-        &selection_grade,
-        &selection_decision,
-        selection_candidates,
+        suite_record_spec(
+            "selection",
+            rows.first().map(|row| row.report.cases.len()).unwrap_or(0),
+            &selection_grade,
+            &selection_decision,
+            selection_candidates,
+        ),
         &rows,
     );
     if json {
@@ -906,11 +921,13 @@ fn run_real_suite(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
             write_out(&report, out);
             write_ledger_record(
                 ledger,
-                "real",
-                report.cases.len(),
-                report.claim_grade.as_str(),
-                report.decision.as_str(),
-                Vec::new(),
+                suite_record_spec(
+                    "real",
+                    report.cases.len(),
+                    report.claim_grade.as_str(),
+                    report.decision.as_str(),
+                    Vec::new(),
+                ),
                 &report,
             );
             if json {
@@ -966,8 +983,53 @@ fn run_real_suite(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
     }
 }
 
-fn run_all(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
-    match summary::run_all() {
+fn run_all(args: &[String], json: bool, out: Option<&Path>, ledger: Option<&Path>) {
+    let tool_inputs = match parse_run_all_tool_inputs(args) {
+        Ok(inputs) => inputs,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+
+    let summary = match tool_inputs {
+        None => summary::run_all(None),
+        Some(inputs) => {
+            let dataset = match tool_suite::load_dataset(&inputs.data_dir) {
+                Ok(dataset) => dataset,
+                Err(error) => {
+                    eprintln!(
+                        "run-all tool suite failed to load {}: {error}",
+                        inputs.data_dir.display()
+                    );
+                    std::process::exit(1);
+                }
+            };
+            let predictions = match tool_suite::load_predictions(&inputs.predictions) {
+                Ok(predictions) => predictions,
+                Err(error) => {
+                    eprintln!(
+                        "run-all tool suite failed to load predictions {}: {error}",
+                        inputs.predictions.display()
+                    );
+                    std::process::exit(1);
+                }
+            };
+            let options = tool_suite::ToolSuiteOptions {
+                sample: inputs.sample,
+                seed: inputs.seed,
+                candidate_authoring: tool_suite::DEFAULT_CANDIDATE_AUTHORING.to_string(),
+                candidate_id: None,
+            };
+            summary::run_all(Some(summary::ToolRun {
+                dataset: &dataset,
+                predictions: &predictions,
+                options: &options,
+            }))
+        }
+    };
+
+    match summary {
         Ok(summary) => {
             if json {
                 print_json(&summary);
@@ -986,6 +1048,55 @@ fn run_all(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
     }
 }
 
+struct RunAllToolInputs {
+    data_dir: PathBuf,
+    predictions: PathBuf,
+    sample: usize,
+    seed: u64,
+}
+
+/// Parse the optional tool flags for `--run-all`. Any tool flag requires both
+/// `--bfcl-data` and `--tool-predictions`; a missing member is a usage error
+/// (exit 2), never a silent `not_run` row.
+fn parse_run_all_tool_inputs(args: &[String]) -> Result<Option<RunAllToolInputs>, String> {
+    let tool_flags = [
+        "--bfcl-data",
+        "--tool-predictions",
+        "--tool-sample",
+        "--tool-seed",
+    ];
+    let requested = tool_flags
+        .iter()
+        .any(|flag| args.iter().any(|arg| arg == flag));
+    if !requested {
+        return Ok(None);
+    }
+
+    let data_dir = match path_flag(args, "--bfcl-data")? {
+        Some(path) => path,
+        None => return Err("--run-all with tool arguments requires --bfcl-data <dir>".to_string()),
+    };
+    let predictions = match path_flag(args, "--tool-predictions")? {
+        Some(path) => path,
+        None => {
+            return Err(
+                "--run-all with tool arguments requires --tool-predictions <path>".to_string(),
+            );
+        }
+    };
+    let sample = usize_flag(args, "--tool-sample", 30)?;
+    if sample == 0 {
+        return Err("--tool-sample must be at least 1".to_string());
+    }
+    let seed = u64_flag(args, "--tool-seed", 7)?;
+    Ok(Some(RunAllToolInputs {
+        data_dir,
+        predictions,
+        sample,
+        seed,
+    }))
+}
+
 fn print_summary(summary: &summary::DemoSummary) {
     println!(
         "RES-0 demo summary: {} suites ({})",
@@ -993,13 +1104,14 @@ fn print_summary(summary: &summary::DemoSummary) {
         summary.schema_version
     );
     println!(
-        "{:<10} {:>6} {:>6} {:>9}  key caveat",
-        "suite", "cases", "grade", "decision"
+        "{:<10} {:<8} {:>6} {:>8} {:>9}  key caveat",
+        "suite", "status", "cases", "grade", "decision"
     );
     for suite in &summary.suites {
         println!(
-            "{:<10} {:>6} {:>6} {:>9}  {}",
+            "{:<10} {:<8} {:>6} {:>8} {:>9}  {}",
             suite.name,
+            suite.status.as_deref().unwrap_or("-"),
             suite.case_count,
             suite.claim_grade,
             suite.decision,
@@ -1017,6 +1129,25 @@ fn print_summary(summary: &summary::DemoSummary) {
                 );
             }
         }
+        if suite.name == "tool"
+            && let Some(claim_scope) = &suite.claim_scope
+        {
+            println!(
+                "{} scope: claim_scope={claim_scope}, evidence_level={}, dataset_revision={}, questions_sha256={}, possible_answer_sha256={}, predictions_sha256={}, dataset_pin_verified={}, gold_visibility={}, contamination_status={}",
+                suite.name,
+                suite.evidence_level.as_deref().unwrap_or("-"),
+                suite.dataset_revision.as_deref().unwrap_or("-"),
+                suite.questions_sha256.as_deref().unwrap_or("-"),
+                suite.possible_answer_sha256.as_deref().unwrap_or("-"),
+                suite.predictions_sha256.as_deref().unwrap_or("-"),
+                suite
+                    .dataset_pin_verified
+                    .map(|verified| verified.to_string())
+                    .unwrap_or_else(|| "-".to_string()),
+                suite.gold_visibility.as_deref().unwrap_or("-"),
+                suite.contamination_status.as_deref().unwrap_or("-")
+            );
+        }
     }
     println!();
     println!("provenance: {}", summary.provenance.summary_line());
@@ -1026,12 +1157,27 @@ fn print_summary(summary: &summary::DemoSummary) {
 }
 
 /// `--run-all` always runs every suite, so a candidate filter would be
-/// silently ignored. Reject it instead of pretending it was applied.
+/// silently ignored. Reject it instead of pretending it was applied. The
+/// tool-suite-only flags are also rejected here: `--run-all` uses
+/// `--tool-predictions`, `--tool-sample` and `--tool-seed` instead.
 fn reject_run_all_filters(args: &[String]) -> Result<(), String> {
     for flag in ["--candidate", "--selection-candidate"] {
         if args.iter().any(|arg| arg == flag) {
             return Err(format!(
                 "--run-all does not accept {flag}; it always runs every suite"
+            ));
+        }
+    }
+    for flag in [
+        "--predictions",
+        "--sample",
+        "--seed",
+        "--candidate-authoring",
+        "--candidate-id",
+    ] {
+        if args.iter().any(|arg| arg == flag) {
+            return Err(format!(
+                "--run-all does not accept {flag}; use --tool-predictions/--tool-sample/--tool-seed for the optional tool suite"
             ));
         }
     }
@@ -1154,7 +1300,7 @@ fn resolved_target(path: &Path) -> Option<PathBuf> {
 /// Flags that select or filter a suite run. `--history` and `--compare` are
 /// read-only, so any of these together with them is a usage error instead of
 /// silently running a suite and ignoring the existing ledger.
-const SUITE_FLAGS: [&str; 15] = [
+const SUITE_FLAGS: [&str; 18] = [
     "--run-all",
     "--isolated-suite",
     "--selection-suite",
@@ -1170,12 +1316,17 @@ const SUITE_FLAGS: [&str; 15] = [
     "--seed",
     "--candidate-authoring",
     "--candidate-id",
+    "--tool-predictions",
+    "--tool-sample",
+    "--tool-seed",
 ];
 
 /// `--tool-suite` reads external data and predictions only; any other suite
-/// selector or `--ledger` would be silently ignored, so reject it.
+/// selector would be silently ignored, so reject it. `--ledger` is allowed:
+/// the tool report is appended as one `tool` record. The `--tool-*` flags are
+/// reserved for `--run-all`.
 fn tool_conflict(args: &[String]) -> Option<&'static str> {
-    for flag in [
+    [
         "--run-all",
         "--isolated-suite",
         "--selection-suite",
@@ -1184,15 +1335,12 @@ fn tool_conflict(args: &[String]) -> Option<&'static str> {
         "--real",
         "--candidate",
         "--selection-candidate",
-    ] {
-        if args.iter().any(|arg| arg == flag) {
-            return Some(flag);
-        }
-    }
-    if args.iter().any(|arg| arg == "--ledger") {
-        return Some("--ledger");
-    }
-    None
+        "--tool-predictions",
+        "--tool-sample",
+        "--tool-seed",
+    ]
+    .into_iter()
+    .find(|flag| args.iter().any(|arg| arg == flag))
 }
 
 fn history_conflict(args: &[String]) -> Option<&'static str> {
@@ -1270,6 +1418,13 @@ fn print_compare(report: &compare::CompareReport) {
                 comparison.regressions.join("; ")
             }
         );
+        if comparison.from_measurement_id != comparison.to_measurement_id {
+            println!(
+                "  measurement: {} -> {} (different)",
+                short_run_id(&comparison.from_measurement_id),
+                short_run_id(&comparison.to_measurement_id)
+            );
+        }
         if !comparison.comparable {
             println!("  not comparable: {}", comparison.not_comparable.join("; "));
         }
@@ -1319,7 +1474,7 @@ fn print_compare(report: &compare::CompareReport) {
     }
     println!();
     println!(
-        "item-by-item diff only: no total score, ranking, weighting, or automatic candidate selection; records from different suites or with different case sets, candidate sets, fixture digests or tool versions are not comparable, and UNSCORED means not measured"
+        "item-by-item diff only: no total score, ranking, weighting, or automatic candidate selection; records with different measurement_id (different suite, case set, candidate set, fixture digest, tool executor/version, dataset file bytes, dataset revision, predictions bytes or selected ids) are not comparable, and UNSCORED means not measured"
     );
 }
 
@@ -1341,8 +1496,8 @@ fn run_history(path: &Path, json: bool) {
         return;
     }
     println!(
-        "{:<14} {:>12} {:<10} {:>5} {:>6} {:>8} {:>4}  candidates",
-        "run_id", "time", "suite", "cases", "grade", "decision", "prov"
+        "{:<14} {:>12} {:<10} {:>5} {:>6} {:>8} {:>12} {:>4}  candidates",
+        "run_id", "time", "suite", "cases", "grade", "decision", "measurement", "prov"
     );
     let mut provenances: Vec<&Provenance> = Vec::new();
     let mut provenance_indices = Vec::with_capacity(records.len());
@@ -1361,13 +1516,14 @@ fn run_history(path: &Path, json: bool) {
     }
     for (record, provenance_index) in records.iter().zip(&provenance_indices) {
         println!(
-            "{:<14} {:>12} {:<10} {:>5} {:>6} {:>8} {:>4}  {}",
+            "{:<14} {:>12} {:<10} {:>5} {:>6} {:>8} {:>12} {:>4}  {}",
             short_run_id(&record.run_id),
             record.created_at_unix,
             record.suite,
             record.case_count,
             record.claim_grade,
             record.decision,
+            short_run_id(&record.measurement_id),
             provenance_index,
             candidates_label(&record.candidates)
         );
@@ -1398,17 +1554,93 @@ fn candidates_label(candidates: &[LedgerCandidate]) -> String {
         .join(", ")
 }
 
+/// Build the ledger inputs for one in-repo demo suite. The measurement id is
+/// derived by `ledger::build_record` from the suite, case count, candidate ids
+/// and provenance.
+fn suite_record_spec<'a>(
+    suite: &'a str,
+    case_count: usize,
+    claim_grade: &'a str,
+    decision: &'a str,
+    candidates: Vec<LedgerCandidate>,
+) -> ledger::RecordSpec<'a> {
+    ledger::RecordSpec {
+        suite,
+        case_count,
+        claim_grade,
+        decision,
+        claim_scope: ledger::claim_scope_for_suite(suite),
+        evidence_level: ledger::evidence_level_for_suite(suite),
+        candidates,
+        measurement_id: None,
+        dataset_revision: None,
+        questions_sha256: None,
+        possible_answer_sha256: None,
+        predictions_sha256: None,
+        dataset_pin_verified: None,
+        dataset_sha256sums_verified: None,
+        selected_ids: Vec::new(),
+    }
+}
+
+/// Build the ledger inputs for a `--tool-suite` report. The measurement id
+/// covers dataset revision, both dataset file digests, predictions bytes,
+/// sorted selected ids, and the tool executor labels plus crate version; it
+/// does not cover grade or decision.
+fn tool_record_spec<'a>(
+    report: &'a tool_suite::ToolCallReport,
+    provenance: &Provenance,
+) -> ledger::RecordSpec<'a> {
+    let mut selected_ids = report.sample.ids.clone();
+    selected_ids.sort();
+    let measurement_id = ledger::tool_measurement_id(
+        report.dataset.revision.as_deref(),
+        &report.dataset.questions_sha256,
+        &report.dataset.possible_answer_sha256,
+        &report.predictions_sha256,
+        &selected_ids,
+        provenance,
+    );
+    ledger::RecordSpec {
+        suite: "tool",
+        case_count: report.sample.selected,
+        claim_grade: report.claim_grade.as_str(),
+        decision: report.decision.as_str(),
+        claim_scope: tool_suite::CLAIM_SCOPE,
+        evidence_level: tool_suite::EVIDENCE_LEVEL,
+        candidates: Vec::new(),
+        measurement_id: Some(measurement_id),
+        dataset_revision: report.dataset.revision.clone(),
+        questions_sha256: Some(report.dataset.questions_sha256.clone()),
+        possible_answer_sha256: Some(report.dataset.possible_answer_sha256.clone()),
+        predictions_sha256: Some(report.predictions_sha256.clone()),
+        dataset_pin_verified: Some(report.dataset.pin_verified),
+        dataset_sha256sums_verified: report.dataset.sha256sums_verified,
+        selected_ids,
+    }
+}
+
+fn write_tool_ledger_record(path: Option<&Path>, report: &tool_suite::ToolCallReport) {
+    let Some(path) = path else {
+        return;
+    };
+    let created_at_unix = ledger::current_unix_seconds();
+    let provenance = Provenance::collect();
+    let spec = tool_record_spec(report, &provenance);
+    append_ledger_record(
+        path,
+        spec,
+        report,
+        created_at_unix,
+        &ledger::unique_run_nonce(),
+        &provenance,
+    );
+}
+
 /// Append one suite record to `--ledger`. `--out` is unaffected: it still
 /// writes the whole report atomically, while the ledger appends one line.
-fn write_ledger_record<T>(
-    path: Option<&Path>,
-    suite: &str,
-    case_count: usize,
-    claim_grade: &str,
-    decision: &str,
-    candidates: Vec<LedgerCandidate>,
-    report: &T,
-) where
+fn write_ledger_record<T>(path: Option<&Path>, spec: ledger::RecordSpec<'_>, report: &T)
+where
     T: Serialize + ?Sized,
 {
     let Some(path) = path else {
@@ -1416,17 +1648,28 @@ fn write_ledger_record<T>(
     };
     let created_at_unix = ledger::current_unix_seconds();
     let provenance = Provenance::collect();
-    let record = match ledger::build_record(
-        suite,
-        case_count,
-        claim_grade,
-        decision,
-        candidates,
+    append_ledger_record(
+        path,
+        spec,
         report,
         created_at_unix,
         &ledger::unique_run_nonce(),
         &provenance,
-    ) {
+    );
+}
+
+fn append_ledger_record<T>(
+    path: &Path,
+    spec: ledger::RecordSpec<'_>,
+    report: &T,
+    created_at_unix: u64,
+    run_nonce: &str,
+    provenance: &Provenance,
+) where
+    T: Serialize + ?Sized,
+{
+    let suite = spec.suite.to_string();
+    let record = match ledger::build_record(spec, report, created_at_unix, run_nonce, provenance) {
         Ok(record) => record,
         Err(error) => {
             eprintln!("failed to build ledger record for {suite}: {error}");
@@ -1440,8 +1683,9 @@ fn write_ledger_record<T>(
 }
 
 /// `--run-all --ledger` appends one record per summary suite in summary order
-/// (toy / real / shared / isolated / selection), all stamped with the same
-/// summary timestamp.
+/// (toy / real / shared / isolated / selection, then tool when it ran), all
+/// stamped with the same summary timestamp. A `not_run` tool row is not
+/// written: the ledger contains actual runs only.
 fn write_ledger_summary(path: Option<&Path>, summary: &summary::DemoSummary) {
     let Some(path) = path else {
         return;
@@ -1451,6 +1695,11 @@ fn write_ledger_summary(path: Option<&Path>, summary: &summary::DemoSummary) {
         .unwrap_or_else(ledger::current_unix_seconds);
     let mut records = Vec::with_capacity(summary.suites.len());
     for suite in &summary.suites {
+        if suite.status.as_deref() == Some(summary::STATUS_NOT_RUN)
+            || suite.claim_grade == summary::NOT_RUN
+        {
+            continue;
+        }
         let candidates: Vec<LedgerCandidate> = suite
             .candidates
             .as_deref()
@@ -1462,12 +1711,44 @@ fn write_ledger_summary(path: Option<&Path>, summary: &summary::DemoSummary) {
                 decision: candidate.decision.clone(),
             })
             .collect();
-        match ledger::build_record(
-            &suite.name,
-            suite.case_count,
-            &suite.claim_grade,
-            &suite.decision,
+        let selected_ids = suite.selected_ids.clone().unwrap_or_default();
+        let measurement_id = if suite.name == "tool" {
+            Some(ledger::tool_measurement_id(
+                suite.dataset_revision.as_deref(),
+                suite.questions_sha256.as_deref().unwrap_or_default(),
+                suite.possible_answer_sha256.as_deref().unwrap_or_default(),
+                suite.predictions_sha256.as_deref().unwrap_or_default(),
+                &selected_ids,
+                &summary.provenance,
+            ))
+        } else {
+            None
+        };
+        let spec = ledger::RecordSpec {
+            suite: &suite.name,
+            case_count: suite.case_count,
+            claim_grade: &suite.claim_grade,
+            decision: &suite.decision,
+            claim_scope: suite
+                .claim_scope
+                .as_deref()
+                .unwrap_or_else(|| ledger::claim_scope_for_suite(&suite.name)),
+            evidence_level: suite
+                .evidence_level
+                .as_deref()
+                .unwrap_or_else(|| ledger::evidence_level_for_suite(&suite.name)),
             candidates,
+            measurement_id,
+            dataset_revision: suite.dataset_revision.clone(),
+            questions_sha256: suite.questions_sha256.clone(),
+            possible_answer_sha256: suite.possible_answer_sha256.clone(),
+            predictions_sha256: suite.predictions_sha256.clone(),
+            dataset_pin_verified: suite.dataset_pin_verified,
+            dataset_sha256sums_verified: suite.dataset_sha256sums_verified,
+            selected_ids,
+        };
+        match ledger::build_record(
+            spec,
             suite,
             created_at_unix,
             &ledger::unique_run_nonce(),

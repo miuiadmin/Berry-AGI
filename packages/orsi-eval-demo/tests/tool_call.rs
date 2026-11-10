@@ -10,6 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use orsi_eval_demo::ledger;
 use orsi_eval_demo::tool_suite::{
     self, ParameterSpec, Predictions, SchemaType, ToolCall, ToolCase, ToolSuiteOptions, match_case,
     select_ids,
@@ -1577,14 +1578,15 @@ fn sample_zero_is_usage_error() {
 }
 
 #[test]
-fn tool_flags_require_tool_suite() {
+fn tool_flags_require_tool_suite_or_run_all() {
     for args in [
         ["--bfcl-data", "/tmp/nowhere"],
         ["--candidate-id", "caller-a"],
+        ["--tool-predictions", "/tmp/nowhere.jsonl"],
     ] {
         let output = Command::new(BIN).args(args).output().expect("run binary");
         assert_eq!(output.status.code(), Some(2));
-        assert!(stderr(&output).contains("requires --tool-suite"));
+        assert!(stderr(&output).contains("requires --tool-suite or --run-all"));
     }
 }
 
@@ -1803,4 +1805,119 @@ fn run_builds_report_from_loaded_dataset() {
     assert_eq!(report.gain, 1);
     assert_eq!(report.claim_grade.as_str(), "C1");
     assert_eq!(report.decision.as_str(), "ACCEPT");
+}
+
+#[test]
+fn tool_suite_with_ledger_writes_measurement_record() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_dataset(&dataset, &fixture_cases());
+    fs::write(dataset.join("REVISION"), "bfcl-revision-test\n").expect("write revision");
+    let predictions = temp.path().join("predictions.jsonl");
+    write_predictions(&predictions, &[correct_demo_0()]);
+    let ledger_path = temp.path().join("ledger.jsonl");
+    let output = run_tool(
+        &dataset,
+        &predictions,
+        &["--json", "--ledger", ledger_path.to_str().expect("path")],
+    );
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+
+    let records = ledger::read_records(&ledger_path).expect("ledger parses");
+    assert_eq!(records.len(), 1);
+    let record = &records[0];
+    assert_eq!(record.suite, "tool");
+    assert_eq!(record.case_count, 5);
+    assert_eq!(record.claim_grade, "C1");
+    assert_eq!(record.decision, "ACCEPT");
+    assert_eq!(record.claim_scope, "tool_call_correctness_only");
+    assert_eq!(record.evidence_level, "real_public_harness_smoke");
+    assert_eq!(
+        record.dataset_revision.as_deref(),
+        Some("bfcl-revision-test")
+    );
+    assert_eq!(
+        record.predictions_sha256.as_deref(),
+        Some(sha256_hex(&fs::read(&predictions).expect("read predictions")).as_str())
+    );
+    assert_eq!(
+        record.questions_sha256.as_deref(),
+        Some(
+            sha256_hex(&fs::read(dataset.join("BFCL_v3_simple.json")).expect("read questions"))
+                .as_str()
+        )
+    );
+    assert_eq!(
+        record.possible_answer_sha256.as_deref(),
+        Some(
+            sha256_hex(
+                &fs::read(dataset.join("possible_answer/BFCL_v3_simple.json"))
+                    .expect("read possible answers"),
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(record.selected_ids.len(), 5);
+    let mut sorted_ids = record.selected_ids.clone();
+    sorted_ids.sort();
+    assert_eq!(record.selected_ids, sorted_ids, "selected ids are sorted");
+    assert_eq!(
+        record.measurement_id,
+        ledger::tool_measurement_id(
+            record.dataset_revision.as_deref(),
+            record
+                .questions_sha256
+                .as_deref()
+                .expect("questions digest"),
+            record
+                .possible_answer_sha256
+                .as_deref()
+                .expect("possible-answer digest"),
+            record.predictions_sha256.as_deref().expect("digest"),
+            &record.selected_ids,
+            &record.provenance,
+        )
+    );
+    assert_eq!(record.measurement_id.len(), 64);
+
+    let history = Command::new(BIN)
+        .args(["--history", ledger_path.to_str().expect("path")])
+        .output()
+        .expect("run history");
+    assert!(history.status.success(), "stderr: {}", stderr(&history));
+    let stdout = String::from_utf8_lossy(&history.stdout);
+    assert!(
+        stdout.contains("tool"),
+        "history shows the tool row: {stdout}"
+    );
+    assert!(
+        stdout.contains(&record.measurement_id[..12]),
+        "history shows the measurement id: {stdout}"
+    );
+}
+
+#[test]
+fn tool_suite_rejects_run_all_and_run_all_tool_flags() {
+    for extra in [
+        vec!["--run-all"],
+        vec!["--tool-predictions", "/tmp/predictions.jsonl"],
+        vec!["--tool-sample", "5"],
+        vec!["--tool-seed", "9"],
+    ] {
+        let mut args = vec![
+            "--tool-suite",
+            "--bfcl-data",
+            "/tmp/nowhere",
+            "--predictions",
+            "/tmp/predictions.jsonl",
+        ];
+        args.extend(extra.iter().copied());
+        let output = Command::new(BIN).args(&args).output().expect("run binary");
+        assert_eq!(output.status.code(), Some(2), "args: {args:?}");
+        assert!(
+            stderr(&output).contains("--tool-suite cannot be combined with"),
+            "stderr: {}",
+            stderr(&output)
+        );
+    }
 }

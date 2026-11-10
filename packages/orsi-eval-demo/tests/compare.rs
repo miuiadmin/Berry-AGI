@@ -10,6 +10,350 @@ use orsi_eval_demo::ledger::{
 };
 use orsi_eval_demo::provenance::Provenance;
 
+#[test]
+fn compare_requires_the_same_measurement_id() {
+    let from = record("toy", "run-aaaa1111", 100, 12, "C3", "ACCEPT", &[]);
+    let mut to = record("toy", "run-bbbb2222", 200, 12, "C2", "ACCEPT", &[]);
+    to.measurement_id = "f".repeat(64);
+
+    let comparison = compare::compare_records(&from, &to).expect("same suite compares");
+    assert!(!comparison.comparable);
+    assert!(
+        !comparison.regression,
+        "different measurements are not a regression"
+    );
+    assert_eq!(
+        comparison.claim_grade.direction,
+        DeltaDirection::NotComparable
+    );
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("measurement_id differs")),
+        "reason names the measurement id: {:?}",
+        comparison.not_comparable
+    );
+    assert_eq!(comparison.from_measurement_id, from.measurement_id);
+    assert_eq!(comparison.to_measurement_id, to.measurement_id);
+}
+
+#[test]
+fn compare_tool_same_measurement_c1_to_c0_is_a_regression() {
+    let from = tool_record(
+        "run-tool0001",
+        100,
+        5,
+        "C1",
+        "ACCEPT",
+        Some("rev-a"),
+        &"a".repeat(64),
+        &["simple_0", "simple_1"],
+    );
+    let to = tool_record(
+        "run-tool0002",
+        200,
+        5,
+        "C0",
+        "REJECT",
+        Some("rev-a"),
+        &"a".repeat(64),
+        &["simple_0", "simple_1"],
+    );
+
+    let comparison = compare::compare_records(&from, &to).expect("tool records compare");
+    assert!(comparison.comparable, "same measurement inputs");
+    assert!(comparison.regression);
+    assert!(
+        comparison
+            .regressions
+            .iter()
+            .any(|reason| reason.contains("suite claim_grade C1 -> C0")),
+        "regression names the grade change: {:?}",
+        comparison.regressions
+    );
+}
+
+#[test]
+fn compare_tool_different_predictions_is_not_comparable() {
+    let from = tool_record(
+        "run-tool0001",
+        100,
+        5,
+        "C1",
+        "ACCEPT",
+        Some("rev-a"),
+        &"a".repeat(64),
+        &["simple_0", "simple_1"],
+    );
+    let to = tool_record(
+        "run-tool0002",
+        200,
+        5,
+        "C0",
+        "REJECT",
+        Some("rev-a"),
+        &"b".repeat(64),
+        &["simple_0", "simple_1"],
+    );
+
+    let comparison = compare::compare_records(&from, &to).expect("same suite compares");
+    assert!(!comparison.comparable);
+    assert!(
+        !comparison.regression,
+        "different predictions are not a regression"
+    );
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("predictions_sha256 differs")),
+        "reason names predictions: {:?}",
+        comparison.not_comparable
+    );
+}
+
+#[test]
+fn compare_tool_different_revision_is_not_comparable() {
+    let from = tool_record(
+        "run-tool0001",
+        100,
+        5,
+        "C1",
+        "ACCEPT",
+        Some("rev-a"),
+        &"a".repeat(64),
+        &["simple_0"],
+    );
+    let to = tool_record(
+        "run-tool0002",
+        200,
+        5,
+        "C0",
+        "REJECT",
+        Some("rev-b"),
+        &"a".repeat(64),
+        &["simple_0"],
+    );
+
+    let comparison = compare::compare_records(&from, &to).expect("same suite compares");
+    assert!(!comparison.comparable);
+    assert!(!comparison.regression);
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("dataset revision differs")),
+        "reason names the revision: {:?}",
+        comparison.not_comparable
+    );
+}
+
+#[test]
+fn compare_tool_different_selected_ids_is_not_comparable() {
+    let from = tool_record(
+        "run-tool0001",
+        100,
+        5,
+        "C1",
+        "ACCEPT",
+        Some("rev-a"),
+        &"a".repeat(64),
+        &["simple_0", "simple_1"],
+    );
+    let to = tool_record(
+        "run-tool0002",
+        200,
+        5,
+        "C0",
+        "REJECT",
+        Some("rev-a"),
+        &"a".repeat(64),
+        &["simple_0", "simple_2"],
+    );
+
+    let comparison = compare::compare_records(&from, &to).expect("same suite compares");
+    assert!(!comparison.comparable);
+    assert!(!comparison.regression);
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("selected ids differ")),
+        "reason names selected ids: {:?}",
+        comparison.not_comparable
+    );
+}
+
+#[test]
+fn compare_tool_different_dataset_file_bytes_is_not_comparable() {
+    let from = tool_record(
+        "run-tool0001",
+        100,
+        5,
+        "C1",
+        "ACCEPT",
+        Some("rev-a"),
+        &"a".repeat(64),
+        &["simple_0"],
+    );
+    let other_questions = with_tool_dataset(
+        tool_record(
+            "run-tool0002",
+            200,
+            5,
+            "C1",
+            "ACCEPT",
+            Some("rev-a"),
+            &"a".repeat(64),
+            &["simple_0"],
+        ),
+        &"r".repeat(64),
+        &"p".repeat(64),
+    );
+    let comparison =
+        compare::compare_records(&from, &other_questions).expect("same suite compares");
+    assert!(!comparison.comparable);
+    assert!(
+        !comparison.regression,
+        "different question bytes are not a regression"
+    );
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("questions_sha256 differs")),
+        "reason names the question digest: {:?}",
+        comparison.not_comparable
+    );
+
+    let other_answers = with_tool_dataset(
+        tool_record(
+            "run-tool0003",
+            300,
+            5,
+            "C1",
+            "ACCEPT",
+            Some("rev-a"),
+            &"a".repeat(64),
+            &["simple_0"],
+        ),
+        &"q".repeat(64),
+        &"s".repeat(64),
+    );
+    let comparison = compare::compare_records(&from, &other_answers).expect("same suite compares");
+    assert!(!comparison.comparable);
+    assert!(!comparison.regression);
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("possible_answer_sha256 differs")),
+        "reason names the possible-answer digest: {:?}",
+        comparison.not_comparable
+    );
+
+    // The same ids, predictions bytes and revision but different dataset
+    // content must not share a measurement id.
+    assert_ne!(from.measurement_id, other_questions.measurement_id);
+    assert_ne!(from.measurement_id, other_answers.measurement_id);
+}
+
+#[test]
+fn compare_tool_executor_version_is_not_comparable() {
+    let from = tool_record(
+        "run-tool0001",
+        100,
+        5,
+        "C1",
+        "ACCEPT",
+        Some("rev-a"),
+        &"a".repeat(64),
+        &["simple_0"],
+    );
+    let mut other = provenance();
+    other.orsi_version = "9.9.9".to_string();
+    let to = with_tool_provenance(
+        tool_record(
+            "run-tool0002",
+            200,
+            5,
+            "C0",
+            "REJECT",
+            Some("rev-a"),
+            &"a".repeat(64),
+            &["simple_0"],
+        ),
+        other,
+    );
+
+    let comparison = compare::compare_records(&from, &to).expect("same suite compares");
+    assert!(!comparison.comparable);
+    assert!(
+        !comparison.regression,
+        "an executor-version change is not a candidate regression"
+    );
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("measurement_id differs")),
+        "reason names the measurement change: {:?}",
+        comparison.not_comparable
+    );
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("orsi_version differs")),
+        "reason names the executor change: {:?}",
+        comparison.not_comparable
+    );
+}
+
+#[test]
+fn compare_tool_default_pairs_same_measurement_across_runs() {
+    let first = tool_record(
+        "run-tool0001",
+        100,
+        5,
+        "C1",
+        "ACCEPT",
+        Some("rev-a"),
+        &"a".repeat(64),
+        &["simple_0"],
+    );
+    let different_prediction = tool_record(
+        "run-tool0002",
+        200,
+        5,
+        "REJECT",
+        "REJECT",
+        Some("rev-a"),
+        &"b".repeat(64),
+        &["simple_0"],
+    );
+    let same_measurement = tool_record(
+        "run-tool0003",
+        300,
+        5,
+        "C0",
+        "REJECT",
+        Some("rev-a"),
+        &"a".repeat(64),
+        &["simple_0"],
+    );
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = write_ledger(&dir, &[first, different_prediction, same_measurement]);
+    let comparisons = compare::load_and_compare(&path, None, None, None).expect("default compare");
+    assert_eq!(comparisons.len(), 1);
+    assert_eq!(comparisons[0].from_run_id, "run-tool0001");
+    assert_eq!(comparisons[0].to_run_id, "run-tool0003");
+    assert!(comparisons[0].comparable);
+    assert!(comparisons[0].regression);
+}
+
 fn provenance() -> Provenance {
     Provenance {
         orsi_version: "0.1.0".to_string(),
@@ -31,6 +375,16 @@ fn record(
     decision: &str,
     candidates: &[(&str, &str, &str)],
 ) -> LedgerRecord {
+    let provenance = provenance();
+    let candidates: Vec<LedgerCandidate> = candidates
+        .iter()
+        .map(|(id, grade, decision)| LedgerCandidate {
+            id: id.to_string(),
+            grade: grade.to_string(),
+            decision: decision.to_string(),
+        })
+        .collect();
+    let measurement_id = ledger::suite_measurement_id(suite, case_count, &candidates, &provenance);
     LedgerRecord {
         schema_version: LEDGER_SCHEMA_VERSION.to_string(),
         run_id: run_id.to_string(),
@@ -39,20 +393,107 @@ fn record(
         case_count,
         claim_grade: claim_grade.to_string(),
         decision: decision.to_string(),
-        candidates: candidates
-            .iter()
-            .map(|(id, grade, decision)| LedgerCandidate {
-                id: id.to_string(),
-                grade: grade.to_string(),
-                decision: decision.to_string(),
-            })
-            .collect(),
-        provenance: provenance(),
+        claim_scope: ledger::claim_scope_for_suite(suite).to_string(),
+        evidence_level: ledger::evidence_level_for_suite(suite).to_string(),
+        measurement_id,
+        dataset_revision: None,
+        questions_sha256: None,
+        possible_answer_sha256: None,
+        predictions_sha256: None,
+        dataset_pin_verified: None,
+        dataset_sha256sums_verified: None,
+        selected_ids: Vec::new(),
+        candidates,
+        provenance,
         report_sha256: "0".repeat(64),
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn tool_record(
+    run_id: &str,
+    created_at_unix: u64,
+    case_count: usize,
+    claim_grade: &str,
+    decision: &str,
+    dataset_revision: Option<&str>,
+    predictions_sha256: &str,
+    selected_ids: &[&str],
+) -> LedgerRecord {
+    let selected_ids: Vec<String> = selected_ids.iter().map(|id| id.to_string()).collect();
+    let questions_sha256 = "q".repeat(64);
+    let possible_answer_sha256 = "p".repeat(64);
+    let provenance = provenance();
+    let measurement_id = ledger::tool_measurement_id(
+        dataset_revision,
+        &questions_sha256,
+        &possible_answer_sha256,
+        predictions_sha256,
+        &selected_ids,
+        &provenance,
+    );
+    LedgerRecord {
+        schema_version: LEDGER_SCHEMA_VERSION.to_string(),
+        run_id: run_id.to_string(),
+        created_at_unix,
+        suite: "tool".to_string(),
+        case_count,
+        claim_grade: claim_grade.to_string(),
+        decision: decision.to_string(),
+        claim_scope: "tool_call_correctness_only".to_string(),
+        evidence_level: "real_public_harness_smoke".to_string(),
+        measurement_id,
+        dataset_revision: dataset_revision.map(str::to_string),
+        questions_sha256: Some(questions_sha256),
+        possible_answer_sha256: Some(possible_answer_sha256),
+        predictions_sha256: Some(predictions_sha256.to_string()),
+        dataset_pin_verified: Some(false),
+        dataset_sha256sums_verified: None,
+        selected_ids,
+        candidates: Vec::new(),
+        provenance,
+        report_sha256: "0".repeat(64),
+    }
+}
+
+fn with_tool_dataset(
+    mut record: LedgerRecord,
+    questions_sha256: &str,
+    possible_answer_sha256: &str,
+) -> LedgerRecord {
+    record.questions_sha256 = Some(questions_sha256.to_string());
+    record.possible_answer_sha256 = Some(possible_answer_sha256.to_string());
+    record.measurement_id = ledger::tool_measurement_id(
+        record.dataset_revision.as_deref(),
+        questions_sha256,
+        possible_answer_sha256,
+        record.predictions_sha256.as_deref().unwrap_or_default(),
+        &record.selected_ids,
+        &record.provenance,
+    );
+    record
+}
+
+fn with_tool_provenance(mut record: LedgerRecord, provenance: Provenance) -> LedgerRecord {
+    record.measurement_id = ledger::tool_measurement_id(
+        record.dataset_revision.as_deref(),
+        record.questions_sha256.as_deref().unwrap_or_default(),
+        record.possible_answer_sha256.as_deref().unwrap_or_default(),
+        record.predictions_sha256.as_deref().unwrap_or_default(),
+        &record.selected_ids,
+        &provenance,
+    );
+    record.provenance = provenance;
+    record
+}
+
 fn with_provenance(mut record: LedgerRecord, provenance: Provenance) -> LedgerRecord {
+    record.measurement_id = ledger::suite_measurement_id(
+        &record.suite,
+        record.case_count,
+        &record.candidates,
+        &provenance,
+    );
     record.provenance = provenance;
     record
 }
@@ -170,8 +611,8 @@ fn compare_candidate_added_removed() {
     assert_eq!(new.to_grade.as_deref(), Some("C2"));
     assert!(new.grade.is_none());
 
-    // A retained candidate whose grade drops is a regression even when the
-    // suite-level strongest grade is unchanged.
+    // The candidate set changed, so the measurement id differs and retained
+    // candidate rows are shown without an improved/regressed direction.
     let dropped = by_id("dropped");
     assert_eq!(dropped.status, CandidateStatus::Retained);
     assert_eq!(
@@ -180,7 +621,7 @@ fn compare_candidate_added_removed() {
             .as_ref()
             .expect("retained has grade")
             .direction,
-        DeltaDirection::Regressed
+        DeltaDirection::NotComparable
     );
     assert!(!comparison.comparable, "the candidate set changed");
     assert!(
@@ -191,12 +632,51 @@ fn compare_candidate_added_removed() {
         "reason lists the candidate set change: {:?}",
         comparison.not_comparable
     );
+    assert!(
+        !comparison.regression,
+        "a different candidate set is not comparable, so it is not a regression"
+    );
+    assert!(comparison.regressions.is_empty());
+}
+
+#[test]
+fn compare_retained_grade_drop_is_a_regression() {
+    let from = record(
+        "selection",
+        "run-aaaa1111",
+        100,
+        14,
+        "C3",
+        "ACCEPT",
+        &[("good", "C3", "ACCEPT"), ("dropped", "C2", "ACCEPT")],
+    );
+    let to = record(
+        "selection",
+        "run-bbbb2222",
+        200,
+        14,
+        "C3",
+        "ACCEPT",
+        &[("good", "C3", "ACCEPT"), ("dropped", "C1", "ACCEPT")],
+    );
+
+    let comparison = compare::compare_records(&from, &to).expect("same suite compares");
+    assert!(comparison.comparable, "same measurement inputs");
+    let dropped = comparison
+        .candidates
+        .iter()
+        .find(|candidate| candidate.id == "dropped")
+        .expect("retained candidate");
+    assert_eq!(
+        dropped.grade.as_ref().expect("grade").direction,
+        DeltaDirection::Regressed
+    );
     assert!(comparison.regression);
     assert!(
         comparison
             .regressions
             .iter()
-            .any(|reason| reason.contains("candidate dropped") && reason.contains("C2 -> C1")),
+            .any(|reason| reason.contains("candidate dropped claim_grade C2 -> C1")),
         "candidate regression is listed: {:?}",
         comparison.regressions
     );
@@ -410,7 +890,7 @@ fn compare_json_shape() {
             .any(|reason| reason.as_str().unwrap_or("").contains("candidate set")),
         "the JSON carries the not-comparable reason: {row}"
     );
-    assert_eq!(row["regression"], true);
+    assert_eq!(row["regression"], false);
     assert!(row["regressions"].is_array());
     assert_eq!(row["provenance"]["from_fixture_digest"], "0".repeat(64));
     assert_eq!(row["provenance"]["from_orsi_version"], "0.1.0");
@@ -421,7 +901,7 @@ fn compare_json_shape() {
     assert_eq!(candidates[0]["status"], "retained");
     assert_eq!(candidates[0]["from_grade"], "C3");
     assert_eq!(candidates[0]["to_grade"], "C2");
-    assert_eq!(candidates[0]["grade"]["direction"], "regressed");
+    assert_eq!(candidates[0]["grade"]["direction"], "not_comparable");
     assert_eq!(candidates[1]["id"], "old");
     assert_eq!(candidates[1]["status"], "removed");
     assert_eq!(candidates[1]["from_grade"], "C1");
@@ -668,7 +1148,7 @@ fn compare_case_count_mismatch_is_not_comparable() {
         "human output shows cases: {stdout}"
     );
     assert!(
-        stdout.contains("not comparable: case_count differs"),
+        stdout.contains("case_count differs"),
         "human output shows the reason: {stdout}"
     );
 
@@ -960,6 +1440,146 @@ fn compare_provenance_mismatch_is_not_comparable() {
 }
 
 #[test]
+fn compare_python_environment_differences_are_not_comparable_for_python_suites() {
+    let mut base = provenance();
+    base.python_version = Some("Python 3.11.0".to_string());
+
+    let from = with_provenance(
+        record("real", "run-real001", 100, 22, "C1", "ACCEPT", &[]),
+        base.clone(),
+    );
+    let mut other_python = base.clone();
+    other_python.python_version = Some("Python 3.12.1".to_string());
+    let python_changed = with_provenance(
+        record("real", "run-real002", 200, 22, "C1", "ACCEPT", &[]),
+        other_python,
+    );
+    let comparison = compare::compare_records(&from, &python_changed).expect("same suite");
+    assert!(
+        !comparison.comparable,
+        "a known different Python interpreter is not comparable"
+    );
+    assert!(!comparison.regression);
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("python_version differs")),
+        "reason names the interpreter: {:?}",
+        comparison.not_comparable
+    );
+    assert!(
+        !comparison
+            .provenance
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("python_version")),
+        "a hard environment key is not duplicated as a warning: {:?}",
+        comparison.provenance.warnings
+    );
+
+    let mut other_target = base.clone();
+    other_target.target_os = "other-os".to_string();
+    let target_changed = with_provenance(
+        record("real", "run-real003", 300, 22, "C1", "ACCEPT", &[]),
+        other_target,
+    );
+    let comparison = compare::compare_records(&from, &target_changed).expect("same suite");
+    assert!(!comparison.comparable);
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("target differs")),
+        "reason names the target: {:?}",
+        comparison.not_comparable
+    );
+
+    // A missing probe is not a hard difference; it stays a warning.
+    let missing = with_provenance(
+        record("real", "run-real004", 400, 22, "C1", "ACCEPT", &[]),
+        {
+            let mut value = provenance();
+            value.python_version = Some("Python 3.12.1".to_string());
+            value
+        },
+    );
+    let no_probe = record("real", "run-real005", 500, 22, "C1", "ACCEPT", &[]);
+    let comparison = compare::compare_records(&no_probe, &missing).expect("same suite");
+    assert!(
+        comparison.comparable,
+        "a missing Python probe must not hard-fail comparability"
+    );
+    assert!(
+        comparison
+            .provenance
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("python_version")),
+        "a missing probe is still warned: {:?}",
+        comparison.provenance.warnings
+    );
+
+    // The toy suite is pure Rust: even a known interpreter difference stays a
+    // warning.
+    let toy_from = with_provenance(
+        record("toy", "run-toy0001", 100, 12, "C3", "ACCEPT", &[]),
+        base.clone(),
+    );
+    let toy_to = with_provenance(
+        record("toy", "run-toy0002", 200, 12, "C3", "ACCEPT", &[]),
+        {
+            let mut value = base.clone();
+            value.python_version = Some("Python 3.12.1".to_string());
+            value
+        },
+    );
+    let comparison = compare::compare_records(&toy_from, &toy_to).expect("same suite");
+    assert!(comparison.comparable);
+    assert!(
+        comparison
+            .provenance
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("python_version")),
+        "toy keeps the interpreter difference as a warning: {:?}",
+        comparison.provenance.warnings
+    );
+}
+
+#[test]
+fn compare_default_pair_skips_a_different_python_environment() {
+    let mut base = provenance();
+    base.python_version = Some("Python 3.11.0".to_string());
+    let mut other = base.clone();
+    other.python_version = Some("Python 3.12.1".to_string());
+
+    let first = with_provenance(
+        record("real", "run-real001", 100, 22, "C1", "ACCEPT", &[]),
+        base.clone(),
+    );
+    let second = with_provenance(
+        record("real", "run-real002", 200, 22, "C1", "ACCEPT", &[]),
+        other.clone(),
+    );
+    let third = with_provenance(
+        record("real", "run-real003", 300, 22, "C0", "REJECT", &[]),
+        other,
+    );
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = write_ledger(&dir, &[first, second, third]);
+    let comparisons = compare::load_and_compare(&path, None, None, None).expect("default compare");
+    assert_eq!(comparisons.len(), 1);
+    assert_eq!(
+        comparisons[0].from_run_id, "run-real002",
+        "the latest earlier record with the same environment is selected"
+    );
+    assert_eq!(comparisons[0].to_run_id, "run-real003");
+    assert!(comparisons[0].comparable);
+}
+
+#[test]
 fn compare_decision_only_change_labels_decision() {
     let from = record(
         "toy",
@@ -1162,6 +1782,79 @@ fn compare_unknown_grade_on_retained_and_suite_errors() {
         }
         other => panic!("expected UnknownGrade for a suite grade, got {other:?}"),
     }
+}
+
+#[test]
+fn compare_not_run_decision_is_rejected() {
+    // The grade axis already rejects NOT_RUN; the decision axis must reject it
+    // too so a hand-edited `C0`/`NOT_RUN` row is never treated as measured.
+    let from = record("toy", "run-aaaa1111", 100, 12, "C0", "NOT_RUN", &[]);
+    let to = record("toy", "run-bbbb2222", 200, 12, "C0", "ACCEPT", &[]);
+    match compare::compare_records(&from, &to) {
+        Err(ref error @ CompareError::UnknownDecision { ref value, .. }) => {
+            assert_eq!(value, "NOT_RUN");
+            assert_eq!(error.exit_code(), 1);
+        }
+        other => panic!("expected UnknownDecision for the suite decision, got {other:?}"),
+    }
+
+    // Added and removed candidates validate the decision axis as well.
+    let removed = record(
+        "selection",
+        "run-cccc3333",
+        300,
+        14,
+        "C3",
+        "ACCEPT",
+        &[("old", "C0", "NOT_RUN")],
+    );
+    let empty = record("selection", "run-dddd4444", 400, 14, "C3", "ACCEPT", &[]);
+    match compare::compare_records(&removed, &empty) {
+        Err(ref error @ CompareError::UnknownDecision { ref value, .. }) => {
+            assert_eq!(value, "NOT_RUN");
+            assert_eq!(error.exit_code(), 1);
+        }
+        other => panic!("expected UnknownDecision for a removed candidate, got {other:?}"),
+    }
+    match compare::compare_records(&empty, &removed) {
+        Err(CompareError::UnknownDecision { .. }) => {}
+        other => panic!("expected UnknownDecision for an added candidate, got {other:?}"),
+    }
+
+    // Retained candidates go through decision_delta, which validates too.
+    let retained = record(
+        "selection",
+        "run-eeee5555",
+        500,
+        14,
+        "C3",
+        "ACCEPT",
+        &[("good", "C3", "NOT_RUN")],
+    );
+    let good = record(
+        "selection",
+        "run-ffff6666",
+        600,
+        14,
+        "C3",
+        "ACCEPT",
+        &[("good", "C3", "ACCEPT")],
+    );
+    match compare::compare_records(&good, &retained) {
+        Err(CompareError::UnknownDecision { .. }) => {}
+        other => panic!("expected UnknownDecision for a retained candidate, got {other:?}"),
+    }
+
+    // A hand-written ledger row with decision=NOT_RUN exits 1 from the CLI.
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = write_ledger(&dir, &[from, to]);
+    let output = cli_compare(&path, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("unknown decision"),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]

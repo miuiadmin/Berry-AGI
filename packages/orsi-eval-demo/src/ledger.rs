@@ -5,10 +5,17 @@
 //! benchmark, model-capability evidence, a signature, or an external
 //! attestation. `run_id` is derived from the report bytes and the write
 //! timestamp, never a random value, and `report_sha256` is a local integrity
-//! label for the same JSON payload. Anyone who can write the file can append
-//! to or edit it; append-only here means the writer never rewrites the file,
-//! not that the content is tamper-proof.
+//! label for the same JSON payload. `measurement_id` names the measurement
+//! inputs (suite/case set/fixture version for demo suites; dataset file bytes,
+//! predictions bytes, selected ids and executor labels for the tool suite), not
+//! the result: it deliberately excludes grade and decision so one measurement
+//! can be compared before and after a result change. It is a local identity,
+//! not a signature.
+//! Anyone who can write the file can append to or edit it; append-only here
+//! means the writer never rewrites the file, not that the content is
+//! tamper-proof.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -21,7 +28,7 @@ use sha2::{Digest, Sha256};
 
 use crate::provenance::Provenance;
 
-pub const SCHEMA_VERSION: &str = "res0-ledger-2";
+pub const SCHEMA_VERSION: &str = "res0-ledger-4";
 
 /// One per-candidate row inside a ledger record. Toy and selection records
 /// carry four rows; single-report suites carry an empty array.
@@ -42,13 +49,185 @@ pub struct LedgerRecord {
     pub case_count: usize,
     pub claim_grade: String,
     pub decision: String,
+    /// What the grade is evidence for, for example `tool_call_correctness_only`
+    /// or `split_verifier_harness_smoke`.
+    pub claim_scope: String,
+    /// How strong the evidence is, for example `real_public_harness_smoke` or
+    /// `synthetic_mechanism_demo`.
+    pub evidence_level: String,
+    /// Local identity of the measurement inputs. Equal ids mean the two
+    /// records measured the same inputs and may be compared; the value is not
+    /// a signature and does not cover grade or decision.
+    pub measurement_id: String,
+    /// Tool records carry the dataset revision sidecar when one was supplied.
+    /// The revision is an additional label, not the dataset identity: the two
+    /// file digests below are what make different dataset bytes incomparable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset_revision: Option<String>,
+    /// Tool records carry the SHA-256 of the questions file bytes that were
+    /// loaded and scored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub questions_sha256: Option<String>,
+    /// Tool records carry the SHA-256 of the possible-answer file bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub possible_answer_sha256: Option<String>,
+    /// Tool records carry the SHA-256 of the exact predictions bytes scored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predictions_sha256: Option<String>,
+    /// Tool records carry the dataset pin status derived from the two dataset
+    /// file digests against the documented BFCL v3 simple pin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset_pin_verified: Option<bool>,
+    /// Tool records carry the `SHA256SUMS` sidecar status; `None` when no
+    /// sidecar was present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset_sha256sums_verified: Option<bool>,
+    /// Tool records carry the sorted selected case ids. Demo suites leave this
+    /// empty; their candidate ids live in `candidates`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub selected_ids: Vec<String>,
     pub candidates: Vec<LedgerCandidate>,
     /// Local, self-reported run metadata. Not a signature or external
-    /// attestation. It is required in `res0-ledger-2`; `res0-ledger-1` records
-    /// (which predate the field) are rejected by version before the body is
-    /// deserialized, not silently defaulted.
+    /// attestation. It is required in `res0-ledger-4`; `res0-ledger-1`,
+    /// `res0-ledger-2` and `res0-ledger-3` records are rejected by version
+    /// before the body is deserialized, not silently defaulted.
     pub provenance: Provenance,
     pub report_sha256: String,
+}
+
+/// Inputs for one ledger record. `measurement_id: None` derives the demo-suite
+/// measurement from suite, case count, candidate ids and provenance;
+/// `Some(..)` is used for tool records whose measurement key covers the dataset
+/// file digests, predictions digest, selected ids and executor labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordSpec<'a> {
+    pub suite: &'a str,
+    pub case_count: usize,
+    pub claim_grade: &'a str,
+    pub decision: &'a str,
+    pub claim_scope: &'a str,
+    pub evidence_level: &'a str,
+    pub candidates: Vec<LedgerCandidate>,
+    pub measurement_id: Option<String>,
+    pub dataset_revision: Option<String>,
+    pub questions_sha256: Option<String>,
+    pub possible_answer_sha256: Option<String>,
+    pub predictions_sha256: Option<String>,
+    pub dataset_pin_verified: Option<bool>,
+    pub dataset_sha256sums_verified: Option<bool>,
+    pub selected_ids: Vec<String>,
+}
+
+/// Claim scope for a demo suite. The values describe what the suite's grade is
+/// evidence for; they are not benchmark claims.
+pub fn claim_scope_for_suite(suite: &str) -> &'static str {
+    match suite {
+        "toy" => "toy_rule_engine_demo",
+        "real" => "split_verifier_harness_smoke",
+        "shared" => "shared_change_claim_demo",
+        "isolated" => "isolated_process_claim_demo",
+        "selection" => "candidate_grade_discrimination_demo",
+        "tool" => crate::tool_suite::CLAIM_SCOPE,
+        _ => "unknown_suite",
+    }
+}
+
+/// Evidence level for a demo suite. Only `real` and `tool` read external public
+/// data; the rest are synthetic mechanism demos.
+///
+/// This is a coarse strength tier, not a suite identity: `real` and `tool`
+/// intentionally share `real_public_harness_smoke` because both are harness
+/// smokes over external public data. Aggregate with `claim_scope` (or the suite
+/// name), not with `evidence_level`; `--compare` only compares within one suite.
+pub fn evidence_level_for_suite(suite: &str) -> &'static str {
+    match suite {
+        "real" | "tool" => crate::tool_suite::EVIDENCE_LEVEL,
+        "toy" | "shared" | "isolated" | "selection" => "synthetic_mechanism_demo",
+        _ => "unknown_evidence",
+    }
+}
+
+/// Whether a demo suite executes Python code under its verifier. The toy suite
+/// is pure Rust; `real`, `shared`, `isolated` and `selection` run Python
+/// subprocesses, so their comparability also depends on the target and the
+/// resolved interpreter.
+pub(crate) fn suite_executes_python(suite: &str) -> bool {
+    matches!(suite, "real" | "shared" | "isolated" | "selection")
+}
+
+/// Derive the demo-suite measurement id.
+///
+/// Canonical encoding: SHA-256 over length-prefixed UTF-8 pieces, where each
+/// piece is encoded as its `u64` little-endian byte length followed by its
+/// bytes. Pieces are, in order: suite, `case_count` in decimal, each
+/// sorted-and-deduplicated candidate id, the provenance fixture digest, and the
+/// provenance `orsi_version`. Grade and decision are deliberately absent so the
+/// same measurement can be compared across result changes. The fixture digest
+/// covers the whole embedded fixture set, not only this suite's fixtures: an
+/// unrelated fixture edit therefore invalidates the comparison as well. That
+/// conservative over-invalidation is deliberate (fail closed); it cannot turn
+/// different inputs into a false regression.
+pub fn suite_measurement_id(
+    suite: &str,
+    case_count: usize,
+    candidates: &[LedgerCandidate],
+    provenance: &Provenance,
+) -> String {
+    let ids: BTreeSet<&str> = candidates
+        .iter()
+        .map(|candidate| candidate.id.as_str())
+        .collect();
+    let mut pieces = vec![suite.to_string(), case_count.to_string()];
+    pieces.extend(ids.iter().map(|id| (*id).to_string()));
+    pieces.push(provenance.fixture_digest.clone());
+    pieces.push(provenance.orsi_version.clone());
+    measurement_sha256(&pieces)
+}
+
+/// Derive the tool-suite measurement id.
+///
+/// Canonical encoding matches [`suite_measurement_id`]. Pieces are, in order:
+/// the literal `tool`, the dataset revision (empty string when absent), the
+/// questions file SHA-256, the possible-answer file SHA-256, the predictions
+/// SHA-256, the tool report schema version, the verifier label, the claim
+/// scope, the evidence level, the provenance `orsi_version`, then each
+/// sorted-and-deduplicated selected id. Grade and decision are deliberately
+/// absent. The two file digests make dataset content part of the measurement
+/// even when no `REVISION` sidecar exists or its text is wrong; the verifier,
+/// schema, scope, evidence and crate-version labels make an executor change
+/// visible even when the data and predictions bytes are unchanged.
+pub fn tool_measurement_id(
+    dataset_revision: Option<&str>,
+    questions_sha256: &str,
+    possible_answer_sha256: &str,
+    predictions_sha256: &str,
+    selected_ids: &[String],
+    provenance: &Provenance,
+) -> String {
+    let ids: BTreeSet<&str> = selected_ids.iter().map(String::as_str).collect();
+    let mut pieces = vec![
+        "tool".to_string(),
+        dataset_revision.unwrap_or("").to_string(),
+        questions_sha256.to_string(),
+        possible_answer_sha256.to_string(),
+        predictions_sha256.to_string(),
+        crate::tool_suite::SCHEMA_VERSION.to_string(),
+        crate::tool_suite::VERIFIER.to_string(),
+        crate::tool_suite::CLAIM_SCOPE.to_string(),
+        crate::tool_suite::EVIDENCE_LEVEL.to_string(),
+        provenance.orsi_version.clone(),
+    ];
+    pieces.extend(ids.iter().map(|id| (*id).to_string()));
+    measurement_sha256(&pieces)
+}
+
+fn measurement_sha256(pieces: &[String]) -> String {
+    let mut hasher = Sha256::new();
+    for piece in pieces {
+        hasher.update((piece.len() as u64).to_le_bytes());
+        hasher.update(piece.as_bytes());
+    }
+    hex_digest(&hasher.finalize())
 }
 
 /// Typed ledger failures. A parse failure always carries the 1-based line
@@ -172,15 +351,12 @@ pub fn unique_run_nonce() -> String {
 /// reports written in the same second still get distinct ids. `report_sha256`
 /// is the full SHA-256 of `report_json`. `provenance` is copied into the record
 /// unchanged; callers running one batch pass the same value to every record.
-/// Neither hash covers `provenance` or the surrounding record envelope, so
-/// editing those fields is not detected; the ledger is not tamper-proof.
-#[allow(clippy::too_many_arguments)]
+/// `spec.measurement_id` is used verbatim when supplied (tool records); demo
+/// records derive it from [`suite_measurement_id`]. Neither hash covers
+/// `provenance` or the surrounding record envelope, so editing those fields is
+/// not detected; the ledger is not tamper-proof.
 pub fn build_record<T>(
-    suite: &str,
-    case_count: usize,
-    claim_grade: &str,
-    decision: &str,
-    candidates: Vec<LedgerCandidate>,
+    spec: RecordSpec<'_>,
     report: &T,
     created_at_unix: u64,
     run_nonce: &str,
@@ -198,16 +374,29 @@ where
     let run_hash = hex_digest(&run_hasher.finalize());
 
     let report_sha256 = hex_digest(&Sha256::digest(&report_json));
+    let measurement_id = spec.measurement_id.unwrap_or_else(|| {
+        suite_measurement_id(spec.suite, spec.case_count, &spec.candidates, provenance)
+    });
 
     Ok(LedgerRecord {
         schema_version: SCHEMA_VERSION.to_string(),
         run_id: format!("run-{}", &run_hash[..16]),
         created_at_unix,
-        suite: suite.to_string(),
-        case_count,
-        claim_grade: claim_grade.to_string(),
-        decision: decision.to_string(),
-        candidates,
+        suite: spec.suite.to_string(),
+        case_count: spec.case_count,
+        claim_grade: spec.claim_grade.to_string(),
+        decision: spec.decision.to_string(),
+        claim_scope: spec.claim_scope.to_string(),
+        evidence_level: spec.evidence_level.to_string(),
+        measurement_id,
+        dataset_revision: spec.dataset_revision,
+        questions_sha256: spec.questions_sha256,
+        possible_answer_sha256: spec.possible_answer_sha256,
+        predictions_sha256: spec.predictions_sha256,
+        dataset_pin_verified: spec.dataset_pin_verified,
+        dataset_sha256sums_verified: spec.dataset_sha256sums_verified,
+        selected_ids: spec.selected_ids,
+        candidates: spec.candidates,
         provenance: provenance.clone(),
         report_sha256,
     })
@@ -334,9 +523,10 @@ fn ends_with_newline(path: &Path) -> Result<bool, LedgerError> {
 /// Parsing is strict: a bad line returns `ParseLine` with its 1-based line
 /// number, a missing final newline returns `TrailingIncompleteLine`, and a
 /// different `schema_version` returns `UnsupportedSchema`. The version is
-/// checked before the record body is deserialized, so an old `res0-ledger-1`
-/// line reports the version mismatch rather than a missing-field error. No line
-/// is skipped. An empty file is a valid empty ledger.
+/// checked before the record body is deserialized, so an old `res0-ledger-1`,
+/// `res0-ledger-2` or `res0-ledger-3` line reports the version mismatch rather
+/// than a missing-field error. No line is skipped. An empty file is a valid
+/// empty ledger.
 pub fn read_records(path: &Path) -> Result<Vec<LedgerRecord>, LedgerError> {
     if path.as_os_str().is_empty() {
         return Err(LedgerError::NotAFile(path.to_path_buf()));

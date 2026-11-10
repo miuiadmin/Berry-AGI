@@ -26,13 +26,18 @@ fn run_all_summary_has_expected_grades() {
         eprintln!("python3 not available; skipping run-all summary");
         return;
     }
-    let summary = summary::run_all().expect("run-all aggregates every suite");
+    let summary = summary::run_all(None).expect("run-all aggregates every suite");
 
-    assert_eq!(summary.schema_version, "res0-demo-summary-1");
+    assert_eq!(summary.schema_version, "res0-demo-summary-2");
+    assert_eq!(summary.suites.len(), 6, "the tool row is always present");
     assert!(summary.generated_at_unix.is_some());
     let notes = summary.notes.join(" ");
     assert!(notes.contains("not a public benchmark"));
     assert!(notes.contains("model-capability"));
+    assert!(
+        notes.contains("NOT_RUN is not C0"),
+        "notes must state that NOT_RUN is not C0: {notes}"
+    );
 
     let toy = find_suite(&summary, "toy");
     assert_eq!(toy.case_count, 12);
@@ -99,9 +104,26 @@ fn run_all_summary_has_expected_grades() {
         "the suite-level max must not read as a suite-wide verdict"
     );
 
+    let tool = find_suite(&summary, "tool");
+    assert_eq!(tool.status.as_deref(), Some("not_run"));
+    assert_eq!(tool.case_count, 0);
+    assert_eq!(tool.claim_grade, "NOT_RUN");
+    assert_eq!(tool.decision, "NOT_RUN");
+    assert_ne!(tool.claim_grade, "C0", "NOT_RUN is not C0");
+    assert!(tool.claim_scope.is_none());
+    assert!(tool.dataset_revision.is_none());
+    assert!(tool.predictions_sha256.is_none());
+    assert!(
+        tool.caveats
+            .iter()
+            .any(|caveat| caveat.contains("NOT_RUN is not C0")),
+        "not-run caveat explains that NOT_RUN is not C0: {:?}",
+        tool.caveats
+    );
+
     // The aggregate is deterministic apart from its clock label.
     let mut first = serde_json::to_value(&summary).expect("summary serializes");
-    let second = summary::run_all().expect("second run-all aggregates every suite");
+    let second = summary::run_all(None).expect("second run-all aggregates every suite");
     let mut second = serde_json::to_value(&second).expect("summary serializes");
     assert!(
         first
@@ -367,9 +389,9 @@ fn cli_run_all_json_out_matches_stdout() {
     );
 
     let value: serde_json::Value = serde_json::from_slice(&file).expect("summary JSON parses");
-    assert_eq!(value["schema_version"], "res0-demo-summary-1");
+    assert_eq!(value["schema_version"], "res0-demo-summary-2");
     let suites = value["suites"].as_array().expect("suites is an array");
-    assert_eq!(suites.len(), 5);
+    assert_eq!(suites.len(), 6);
     assert!(suites[0]["candidates"].is_array(), "toy carries candidates");
     assert!(
         suites[0].get("rows").is_none(),
@@ -382,6 +404,15 @@ fn cli_run_all_json_out_matches_stdout() {
     assert!(
         suites[4]["candidates"].is_array(),
         "selection carries candidates"
+    );
+    assert_eq!(suites[5]["name"], "tool");
+    assert_eq!(suites[5]["status"], "not_run");
+    assert_eq!(suites[5]["claim_grade"], "NOT_RUN");
+    assert_eq!(suites[5]["decision"], "NOT_RUN");
+    assert_eq!(suites[5]["case_count"], 0);
+    assert!(
+        suites[5].get("claim_scope").is_none(),
+        "a not-run tool row claims no scope"
     );
 
     let names: Vec<String> = fs::read_dir(dir.path())
