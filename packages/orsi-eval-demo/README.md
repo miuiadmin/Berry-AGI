@@ -1,6 +1,6 @@
 # orsi-eval-demo
 
-RES-0 的最小可执行演示：用 12 个确定性分类任务和 4 个候选补丁，展示「为什么单一分数不够、claim grade 如何拒绝 gate 涨了但 anchor 坏了的改动」。
+RES-0 的最小可执行演示：用 12 个确定性分类任务和 4 个候选补丁，展示「为什么单一分数不够、claim grade 如何拒绝 gate 涨了但 anchor 坏了的改动」；另含真实任务 smoke、22 条真实 suite、14 条 synthetic shared-change suite、14 条可信 runner + 嵌套 worker 的 synthetic isolated suite、把 4 个候选送进同一 isolated evaluator 的 `--selection-suite` 多候选 grade 判别演示，以及读仓外 BFCL v3 simple 数据与 saved predictions 的 `--tool-suite` tool-call smoke（Rust 父进程 derived expected-call 匹配，数据目录必须在仓外，SHA256SUMS 与固定 revision/hash pin 会校验或标注，按官方 checker 的 parsed-JSON 语义实现 schema type、standardize_string、dict/list-of-dict per-key values 与 schema-name 匹配，报告同时给 literal round-trip 与 schema-valid 两套 derived oracle，`expressible`/`reachable` 只是 derived-matcher 术语，claim 固定最高 C1）。`--run-all` 一次跑完仓库内全部 suite 并输出总表，`--out` 把任一模式的 JSON 原子写到文件，`--ledger` 把每次运行的 suite 结果追加到 JSONL，`--history` 读回历史表，`--compare` 只读 ledger 做同 suite 的跨运行逐项比较；只有可比记录（同 case_count、候选集、fixture digest 与工具版本）才标记 improved/regressed，`UNSCORED` 表示未测量而不是低等级，不可比或未测量时标 not comparable 并由 `--fail-on-regression` 失败关闭。
 
 这不是正式 evaluator，不调用模型、不联网、不写用户数据。正式实现按 [M2 外部宿主与评测实施规格](../../.agents/plans/2026-11-04-m2-host-eval-implementation.md) 落到 `orsi-eval`，本 demo 只验证标准本身。
 
@@ -11,6 +11,27 @@ cargo run -p orsi-eval-demo --offline
 cargo run -p orsi-eval-demo --offline -- --json
 cargo run -p orsi-eval-demo --offline -- --candidate harmful
 cargo run -p orsi-eval-demo --offline -- --real
+cargo run -p orsi-eval-demo --offline -- --real-suite
+cargo run -p orsi-eval-demo --offline -- --shared-suite
+cargo run -p orsi-eval-demo --offline -- --isolated-suite
+cargo run -p orsi-eval-demo --offline -- --selection-suite
+cargo run -p orsi-eval-demo --offline -- --selection-suite --candidate harmful
+cargo run -p orsi-eval-demo --offline -- --selection-suite --json
+cargo run -p orsi-eval-demo --offline -- --tool-suite --bfcl-data /tmp/orsi-bfcl-v3-simple --predictions /tmp/orsi-bfcl-predictions.jsonl --sample 30 --seed 7
+cargo run -p orsi-eval-demo --offline -- --tool-suite --bfcl-data /tmp/orsi-bfcl-v3-simple --predictions /tmp/orsi-bfcl-predictions.jsonl --sample 30 --seed 7 --json
+cargo run -p orsi-eval-demo --offline -- --tool-suite --bfcl-data /tmp/orsi-bfcl-v3-simple --predictions /tmp/orsi-bfcl-predictions.jsonl --out /tmp/orsi-tool-report.json
+cargo run -p orsi-eval-demo --offline -- --run-all
+cargo run -p orsi-eval-demo --offline -- --run-all --json
+cargo run -p orsi-eval-demo --offline -- --run-all --out /tmp/orsi-demo-summary.json
+cargo run -p orsi-eval-demo --offline -- --isolated-suite --out /tmp/orsi-isolated.json
+cargo run -p orsi-eval-demo --offline -- --run-all --ledger /tmp/orsi-ledger.jsonl
+cargo run -p orsi-eval-demo --offline -- --history /tmp/orsi-ledger.jsonl
+cargo run -p orsi-eval-demo --offline -- --history /tmp/orsi-ledger.jsonl --json
+cargo run -p orsi-eval-demo --offline -- --compare /tmp/orsi-ledger.jsonl
+cargo run -p orsi-eval-demo --offline -- --compare /tmp/orsi-ledger.jsonl --json
+cargo run -p orsi-eval-demo --offline -- --compare /tmp/orsi-ledger.jsonl --suite toy
+cargo run -p orsi-eval-demo --offline -- --compare /tmp/orsi-ledger.jsonl --from run-1a2b --to run-5e6f
+cargo run -p orsi-eval-demo --offline -- --compare /tmp/orsi-ledger.jsonl --fail-on-regression
 cargo test -p orsi-eval-demo --offline
 ```
 
@@ -24,6 +45,100 @@ cargo test -p orsi-eval-demo --offline
 | `placebo` | 2/3 | 4/4 | 0/2 | C0 | 没有 gate 增益，不能声称改进 |
 
 `gate-only` 是 C2 而不是坏结果：标准允许「在匹配预算下修好 gate 且不破坏已有能力」的声明。`harmful` 才是必须拒绝的例子：它说明「gate 涨了」不能推出「改好了」。
+
+## `--run-all` 与 `--out`
+
+`--run-all` 一次跑完 demo 的全部 suite：玩具 evaluator 的 4 个候选（good / gate-only / harmful / placebo）、22 条 real suite、14 条 shared suite、14 条 isolated suite，以及 4 个候选的 selection suite；它只调用各 suite 现有 runner 并汇总报告字段，不重新评分、不排序、不改变任何既有 suite 的 grade 与结论。人类输出是一张总表（suite / cases / claim grade / decision / 关键 caveat），toy 与 selection 另列每候选的 grade/decision。`--run-all` 总是跑全部 suite，不接受 `--candidate` / `--selection-candidate`，给出即退出 2；selection 中与 isolated base candidate 逐字节相同的候选若两次评测的 grade/decision 不一致，summary 以 typed error 中止，不写出自相矛盾的结果。
+
+`--out <path>` 对所有模式生效：toy 默认写多候选数组，`--real` / `--shared-suite` / `--isolated-suite` 写单报告对象，`--selection-suite` 写数组，`--run-all` 写 summary。写入采用同目录临时文件 + `fsync` + `rename` 的原子替换，目标文件不会半写；受控写入失败会尽力删除临时文件，进程被强杀（SIGKILL）或断电仍可能留下隐藏的 `.{file_name}.*.tmp`。覆盖已有文件时保留其权限；父目录必须已存在，缺失返回 typed error 且不会自动创建，父路径存在但不是目录时返回 `ParentNotDirectory`；目标路径必须是文件路径，不能是目录。`--json` 仍打印 stdout，`--out` 同时写文件，两者可同用且内容逐字节一致（都带结尾换行）。`--out` 缺值，或重复给出不同路径，退出 2。
+
+summary JSON 的 `schema_version` 为 `res0-demo-summary-1`，字段如下：
+
+- `schema_version`：固定 `res0-demo-summary-1`；
+- `generated_at_unix`：`std::time::SystemTime` 的 Unix 秒；时钟不可用时为 `null`；这是唯一预期随运行变化的字段，其余 suite 字段由确定性 suite 结果决定；`provenance` 中的 `python_version` 是运行环境探测值，同一构建、同一机器且解释器不变时稳定，不承诺跨环境确定；
+- `provenance`：本地自报元数据，含 `orsi_version`（`CARGO_PKG_VERSION`）、`build_commit`（编译期 `ORSI_BUILD_COMMIT` 的未经验证声明值，构建未设置时为 `"unknown"`，不运行 git、不校验格式或仓库、不记录 dirty 工作树）、`target_os`、`target_arch`、`fixture_digest`（对所有 embedded fixture 按固定顺序做 SHA-256，哈希对象是检出后的 fixture 字节，仓库用 `.gitattributes` 固定 LF）与 `python_version`（与 suite 使用同一个解析后的 `python3` 执行 `--version`，stdout+stderr，探测失败、超时或解释器缺失时为 `null`）。它不是签名、外部 attestation 或供应链 pin：`build_commit=unknown` 与 `python_version=null` 都是合法值，不能据此推断版本或环境；任何人可重建或改源码后重写这些值；`fixture_digest` 只检测 embedded fixture 的内容漂移，不能阻止同时修改 fixture 与代码；
+- `notes`：summary 级说明，明确这是 demo 汇总，不是公共 benchmark 或模型能力证据；
+- `suites[]`：`name`、`case_count`、`claim_grade`、`decision`、可选的 `candidates`（toy 与 selection 有，单报告 suite 省略该键；每项含 `candidate_id`、`claim_grade`、`decision`）、以及 `caveats`。`case_count` 是 suite 的 case 数；多候选 suite 的每个候选都跑同一组 case，因此它是每候选 case 数（toy 12、selection 14），不是总执行次数（48、56）。toy/selection 的 suite 级 `claim_grade` 与 `decision` 都取自该组手写候选中最强的单个候选，不是 suite 整体结论（selection 的 candidates 里同时有 harmful REJECT 与 placebo C0），逐候选结果以 `candidates` 为准；`caveats` 明确这一点，并覆盖 synthetic/mechanism_demo、real C1、shared C1、isolated C3 mechanism 与 selection 不做 ranking。
+
+```text
+RES-0 demo summary: 5 suites (res0-demo-summary-1)
+suite       cases  grade  decision  key caveat
+toy            12     C3    ACCEPT  synthetic/mechanism_demo: ...
+real           22     C1    ACCEPT  real C1: split/verifier harness smoke only ...
+shared         14     C1    ACCEPT  shared C1: synthetic shared-change fixture ...
+isolated       14     C3    ACCEPT  isolated C3 mechanism: ...
+selection      14     C3    ACCEPT  suite-level claim_grade/decision is the strongest single candidate ...
+provenance: orsi 0.1.0 (build commit unknown), macos/aarch64, fixture sha256 0123456789abcdef..., python Python 3.x.y
+```
+
+summary 只是把各 suite 已报告的结论汇总成可归档 JSON，不改变 `--real-suite` 的 C1、`--shared-suite` 的 C1，也不改变 `--isolated-suite` 的 C3 `mechanism_demo` 定位；它不是公共 benchmark，不是模型能力证据，也不是 selection policy 证据。归档物带 `provenance`，但它是自报的本地元数据，不是签名或外部 attestation；`generated_at_unix` 仍是唯一预期随运行变化的字段；`provenance` 中的 `python_version` 是环境探测值，同一构建、同一机器且解释器不变时稳定，不承诺跨环境确定。
+
+## `--ledger` 与 `--history`：跨运行留档
+
+`--ledger <path>` 是 append-only 的本地运行账本：每次运行按 suite 追加 JSONL 记录，toy 与 selection 各写一条带 `candidates` 数组的记录，real/shared/isolated 各写一条（`candidates` 为空数组），`--run-all` 一次写 5 条，顺序为 toy / real / shared / isolated / selection。`real` 同时覆盖 `--real` 单任务 smoke 与 `--real-suite`（case_count 分别为 1 与 22）；两者 suite 名相同但 case_count 不同，`--compare` 会标记为 not comparable，而不会把 1 条 case 的运行与 22 条 case 的运行当成同一测量的前后两次。`--ledger` 可与 `--out`、`--json` 同用，但 `--out` 与 `--ledger` 必须指向不同文件：`--out` 原子重写整个目标，`--ledger` 只追加一行，同一路径（含经父目录规范化后相同的路径）退出 2，避免把两种格式写进同一个文件；不同路径时两者互不影响。
+
+每条记录的 `schema_version` 为 `res0-ledger-2`，字段如下：
+
+- `run_id`：`"run-" + sha256(compact report_json + created_at_unix 十进制 + 每条记录唯一的 run_nonce) 的前 16 位十六进制`；`run_nonce` 由纳秒时钟与进程内计数器组成，因此同一报告在同一秒重复或并发运行也会得到不同 id。同一次 `--run-all` 的 5 条记录各有不同 `run_id`（它是逐记录标识，不是批次标识）；它不是签名或唯一性保证，旧账本或手工改写仍可能出现重复，`--compare` 遇到重复 `run_id` 会以 data error 退出 1；
+- `created_at_unix`：写入时的 Unix 秒；
+- `suite`：`toy` / `real` / `shared` / `isolated` / `selection`；
+- `case_count`：该 suite 的 case 数（多候选 suite 是每候选 case 数，不是总执行次数）；
+- `claim_grade`、`decision`：该 suite 报告的 grade/decision；toy 与 selection 取最强单个候选，与 summary 语义一致，逐候选以 `candidates` 为准；
+- `candidates[]`：每项含 `id`、`grade`、`decision`；单报告 suite 为空数组；
+- `provenance`：与 summary 相同的本地自报元数据（`orsi_version`、`build_commit`、`target_os`、`target_arch`、`fixture_digest`、`python_version`）。同一次 `--run-all` 的 5 条记录复制同一份值；它不是签名或外部 attestation，`build_commit` 可能为 `"unknown"`，`python_version` 可能为 `null`，`fixture_digest` 只做 fixture 漂移检查；`report_sha256` 只覆盖报告 JSON，不含 `provenance`，改写 `provenance` 不会被它发现；
+- `report_sha256`：该记录所哈希 JSON 的完整 SHA-256，用于本地比对，不是外部 attestation；哈希对象随模式不同——`--run-all` 是 summary 中该条 `SuiteSummary` 行的 compact JSON，单 suite 模式是完整报告，而 isolated/selection 报告含 PID 与 `wall_ms`，同结果重复运行哈希也不同，因此跨模式或跨运行不可直接比对。
+
+追加语义：文件不存在时创建；每条记录一次写入完整一行加换行并 `sync_all`，用 `OpenOptions::create(true).append(true)` 打开，从不重写或截断既有内容；父目录不存在返回 `ParentMissing` typed error 且不自动创建，父路径不是目录返回 `ParentNotDirectory`，目标路径是目录返回 `NotAFile`。若目标文件非空且最后一个字节不是换行（上一次写入被强杀或失败留下半行），追加前返回 `TruncatedTail` typed error 并退出 1，避免把新记录粘到半行后面；先移走账本或删除最后的残行再追加。新建文件后对父目录做 best-effort fsync（不支持打开目录的平台跳过）。`--run-all` 的五条记录不是批次原子写：进程在写入中途被强杀可能只留下前几条；记录一旦写入只能继续追加，ledger 不提供删除、压缩、锁文件或并发写协调。
+
+`--history <path>` 只读账本，打印 `run_id`（截短显示）、`time`（Unix 秒）、`suite`、`cases`、`grade`、`decision`、`prov`（provenance 索引）与 `candidates` 表；表尾把记录按完整 `Provenance` 值去重，打印 `provenance[0]`、`provenance[1]`… 摘要行，摘要里的 digest 只截前 16 位但去重键用完整值，所以前 16 位相同的不同 digest 不会被合并；逐记录的完整 provenance 以 `--history --json` 为准。`--history --json` 输出记录数组。解析失败会带 1-based 行号报错并退出 1，不跳过坏行；末尾没有换行的截断行按 `TrailingIncompleteLine` 报错，未知 `schema_version` 同样拒绝。解析只校验 JSONL 语法与 `schema_version`，`suite` / `claim_grade` / `decision` 等语义字段按字符串保留，不做枚举校验；未知字段在 `--history --json` 重新序列化时会被丢弃。`--history` 不能与任何 suite 模式（含 `--candidate` / `--selection-candidate`）、`--ledger` 或 `--out` 混用，混用退出 2；`--ledger` / `--history` 缺值退出 2。
+
+边界：ledger 是本地 demo 归档，用于跨运行查看各 suite 的既有结论；`run_id` 不是签名，`report_sha256` 不是外部 attestation，也没有防篡改链或访问控制。`provenance` 同样是自报元数据：它只记录 crate 版本、fixture 集合与探测到的环境；源码 revision 仅在构建显式注入 `ORSI_BUILD_COMMIT` 时有声明值，且该值未经验证，不能证明记录由该二进制产生，也不防篡改。`res0-ledger-2` 把 `provenance` 作为必填字段；`res0-ledger-1` 旧记录（该版本没有 `provenance`）在解析记录体之前按 `UnsupportedSchema` 拒绝，不会静默补默认值。它不是公共 benchmark、模型能力证据或 selection policy 证据；任何有文件写权限的人都可以追加或改写内容。
+
+```text
+run_id           time      suite      cases  grade  decision  prov  candidates
+run-1a2b3c4d     1762...   toy           12     C3   ACCEPT     0  good:C3/ACCEPT, gate-only:C2/ACCEPT, harmful:REJECT/REJECT, placebo:C0/REJECT
+run-5e6f7a8b     1762...   real          22     C1   ACCEPT     0  -
+run-9c0d1e2f     1762...   shared        14     C1   ACCEPT     0  -
+run-3a4b5c6d     1762...   isolated      14     C3   ACCEPT     0  -
+run-7e8f9a0b     1762...   selection     14     C3   ACCEPT     0  good:C3/ACCEPT, gate-only:C2/ACCEPT, harmful:REJECT/REJECT, placebo:C0/REJECT
+provenance[0]: orsi 0.1.0 (build commit unknown), macos/aarch64, fixture sha256 0123456789abcdef..., python Python 3.x.y
+```
+
+## `--compare`：同一 suite 的跨运行逐项比较
+
+`--compare <path>` 只读 `--ledger` 生成的 JSONL，不写文件、不改账本格式，也不调用任何 suite runner。默认比较账本中每个 suite 最近的一对可比记录：以最后一条记录的可比性 key 向前找最近一条同 key 记录；找不到时把最后两条记录标为 not comparable，而不是把候选集或测量单位不同的记录误报成 improved/regressed。某 suite 少于两条时跳过。`--suite <name>` 只比较该 suite，找不到该 suite 或只有一条记录退出 1。`--from <run_id>` 与 `--to <run_id>` 用 `run_id` 前缀（至少 4 位）指定两条记录，必须同时给出；两条记录必须不同，且 `--from` 在账本中位于 `--to` 之前、`created_at_unix` 不晚于 `--to`，同一条记录自比较或反向 pair 退出 2；前缀未命中、前缀歧义、重复 `run_id` 或两条记录 suite 不同都退出 1；前缀不足 4 位、只给一个 flag，或 `--suite` 与 `--from`/`--to` 任一记录（不是只与 from）的 suite 矛盾，退出 2。
+
+可比性：只有同一 suite 字符串、相同 `case_count`、相同候选 id 集合、相同 `provenance.fixture_digest` 与相同 `provenance.orsi_version` 的记录才可比较。任一不同即 `comparable=false`，`not_comparable` 列出原因；不同的 grade/decision 值记为 `not_comparable`，不产生 improved/regressed。`build_commit`、target 与 `python_version` 差异只作为 provenance warning，不改变可比性（`build_commit` 可能是 `unknown`，Python 探测可能缺失）；`report_sha256` 不作为可比性条件（isolated/selection 报告含 PID 与 `wall_ms`，逐字节哈希跨运行本就不同）。候选集不同时 suite 级最强 grade 不可比，但 retained 候选仍按 id 逐项比较。`case_count` 不同（例如 `--real` 的 1 条与 `--real-suite` 的 22 条）时整个比较不可比，但 `case_count{from,to,delta}` 仍原样报告。
+
+`UNSCORED` 表示未测量，不进入 grade rank，也不低于 `C0`；任一侧 `UNSCORED` 的轴记为 `not_measured`，比较整体不可比，`--fail-on-regression` 不会把这种记录当成 regression-free 而退出 0。
+
+比较语义（仅对可比且已测量的轴）：
+
+- grade rank 为 `C0 < C1 < C2 < C3 < C4`；`REJECT` 不进入这条线性 rank，单独视为最差/特殊：任何 grade -> `REJECT` 都是 regression，`REJECT` -> 任何 grade 都是 improvement，`REJECT` -> `REJECT` 不变。任何 rank 下降（如 C3 -> C2）都是 regression；`C0 -> C1` 按 rank 算 improvement。
+- decision 只把 `ACCEPT -> REJECT` 记为 regression、`REJECT -> ACCEPT` 记为 improvement；其他不同值报告为 `changed`，本身不标记 regression。
+- suite 级比较 `case_count`、`claim_grade` 与 `decision`；`case_count` 变化只报告，同时使比较不可比。
+- `candidates` 按 `id` 比较：两侧都有记 `retained`，只在 from 有记 `removed`，只在 to 有记 `added`；added/removed 只作信息，不单独标记 regression。候选集不同使 suite 级最强 grade 不可比；retained 候选的 grade 下降或 decision `ACCEPT -> REJECT` 仍计入 regression。
+- `Comparison.regression` 为 true 当且仅当可比轴出现 grade 下降或 `ACCEPT -> REJECT`；这里的 regression 只指两条可比 ledger 记录的字段变化，不是候选质量回归，也不是模型能力或统计显著性结论。`regressions` 列出逐条原因；`comparable` 与 `not_comparable` 单独报告不可比原因；回归与不可比是两个维度，不可比不会被说成“无 regression”。
+
+人类输出表列为 suite / from / to / cases / grade change / decision change / regressions，候选 diff 以缩进行列出；不可比时另起一行 `not comparable: ...`，provenance 有差异时打印 `provenance:` 行，retained 候选行同时打印 grade 与 decision 两个方向（例如 `(grade: unchanged, decision: regressed)`）。`--json` 输出 `{"schema_version":"res0-ledger-compare-1","comparisons":[...]}`，每个 comparison 含 `suite`、`from_run_id`、`to_run_id`、`from_created_at_unix`、`to_created_at_unix`、`case_count{from,to,delta}`、`claim_grade{from,to,direction}`、`decision{from,to,direction}`、`candidates[]{id,status,from_grade,from_decision,to_grade,to_decision,grade,decision}`、`provenance{from_fixture_digest,to_fixture_digest,from_orsi_version,to_orsi_version,from_build_commit,to_build_commit,from_target,to_target,from_python_version,to_python_version,warnings}`、`comparable`、`not_comparable`、`regression` 与 `regressions`。
+
+退出码：比较成功 0（有 regression 或有 not comparable 也仍是 0）；`--fail-on-regression` 保留原名，但语义是 ledger 记录的 grade/decision 字段变化与可比性检查（不是候选质量检验）：在存在 regression **或任一 not comparable** 时打印结果后退出 1（fail closed：未测量、候选集变化、case_count 不同或 fixture 漂移都不会被当成“无回归”）；无 regression 且全部可比仍退出 0；ledger 解析失败、记录找不到、前缀歧义、重复 `run_id`、suite 记录时间顺序非降违反、`--from`/`--to` 跨 suite、未知 `claim_grade`（含 added/removed 候选）、无可比较 suite 或指定 suite 记录不足退出 1；缺值、只给 `--from`/`--to` 之一、前缀不足 4 位、`--suite` 与 from/to 任一记录不符、from 与 to 相同或 from 晚于 to（文件位置或 `created_at_unix`）、`--compare` 与任何 suite 模式（含 `--candidate` / `--selection-candidate`）或 `--ledger` / `--history` / `--out` 混用、以及 `--suite` / `--from` / `--to` / `--fail-on-regression` 脱离 `--compare` 使用，退出 2。
+
+边界：`--compare` 只做逐项 diff，不引入总分、排名、加权、阈值或自动选优，也不产生候选；它不改变任何 suite 的 grade。ledger 记录可能来自 synthetic 或 real suite，不同 suite、不同 `case_count`、不同候选集、不同 `fixture_digest` 或不同 `orsi_version` 的记录不可比；默认模式与 `--suite` 模式要求同一 suite 的记录按 `created_at_unix` 非降顺序追加，否则以 data error 拒绝按“最后两条”比较（可用显式 `--from`/`--to` 选择）。
+
+```text
+suite      from         to           cases        grade change           decision change             regressions
+toy        run-1a2b3c4d run-5e6f7a8b 12 -> 12     C3 -> C2 (regressed)   ACCEPT -> ACCEPT (unchanged) suite claim_grade C3 -> C2
+  candidate good: C3/ACCEPT -> C2/ACCEPT (grade: regressed, decision: unchanged)
+real       run-2b3c4d5e run-6f7a8b9c 1 -> 22      C1 -> C1 (unchanged)   ACCEPT -> ACCEPT (unchanged) -
+  not comparable: case_count differs (1 -> 22); the case set changed
+selection  run-3c4d5e6f run-7a8b9c0d 14 -> 14     C3 -> C3 (unchanged)   ACCEPT -> ACCEPT (unchanged) -
+  not comparable: candidate set differs (from: [good, old], to: [good, new]); the suite-level strongest grade is not comparable
+  candidate good: C3/ACCEPT -> C3/ACCEPT (grade: unchanged, decision: unchanged)
+  candidate old: removed C1/ACCEPT
+  candidate new: added C0/REJECT
+item-by-item diff only: no total score, ranking, weighting, or automatic candidate selection; records from different suites or with different case sets, candidate sets, fixture digests or tool versions are not comparable, and UNSCORED means not measured
+```
 
 ## 真实任务 smoke
 
@@ -39,14 +154,195 @@ decision: ACCEPT
 
 fixture 在 `fixtures/real/bigcodebench_0.json`，只含一个任务，来源与许可见字段；这是 smoke，不是 BigCodeBench 全量跑分。
 
+## 22 条真实 suite：split/verifier harness smoke
+
+`--real-suite` 合并 BigCodeBench v0.1.4 的 18 个 stdlib-only 任务（12 gate + 6 anchor）与 Aider Polyglot 仓收录的 4 个 Exercism Python 练习（4 个 runner case）。baseline 按 split 区分：gate 与 runner case 用函数桩（`complete_prompt`），anchor 用 canonical solution；candidate 全部使用该 case 的 canonical solution。这个 suite 只验证 split 分类、unittest runner 与报告字段能跑通，不是 RSI 改进或模型能力证据。
+
+关键限制：
+
+- anchor 的 baseline 与 candidate 是同一份 canonical code，`6/6 -> 6/6` 是 same-code sanity check，不是保留证据；报告记 `anchor_measured=false`、`anchor_retained=false`。
+- 4 个 transfer 槽位的 candidate 是该 case 自己的 canonical solution，不是同一个改动；报告记 `attribution.single_change=false`，transfer 增量只作 runner/verifier smoke，不支撑 C3。
+- verifier 是 benchmark 自带的 unittest，不是 candidate-owned；报告记录 `verifier`、`independent` 与 `same_source`。
+- 因此本 suite 的 claim grade 封顶 C1；C2/C3 由玩具 evaluator 的共享 candidate skill 覆盖。`--shared-suite` 只演示 C3 的判定字段，因为候选代码与 verifier 同进程执行，claim 同样封顶 C1；`--isolated-suite` 把候选放进可信 runner 下的嵌套 Python worker 进程，expected 由父进程运行时计算且不落盘，是在本地机制层面可达到 C3 的演示，但它仍是 synthetic fixture，不是公共 benchmark 或模型能力证据。三者都不是公共 benchmark 证据。
+
+执行方式按 case 区分：BigCodeBench 把代码、测试与 `unittest.main` 拼进 `run.py`，用 `python3 -I run.py`；Aider 的模块题写 `<module>.py` 与 `<module>_test.py`，用 `python3 -s -B -m unittest -q <module>_test.py`（不能用 `-I`，否则当前目录不在 `sys.path`，本地模块导入失败）。runner 只在 unittest 实际打印 `Ran N tests` 时判 PASS/FAIL；没有该摘要的 harness 失败记 `measurement_failure`，从 gain 分母排除并写入 `measurement_failures`。
+
+```text
+RES-0 real suite: BigCodeBench v0.1.4 + Exercism Python track (Aider Polyglot copy): split/verifier harness smoke (Mixed: BigCodeBench Apache-2.0 + Exercism Python track MIT, 22 cases)
+gate: 0/12 -> 12/12
+anchor: 6/6 -> 6/6 (same-code sanity check, not retention)
+transfer: 0/4 -> 4/4 (runner smoke, not attributable transfer)
+anchor measured: false (6 same-code cases; regressions: [])
+verifier: benchmark-supplied unittest (BigCodeBench + Exercism snapshots; not candidate-owned) (independent: true, same_source: true)
+attribution: single_change=false, confounders=3
+claim_grade: C1 (22 cases; transfer split ran (4 measured cases, gain 4); anchor NOT_RUN: 6 of 6 measured anchor cases use candidate code as baseline; no shared candidate change (per-case canonical solutions); transfer delta is a verifier smoke; verifier and candidate share a benchmark snapshot; ...)
+decision: ACCEPT
+```
+
+gate 有增益、runner 能跑通；但 anchor 是 same-code、transfer 不是共享改动、verifier 与 candidate 同源，所以只给 C1。它仍不是模型能力证据：candidate 是人工提供的逐 case canonical solution，不是 Agent 产出；suite 也只是一个固定样本。
+
+fixture 在 `fixtures/real/bigcodebench_suite.json`（18 条，Apache-2.0）与 `fixtures/real/aider_polyglot_transfer.json`（4 条，Exercism Python track，MIT）；每条 case 记录 `source`/`license`/`url`，Aider case 另保留完整 `.docs/instructions.md`，并 pin 到 Aider Polyglot commit `7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f` 与内容 SHA-256。`fixtures::combined_suite()` 负责合并并写入混合来源。BigCodeBench/30 的测试写固定路径 `/tmp/test_data.json`，所以 `run_suite` 用进程内互斥锁串行化，避免同一进程内并行 suite 互相删除夹具；跨进程并发仍不受保护，demo 不承诺这种用法。
+
+## BFCL v3 simple tool-call smoke（`--tool-suite`）
+
+`--tool-suite` 读仓外的 BFCL v3 simple 数据与一份 saved predictions JSONL，在 Rust 父进程做 derived expected-call 匹配。它不调用模型、不执行 candidate 代码、不调用官方 BFCL AST checker，也不把 question 文本或 possible-answer 值复制进仓库。数据目录必须解析到仓库外：`--bfcl-data` 会先 canonicalize，仓内路径（含指向仓内的符号链接）直接按 typed error 拒绝。目录必须含：
+
+- `<dir>/BFCL_v3_simple.json`：JSONL，每行 `{id, question, function}`；
+- `<dir>/possible_answer/BFCL_v3_simple.json`：JSONL，每行 `{id, ground_truth: [{function_name: {param: [allowed values]}}]}`。
+
+可选在 `<dir>/REVISION` 或 `<dir>/revision.txt` 放数据集 revision（trim 后写入报告的 `dataset.revision`）；不提供时为 `null`。可选 `<dir>/SHA256SUMS`：存在时必须列出上面两个文件且哈希与文件字节一致，缺条目或不匹配按 typed data error 退出 1。报告记录两个文件的 SHA-256、`sha256sums_verified`、`pin_verified` 与固定 pin（revision `61fc0608cfd831fcfbbaa676ebdfef0ed963eeda`，两个文件 SHA-256 `fbc37b2a...` 与 `2911a2bc...`）；字节与 pin 不一致时 `pin_verified=false`，并在 caveats 注明这是 unpinned copy，不当作文档化的数据集。
+
+predictions 是 JSONL，每行一个 case：
+
+```json
+{"id": "example_0", "calls": [{"name": "example_tool", "arguments": {"count": 3}}]}
+```
+
+缺失的 id 视为空 calls；空文件合法（所有选中 case 都是空 calls）。candidate calls 必须恰好一个：零个或多个都判 FAIL。匹配按官方 BFCL AST checker 在 parsed JSON 值层面的语义：function name 匹配 question schema 的 name，并接受官方 `convert_func_name` 的 dotted→underscore 形态（question schema 名与 possible_answer 名不同时，short possible_answer 名不再代替 schema 名）；possible_answer 偶尔去掉 question schema 的模块前缀，loader 仍只接受这个精确后缀形式，其他函数名不一致按数据错误拒绝。参数按 schema type 检查 string/integer/float/boolean/array/tuple/dict/any：float 参数接受 int（官方 int→float 转换），candidate 类型等于第一个非空 possible-answer 类型时按 variable 处理；string 用官方 `standardize_string`（去空格与 `,./-_*^`、转小写、单引号转双引号）；`dict` 参数把 `possible_answer[param]` 的 per-key 数组当 allowed values（多余 key 失败，缺 key 仅当该 key 的 allowed values 含 `""` 才允许）；array of dict 先比长度再逐元素套同样规则；普通数组要求长度与顺序一致，仅顶层字符串做标准化；null 只匹配 null；缺失 required 参数失败；缺失 optional 参数只有在 alternatives 含空串 `""` 时才允许；额外参数失败；所有归一化写入 `deviations`。非标准 schema type（例如 `object` 或 union type array）回退到旧的递归 matcher（允许 numeric string、对象键集合严格一致）；BFCL v3 simple 只使用标准类型。
+
+抽样由 `--sample`（默认 30）与 `--seed`（默认 7）控制：对每个 id 计算 `sha256(id + 0x00 + decimal seed)`，按摘要排序取前 N；`sample.ids` 记录选中的 id，`sample.coverage = selected / available`。抽样不按难度挑题，也不保证与 predictions 文件中的 id 重合——predictions 可以只覆盖 400 条中的少数 id。抽样确定且可从数据复算，因此 saved/hand-written candidate 的作者可以看到 same-UID 的仓外 gold 并只针对选中 id 写 call；报告把这一点写进 caveats，并记录 `predictions_sha256`（被评分 JSONL 的精确字节哈希）与可选的 `candidate_id`（`--candidate-id`），但这不是防污染机制。
+
+报告逐 case 记 `expressible`：只有能从 alternatives 构造出一份 schema-valid expected call 时才为 true；`sample.inexpressible` 是选中集中不可构造的 case 数，`sample.reachable = selected - inexpressible`，`dataset.expressible_cases` 是全量计数。这些是 derived-matcher reachability，不是官方 dataset ceiling；0 个不可构造不构成质量证据。报告同时给 `oracle` 两套 derived 自检：literal round-trip（possible_answer 名 + 字面值）与 schema-valid（schema name + per-key 第一个 allowed value），并记两者结果不同的 `semantic_mismatch_cases`；两套分数都不是官方 checker 输出。
+
+报告 schema 为 `res0-tool-call-2`，字段包括 `dataset`（name/revision/file hashes/sha256sums_verified/pin_verified/pinned hashes/expressible_cases）、`sample`（requested/selected/available/seed/ids/coverage/inexpressible/reachable）、`oracle`（round_trip_passed/round_trip_total/official_valid_passed/official_valid_total/semantic_mismatch_cases）、`baseline`（no-call，passed/total）、`candidate`（passed/total）、`gain`、`claim_grade`、`decision`、`caveats`、`gold_visibility=repo_external`、`candidate_authoring`（`--candidate-authoring`，默认 `hand_written`；自报）、`candidate_id`（可空）、`predictions_sha256`、`contamination_status=public_no_sealed`、`verifier=derived_expected_call_match`、`deviations` 与逐 case `results`（含 `expressible`）。claim 判定只有两档：`gain > 0` 为 C1/ACCEPT，`gain = 0`（或更差）为 C0/REJECT；anchor 与 transfer 都是 NOT_RUN，报告不会出现 C2/C3。
+
+边界：这是单轮 function-call 匹配，不是 BFCL accuracy 或 leaderboard 分数（不调用官方 AST checker；不解析 Python/Java/JS call 文本，不做 multiple/parallel function 匹配，不模拟 per-model `underscore_to_dot` 策略，不递归处理 dict value 内的 nested dict，也不做超过官方一层 `items.type` 的 nested type check；对保留 dot 的模型接受 underscored schema 名是 derived relaxation；short possible_answer 名会被拒）。不是 Agent 能力、模型能力或 RSI 证据；gold 在仓外且 candidate 是 saved/hand-written caller，candidate 作者与 gold 同 UID 可读；数据全公开、无 sealed split。BFCL 的 Hugging Face dataset card 标 Apache-2.0，但再分发与法务结论仍是 open gap，因此本仓不新增 embedded fixture，也不复制 question 文本或 possible-answer 值。`--tool-suite` 需要外部数据，不进入 `--run-all`。
+
+退出码：缺少 `--bfcl-data`/`--predictions` 值、`--sample`/`--seed` 非法或 `--sample 0`、以及 `--tool-suite` 与其他 suite 模式或 `--ledger` 混用退出 2；目录不存在/在仓内、文件缺失、JSONL 坏行、重复 id、ground_truth 结构异常、SHA256SUMS 缺条目或不匹配等测量失败退出 1，不产生报告（`--out` 也不会落盘）。
+
+```text
+RES-0 tool-call smoke: BFCL v3 simple (revision not supplied)
+sample: 30 requested, 30 selected of 400, seed 7, coverage 0.075
+derived-matcher reachable: 30/30 (0 selected case(s) have no constructible schema-valid expected call; dataset expressible: 400/400)
+derived oracle self-check: round-trip 394/400, schema-valid 400/400, semantic mismatches 6/400
+dataset integrity: SHA256SUMS verified: yes; pinned revision verified: yes (61fc0608cfd831fcfbbaa676ebdfef0ed963eeda)
+baseline (no calls): 0/30
+candidate: 1/30
+gain: 1
+verifier: derived_expected_call_match
+claim_grade: C1 (single-turn; anchor/transfer NOT_RUN)
+decision: ACCEPT
+gold_visibility: repo_external, candidate_authoring: hand_written, contamination_status: public_no_sealed
+```
+
+## 14 条 synthetic shared-change suite：C3 判定机制演示（claim 封顶 C1）
+
+`--shared-suite` 用一份 synthetic fixture 演示 C3 的判定机制（不是完整证据链）：同一个 candidate 代码改动横跨 gate/anchor/transfer 三个 split；anchor 的 baseline 是 baseline 代码，不是 candidate 自己；verifier 是 fixture 自带的 unittest。verifier 独立性、`same_source` 与来源字段都是 fixture 声明值，不是外部 attestation；省略 `same_source` 时按同源处理（fail-closed）。候选代码由 unittest 进程直接 import，能 monkeypatch 断言或伪造 `Ran N tests ... OK` 摘要，所以报告把 `verifier_execution` 记为 `same_process_same_uid`、`candidate_runs_in_verifier_process=true`，并把 claim 封顶 C1。
+
+anchor 集合另用 `anchor_manifest_sha256` 做漂移检查：期望值放在独立的 `fixtures/shared/shared_suite.lock.json`，不在 fixture 数据里；覆盖锚点 case 按顺序的 `(case_id, split, family, test)` 带长度前缀序列的 SHA-256，与 `verifier_receipt` 复用同一编码 helper。运行时重算；缺 pin 返回 `AnchorManifestMissing`，不相等返回 `AnchorManifestMismatch`，两者都是 typed error，并在运行任何 case 之前中止。lock 文件同时 pin baseline、candidate 与 verifier receipt；任一不匹配记 `pins_verified=false` 并封顶 C1。它只能发现未同步的 fixture 漂移，不能阻止同时改 fixture 与 lock，也不是外部 attestation。报告记录 `anchor_manifest_sha256`、`anchor_manifest_matches_fixture`、`anchor_manifest_scope=fixture_drift_check_only`、`pins_verified`/`pin_failures` 与 `verifier_receipt`；只有 manifest 与 pin 都通过且 anchor 全部 measured 时才允许 `anchor_measured`/`anchor_retained`。
+
+verifier 只读保护是局部同 UID 文件系统机制：每个 case 建独立的 `baseline/`、`candidate/` 与 `verifier/` 目录；verifier 文件设 `0444`、目录设 `0555`，写后回读模式，并用同 UID 的有效写/删探针确认权限位真的生效；每次 run 之后重新读取 verifier 内容与模式。Python 从模块目录用 `python3 -s -B -m unittest discover` 运行，discovery 起点是 verifier 目录，`PYTHONPATH` 指向模块目录（不用 `-I`），所以候选的 cwd 不含 verifier 源码。它只阻止普通的 `open(..., "w")` 与 `unlink`；同 UID 候选仍可 `chmod` 后重写或删除，post-run 检查能发现并记入 `security_events`，但不能阻止。任一模式/探针失败或运行后校验失败时报告 `verifier_readonly_guard=false` 并把 claim 封顶 C1。报告记录 `verifier_execution=same_process_same_uid`、`verifier_isolation_scope`、保护方式与逐 case 失败列表。这不是 OS sandbox：它不提供进程、UID、网络或系统调用隔离，也不是防篡改边界。
+
+fixture 在 `fixtures/shared/shared_suite.json`（ORSI synthetic demo，无外部数据；6 gate / 6 anchor / 2 transfer）。baseline 的 `parse_int` 用 `int(value)`，candidate 用 `int(Decimal(str(value)))`：小数形式的字符串在 baseline 上抛 `ValueError`，在 candidate 上被截断后通过；candidate 同时保留大整数精度。anchor 包含大于 2^53 的整数与长数字串，避免小整数 anchor 掩盖精度回归。transfer 使用 gate 中不存在的 `scaling` 任务族（调用 `scale`），而不是复用 gate 函数的另一组输入。因为三段 split 共用同一个 `candidate_code`，transfer 与 anchor 在同一改动假设下可归因；这不是外部可核查的独立验证。
+
+```text
+RES-0 shared-change suite: ORSI synthetic shared-change fixture (ORSI demo fixture (no external data), 14 cases)
+gate: 0/6 -> 6/6
+anchor: 6/6 -> 6/6 (distinct baseline, retention measured, direction-only)
+transfer: 0/2 -> 2/2 (families: scaling; disjoint from gate)
+candidate_digest: 6b2acb72...
+baseline_digest: eb5a6f55...
+verifier_receipt: 87c4908a...
+anchor_manifest: matches lock file (fixture_drift_check_only; sha256 cf93240f...)
+verifier_readonly_guard: true (per-case baseline/candidate/verifier directories; verifier file mode 0444 and verifier dir mode 0555 with mode readback and an effective same-UID write/delete probe; verifier bytes and modes re-checked after every run; python3 -s -B -m unittest discover runs from the module dir with the verifier dir as the discovery start (no -I))
+verifier_execution: same_process_same_uid (candidate in verifier process: true; scope: same_uid_file_modes_only; detects but does not prevent chmod; not a tamper boundary)
+attestation: none, evidence_level: mechanism_demo
+c3_blockers: candidate code executes in the verifier interpreter (same process, same UID); unittest assertions and the result summary are candidate-writable; no external attestation for verifier independence and provenance flags; anchor is a synthetic fixture set, not a frozen hold-out; anchor retention is direction-only
+shared_change: true, same_source: false, independent_verifier: true
+provenance: fixture-declared; the anchor manifest is a lock-file drift check only (a coordinated fixture+lock edit is not prevented); the verifier read-only guard is a same-UID file-mode mechanism, and candidate code executes in the verifier interpreter; none of this is external attestation or an OS sandbox
+claim_grade: C1
+decision: ACCEPT
+```
+
+报告显式记录 `baseline_digest`、`candidate_digest`（`sha256(candidate_code)`）、`verifier_receipt`（按 case 顺序对 `(case_id, split, family, test)` 做带长度前缀的规范化序列化后的 SHA-256）、`anchor_manifest_sha256` 与 `anchor_manifest_matches_fixture`/`anchor_manifest_scope`、`pins_verified`/`pin_failures`、`verifier_readonly_guard` 与方法/失败列表、`verifier_execution`/`candidate_runs_in_verifier_process`、`security_events`、`c3_blockers`、`attestation`/`evidence_level`、`shared_change=true`、`same_source=false`、`independent_verifier=true`、`gate_families`、`transfer_families`、`anchor_same_code_cases`、`anchor_baseline_failures`、`anchor_frozen`、`anchor_direction_only`、`attribution` 与 `provenance`，并用 `--json` 输出完整 case 结果。判定沿用 RES-0 顺序否决：gate 增益为 0 记 C0；任一 anchor 回归直接 Reject；缺 baseline/candidate digest、lock pin 不匹配、缺 receipt、verifier 不独立、anchor 未全部测量、candidate 非共享、verifier 只读保护未落实、出现 measurement failure 或任一 anchor case 的 baseline 未通过时封顶 C1。C3 还要求 transfer 增益、transfer 任务族与 gate 不相交、`same_source` 显式为 false 与 verifier 执行隔离；shared suite 的实现仍把「无外部 attestation」保守地列为 `c3_blocker`，而标准对本地 demo 不把外部 attestation 作为 C3 条件（见 isolated suite）。本 suite 因候选与 verifier 同进程而不满足执行隔离，所以即使 gate/anchor/transfer 数字全通过也只报 C1。`same_source` 省略时默认 true（fail-closed）。unittest 摘要出现 `skipped=N`（N>0）或 expected failures 时按 measurement failure 处理，不算 PASS；measurement failure 不计入 gain 分母。
+
+`anchor_frozen=false` 与 `anchor_direction_only=true` 是刻意标注：这 6 条 anchor 是 synthetic fixture 的一部分，不是 candidate 写入前冻结的 hold-out，retention 只作方向性检查。`anchor_manifest_sha256` 与 verifier 只读保护只把「声明」硬化成局部可检查机制：前者防未同步的 fixture 漂移，后者只挡普通写/删；两者都不防恶意同时改 fixture 与 lock，也不是外部 attestation 或 OS sandbox。候选代码与 verifier 同进程，C3 的独立验证不成立，因此本 suite 报 C1，只演示判定字段。真实的 C3 仍需要独立进程/UID/OS sandbox 的 verifier、外部冻结的 hold-out、至少 5 条 anchor 与可核查的独立验证。这是 C3 **判定机制**演示，不是公共 benchmark 证据，也不是模型能力证据：fixture 是手写的 synthetic 数据，candidate 不是 Agent 产出。22 条真实 BigCodeBench/Aider suite 的 C1 结论不变。
+
+## 14 条 synthetic isolated suite：可信结果通道下的 C3 机制演示
+
+`--isolated-suite` 用 `fixtures/shared/isolated_suite.json` 演示进程隔离下的 C3 判定：同一份 `candidate_code` 横跨 gate/anchor/transfer 三个 split，anchor 的 baseline 是 `baseline_code`，6 条 anchor 含大于 2^53 的整数（`9007199254740993`，数值精度回归）与作为 repeat 文本保留的长数字串（文本保留，不是数值解析）；transfer 使用 gate 中不存在的 `scaling` 任务族。case 不是 unittest 文本，而是 `function + args`：6 gate + 6 anchor + 2 transfer。fixture 只存输入，不存 expected；expected 由 Rust verifier 父进程用受信任 reference 在运行时算出（`orsi-rust-reference-v1`），既不落盘也不进报告。
+
+结果通道分两层：父进程为每个 case 启动一个受信任 runner（`python3 -s -B -c <runner> <module> <timeout_ms>`），runner 不 import candidate，而是在独立 session 里启动嵌套的 `python3 -s -B -c <inner> <module>`；candidate 的 stdout/stderr 被 runner 写到私有临时文件，runner 只校验 inner 恰好返回一条 JSON 并把一条 status 行中继给父进程。candidate 在 inner 进程里写出的 `{ok:true,result:...}` 只会进入 runner 的私有临时文件：追加 `atexit` 行、直接 `os.write(1, ...)` 或制造多条响应都会被判 measurement failure，不再有「取最后一条 JSON」的路径；父进程还会拒绝任何没有 `status` 的 candidate-shaped 结果行。
+
+父进程记录 runner/inner 自报的 pid：只有 `parent -> runner -> worker` 拓扑在每条 measured case 上都成立时才报 `verifier_execution=separate_process`；任一 worker pid 等于父进程 pid 报 `in_process`，拓扑缺失或不一致报 `unverified_process_topology` 并记入 `security_events`。runner 用独立 session 跑 inner，超时后 `killpg` 整个 worker 进程组；父进程自身超时也会杀 runner 进程组和已观测的 inner 进程组；inner 的 stdout/stderr 写入临时文件并受 1 MiB `RLIMIT_FSIZE` 限制，父进程读取 runner stdout/stderr 也有 1 MiB 上限，每个 case 用独立临时目录并在下一个 case 前删除，避免 candidate 预写后续 case 的 baseline。worker 环境用 `env_clear` 后只注入 `PATH`/`LANG`/`LC_ALL`/`LC_CTYPE`/`TMPDIR`/`PWD`/`PYTHONIOENCODING`，`PWD` 指向 case 目录。
+
+worker 级失败（无法 spawn、超时、没有可用 JSON、拓扑不一致）记 `measurement_failure`，不计入 gain 分母，并把 claim 封顶 C1；如果 gate 没有任何可用测量，则报 `UNSCORED`/`UNSCORED`，不把「没测到」当成候选失败。candidate 函数抛异常会由 inner worker 返回 `{ok:false}`，按普通任务 FAIL 计入分母，不是 measurement failure。
+
+报告记录 `verifier_execution`、`candidate_runs_in_verifier_process`、`process_topology`、`security_events`、`c3_blockers`、`c3_qualifiers`、`baseline_digest`/`candidate_digest`、按 reference id 与 `(case_id, split, family, function, args)` 带长度前缀规范化的 `verifier_receipt`、`anchor_manifest_sha256`/`anchor_manifest_matches_fixture`/`anchor_manifest_scope=fixture_drift_check_only`、`provenance_digest`、`pins_verified`/`pin_failures`、`gate_families`/`transfer_families` 与 `anchor_direction_only`。lock 文件 pin baseline、candidate、verifier receipt、suite provenance 与 anchor manifest：anchor manifest 缺失/不匹配是 typed error，在运行任何 case 前中止；baseline/candidate/receipt/provenance pin 不匹配记 `pins_verified=false` 并封顶 C1。`same_source`、`independent_verifier`、`shared_change`、`anchor_frozen` 等 suite 级字段进入 provenance digest，单独改 fixture 而不刷新 lock 会变成可见的 pin 失败。
+
+公开报告不序列化 `expected`、`baseline_result`/`candidate_result`、stdout/stderr 与 worker error：这些字段只留在 Rust 侧的调试结构里，避免 gold 进入 proposer/diagnoser/judge 或日志。
+
+```text
+RES-0 isolated suite: ORSI synthetic isolated shared-change fixture (ORSI demo fixture (no external data), 14 cases)
+gate: 0/6 -> 6/6
+anchor: 6/6 -> 6/6 (distinct baseline, retention measured, direction-only)
+transfer: 0/2 -> 2/2 (families: scaling; disjoint from gate)
+verifier_execution: separate_process (candidate in verifier process: false; ...)
+attestation: local_process_isolation, evidence_level: mechanism_demo
+c3_blockers: none
+shared_change: true, same_source: false, independent_verifier: true
+claim_grade: C3
+decision: ACCEPT
+```
+
+C3 判定要求：gate 有可用测量且增益 > 0；anchor 全部 measured 且 0 regression；transfer 增益 > 0 且任务族与 gate 不相交；`shared_change=true`；`same_source` 显式为 false；`verifier_execution=separate_process`；`independent_verifier=true`；pins 通过；无 measurement failure 且无 topology security event。本 fixture 满足这些条件，因此报 C3，并在 `c3_qualifiers` 明确三条限定：anchor 是 synthetic 方向性集合、不是冻结 hold-out；进程隔离是同 UID 本地机制；inner worker 与 candidate 同进程，candidate 可以写那一条被允许的 inner 结果行，但仓内没有任何 answer key，伪造 PASS 必须自己算出正确结果。
+
+边界要说清楚：进程隔离不是 OS sandbox，也不是外部 attestation。candidate 仍与 verifier 同 UID，仍可读写文件和使用网络，也可尝试篡改同 UID 的 verifier 文件或进程；本机制只保证 verifier 的断言与比较在父进程、结果通道不直接取 candidate 可写的父进程 stdout，并把可检测的重复/伪造行判为 measurement failure。runner 会杀 worker session 的进程组，但 candidate 若主动 double-fork/`setsid` 逃出进程组，仍可能留下后台进程；同 UID 的恶意进程若直接改仓库文件或进程表，也不在本地 demo 的防护范围内。独立性与来源标志仍是 fixture 声明值，anchor 仍是 synthetic 方向性集合；因此 `--isolated-suite` 是 C3 的机制演示，不是公共 benchmark 证据，也不是模型能力证据。`--shared-suite` 仍是 C1，`--real-suite` 仍是 C1 harness smoke。
+
+## 多候选 grade 判别演示：4 个候选经同一 isolated evaluator
+
+`--selection-suite` 用 `fixtures/shared/isolated_candidates.json` 的 4 个候选演示同一个 evaluator 对多个候选的 grade 判别：每个候选 clone 同一份 `isolated_suite.json`，只替换 `candidate_code`，再逐个调用 isolated evaluator。选择层不复制任何评分逻辑，grade/decision 全部来自 isolated evaluator；候选 fixture 只存 `id`、`description` 与 `code`，不存 expected/grade。它不做排序、阈值、最佳候选选择或候选生成，因此不是 selection policy 的演示，只是「同一 evaluator 能否区分不同质量改动」的判别演示。
+
+pin 语义：运行任何候选前，`run_selection` 先用 `verify_fixture_pins` 把 base fixture 的 anchor manifest、baseline、verifier receipt 与 provenance 与 `isolated_suite.lock.json` 比较；漂移返回 typed error（`AnchorManifestMismatch` 或 `FixturePinsMismatch`），不会启动 worker，也不会把漂移后的 digest 写回内存 pin。候选代码不在 base lock 中，因此每行以 `candidate_pin_scope=proposal_not_in_lock` 运行：fixture pins 仍按 lock 校验，candidate digest 只报告、不声称已被 lock pin；`fixture_pins_verified=true`、`candidate_pin_verified` 仅对与 base candidate 逐字节相同的 `good` 为 true。这不是外部 attestation。
+
+| 候选 | gate | anchor | transfer | grade | decision | 说明 |
+|---|---|---|---|---|---|---|
+| `good` | 6/6 | 6/6 | 2/2 | C3 | ACCEPT | 与 isolated suite 的 candidate 相同：`Decimal` 解析修好 gate，保留 anchor，并迁移到 `scaling` 族 |
+| `gate-only` | 6/6 | 6/6 | 0/2 | C2 | ACCEPT | `scale` 返回 0：gate 与 anchor 不坏，但没有 transfer 证据 |
+| `harmful` | 6/6 | 5/6 | 2/2 | REJECT | REJECT | `parse_int = int(float(value))`：小数 gate 全过，但大于 2^53 的整数被舍入，`anchor_add_large_integer` 回归 |
+| `placebo` | 0/6 | 6/6* | 0/2 | C0 | REJECT | 与 baseline 相同：没有 gate 增益；anchor 是 same-code sanity check，不是 retention |
+
+同一 evaluator 对四行给出四种判定：`good` 通过 gate+anchor+transfer 拿到 C3；`gate-only` 停在 C2；`harmful` 即使 gate 与 transfer 都是满的，仍因大整数 anchor 回归被直接拒绝；`placebo` 没有增益，记 C0。人类输出表格列为 candidate / gate / anchor / transfer / grade / decision，`*` 表示 anchor baseline 与 candidate 相同（same-code sanity check，不是 retention）；表头同时打印 `attestation`、`evidence_level`、`fixture_pins_verified` 与 `candidate_pin_scope`。`--json` 输出数组（每项含 `candidate_id`、`description` 与完整 `report`）；JSON 含观测到的 PID 与 wall time，因此不是逐字节稳定的，只有语义字段稳定。`--candidate <id>`（别名 `--selection-candidate`）只跑选中候选；两个 flag 缺值或给出冲突值时退出 2。
+
+```text
+RES-0 multi-candidate grade demo: 4 candidate(s) through one isolated evaluator (baseline gate 0/6, anchor 6/6, transfer 0/2)
+attestation: local_process_isolation, evidence_level: mechanism_demo; fixture_pins_verified: true, candidate_pin_scope: proposal_not_in_lock
+candidate       gate   anchor  transfer   grade  decision
+good             6/6      6/6       2/2      C3    ACCEPT
+gate-only        6/6      6/6       0/2      C2    ACCEPT
+harmful          6/6      5/6       2/2  REJECT    REJECT
+placebo          0/6     6/6*       0/2      C0    REJECT
+```
+
+边界：`--selection-suite` 只是多候选 grade 判别演示，不做排序、阈值、best-pick 或候选生成，也不是模型能力、候选生成质量或公共 benchmark 证据；它复用的 `--isolated-suite` 仍是 `mechanism_demo`（同 UID 本地进程隔离，不是 OS sandbox 或外部 attestation），4 个候选都是手写 fixture。`--shared-suite` 仍为 C1，`--real-suite` 仍为 C1 harness smoke。
+
 ## 目录
 
 - `fixtures/tasks.json`：12 个任务，split 为 dev 3 / gate 3 / anchor 4 / transfer 2。
 - `fixtures/baseline_skill.json`：基线规则；gate 2/3，anchor 4/4，transfer 0/2。
 - `fixtures/candidates.json`：4 个候选补丁；`insert_at` 控制规则插入位置，用于制造 broad-rule 回归。
 - `src/evaluator.rs`：应用补丁、运行任务、计算 gain/retention/transfer 与 claim grade。
-- `tests/demo.rs`：固定四个候选的期望结果，防止 demo 漂移。
+- `src/shared_suite.rs`：运行 synthetic shared-change fixture，校验 lock-file pins 与 anchor manifest，在只读目录跑 verifier 并在每次 run 后回读内容/模式，计算三种 split、digest、verifier receipt、任务族与 C3 判定字段。
+- `fixtures/shared/shared_suite.json`：14 条 synthetic shared-change case（6 gate / 6 anchor / 2 transfer）；不含期望摘要。
+- `fixtures/shared/shared_suite.lock.json`：anchor manifest、verifier receipt、baseline/candidate digest 的期望值；与 fixture 分开，但仍是仓内漂移 pin，不是外部 attestation。
+- `src/isolated_suite.rs`：运行 synthetic isolated fixture；受信任 runner 在独立 session 里启动嵌套 `python3 -s -B` worker，父进程只发送 function/args、用自己算出的 expected 比较，并验证 runner/worker pid 拓扑；计算 digest、receipt、anchor manifest、provenance digest、任务族与 C3 判定字段。
+- `fixtures/shared/isolated_suite.json`：14 条 synthetic isolated case（6 gate / 6 anchor / 2 transfer）；case 为 `function + args`，不含 unittest 文本、expected 或答案表。
+- `fixtures/shared/isolated_suite.lock.json`：isolated suite 的 anchor manifest、verifier receipt、baseline/candidate digest 与 provenance digest 期望值；同样是仓内漂移 pin，不是外部 attestation，也不存 expected。
+- `src/selection_suite.rs`：先按 lock 验证 base fixture pins，再把多个候选逐个作为 `proposal_not_in_lock` 装进同一份 isolated suite；不复制评分逻辑，只做 clone、替换 `candidate_code`、typed drift 检查与结果配对。
+- `src/summary.rs`：`--run-all` 的聚合层，调用既有 suite runner 并生成 `res0-demo-summary-1` summary（suite、case_count、claim_grade、decision、candidates、caveats、provenance），不重新评分或排序。
+- `src/provenance.rs`：summary 与 ledger 共用的本地 provenance（`orsi_version`、未经验证的编译期 `build_commit`、`target_os`/`target_arch`、embedded fixture 的 `fixture_digest`、`python_version`）；fixture 清单由 `src/fixtures.rs` 的单一 macro 同时生成常量与 digest 清单；`python3` 解释器在启动时解析一次并被所有 suite 复用，探测有 5 秒超时与每流 64 KiB 上限，失败返回 `None` 而不 panic；摘要行折叠控制字符与换行。自报元数据，不是签名或外部 attestation。
+- `src/report_io.rs`：`--out` 的原子 JSON 写入与 typed error（同目录临时文件 + fsync + rename，父目录缺失不自动创建，父路径非目录返回 `ParentNotDirectory`，目录目标被拒绝，覆盖时保留权限）。
+- `src/ledger.rs`：`--ledger` 的 append-only JSONL 记录与 `--history` 读取；`LedgerRecord` / `LedgerCandidate`、`append_records`、`read_records`、`LedgerError`（父目录缺失、目录目标、坏行行号、截断行、残尾拒绝追加与未知 schema 都是 typed error），每条记录带 `provenance`，schema 为 `res0-ledger-2`；`read_records` 先检查 `schema_version` 再解析记录体，旧 `res0-ledger-1` 行报 `UnsupportedSchema` 而不是缺字段；新建文件后 best-effort fsync 父目录。
+- `src/compare.rs`：`--compare` 的只读逐项比较；`Comparison` / `GradeDelta` / `DecisionDelta` / `CaseCountDelta` / `CandidateDelta` / `ProvenanceDelta`、`compare_records`、`load_and_compare`、`CompareReport` 与带退出码语义的 `CompareError`。可比性要求同 suite、同 `case_count`、同候选 id 集合、同 `provenance.fixture_digest` 与同 `orsi_version`；grade rank 为 `C0 < C1 < C2 < C3 < C4`，`UNSCORED` 是未测量（`not_measured`，不是低于 C0 的等级），`REJECT` 单独作为最差/特殊值；suite 级 diff case_count/claim_grade/decision，candidates 按 id 报 retained/added/removed；不可比时输出 `comparable=false` 与 `not_comparable` 原因，不做 improved/regressed 判断；不做总分、排名、加权或自动选优，不改变 ledger 格式。
+- `fixtures/shared/isolated_candidates.json`：4 个多候选 grade 判别 fixture（good / gate-only / harmful / placebo），只存 `id`、`description` 与 `code`；不存 expected 或 grade，基于 `isolated_suite.json` 的 `baseline_code`。
+- `tests/demo.rs`：固定四个候选与两个真实 suite、shared suite、isolated suite、多候选判别的期望结果，并覆盖 anchor manifest 不匹配/缺失、fixture pin 漂移拒绝、lock pin、verifier 只读与 chmod 绕过检测、伪造 unittest 摘要、monkeypatch 断言、强制 guard 失败、trusted runner/嵌套 worker、伪造结果行拒绝、超时/非 JSON/异常/孙进程持管道、进程拓扑观测、provenance pin、多候选 grade/确定性与 CLI filter/JSON shape、报告去 gold，防止 demo 漂移。
+- `tests/report.rs`：固定 `--run-all` 的 toy C3、real C1、shared C1、isolated C3 与 selection 四行（含 suite 级最强候选语义与两次运行的确定性比较），以及 `--out` 的原子写、无 `.tmp`、父目录缺失/父路径非目录 typed error、目录目标拒绝、覆盖保留权限、selection 数组 shape、isolated 单报告 shape、`--out` 缺值/重复冲突退出 2、`--run-all` 拒绝候选 filter 与 `--run-all --json --out` 字节一致。
+- `tests/ledger.rs`：固定 `--ledger` 的 isolated 单条记录字段、`--run-all` 五条记录顺序（toy/real/shared/isolated/selection）、selection 四候选记录、`--history` 表格与 `--json` shape、坏行/截断行/未知 schema 行号、旧 `res0-ledger-1` 按版本拒绝、完整 provenance 去重保留前 16 位 digest 相同的不同记录、残尾拒绝追加且文件不变、父目录缺失/目录目标 typed error、追加不覆盖（real 后 isolated 共 2 行）、`--out` 与 `--ledger` 同路径退出 2 且不落盘、不同路径两产物共存、`run_id` 与 `report_sha256` 可按公式复算、`--ledger`/`--history` 缺值、`--history` 与 suite 模式或 `--out` 混用退出 2。
+- `tests/compare.rs`：固定同一 suite 的 C3 -> C2 grade 下降 regression、C1 -> C3 improvement、candidate retained/added/removed 与候选级 grade 下降计入 regression、每个 suite 取最近一对可比记录（候选子集运行不会顶替完整运行；无同 key 对时最后两条标 not comparable；不足两条跳过）、`--from`/`--to` 缺失或未命中/前缀歧义/重复 run_id/跨 suite/前缀过短/自比较/反向 pair/时间戳反向、`--suite` 同时校验 from 与 to、`res0-ledger-compare-1` JSON shape（含 `comparable`、`not_comparable` 与 provenance 字段）、`--fail-on-regression` 有 regression 退出 1 而无 regression 且可比退出 0、UNSCORED 双向与 C3/REJECT 对照都记 `not_measured` 且 fail closed、未知 grade 在 retained/added/removed 候选上都退出 1、case_count 不同（`--real` 1 条 vs `--real-suite` 22 条）标 not comparable、fixture digest/orsi version 差异标 not comparable 而 build_commit 差异仅告警、候选 decision-only 变化同时打印 grade 与 decision 方向、suite 记录时间顺序违反退出 1、`--compare` 缺值与和 suite 模式/`--ledger`/`--history`/`--out` 混用退出 2、ledger 解析失败退出 1。
+- `src/tool_suite.rs`：`--tool-suite` 的仓外 BFCL v3 simple loader、JSONL predictions 读取与字节 digest、`sha256(id + 0x00 + decimal seed)` 确定性抽样、Rust 父进程 derived expected-call 匹配与 `res0-tool-call-2` 报告；matcher 按官方 checker 的 parsed-JSON 语义处理 schema type、standardize_string、dict/list-of-dict per-key allowed values 与 schema-name（含 dotted→underscore），非标准 schema type 回退到旧的递归 matcher；报告同时给 literal round-trip 与 schema-valid 两套 derived oracle；`--bfcl-data` canonicalize 后拒绝仓内路径，`SHA256SUMS` 存在时必须与两个文件一致，文件哈希与固定 revision/hash pin 比较并记 `pin_verified`；逐 case 记 `expressible` 与 `sample.inexpressible`/`sample.reachable`/`dataset.expressible_cases`（derived-matcher reachability，不是官方 ceiling）；expected 只在内存中使用，不写报告或仓库，数据错误为 typed error 且不产生报告。
+- `tests/provenance.rs`：固定连续两次 `run_all` 的 provenance 相等、`fixture_digest` 为 64 位十六进制、`orsi_version` 非空；`--run-all --ledger` 五条记录都含 provenance 且同一批次字段相同；`--run-all --out` 的 summary JSON 含 provenance；未设置 `ORSI_BUILD_COMMIT` 时 `build_commit=unknown`，设置时报告该值；`python_version=None` 序列化为 `null` 且摘要显示 `unavailable`；摘要行折叠换行、制表符与控制字符而 JSON 保留原始探测值。`src/provenance.rs` 的单元测试还用 golden digest 固定 11 个 embedded fixture 的覆盖。
+- `tests/tool_call.rs`：固定 matcher 的 official type/string/dict/list-of-dict/name 语义、非标准 schema 回退（含 numeric string）、大整数精确比较、数组顺序/长度、dict 多余/缺失/值差异、list-of-dict literal 形状拒绝、标量与数组/null 类型不匹配、缺失 optional（含空串 alternative）/缺失 required、额外参数、零/多个 calls；固定同 seed 抽样确定、不同 seed 变化、`--sample 0` 与孤立 tool flag 退出 2；固定仓外数据目录/文件缺失、仓内目录拒绝、JSONL 坏行行号、SHA256SUMS 不匹配拒绝与匹配后的 `sha256sums_verified`/`pin_verified` 标注、predictions 缺失 id 视为空 calls、revision sidecar、`predictions_sha256` 与 `candidate_id`、数组 alternative 可匹配、空 alternatives 的 `expressible=false` 与 reachable 计数、dict schema 的 schema-valid prediction 通过而 literal 形状失败、short possible_answer 名拒绝与 underscored schema 名接受；固定 `gain > 0` 为 C1/ACCEPT、`gain = 0` 为 C0/REJECT、`res0-tool-call-2` JSON shape 与默认值、caveat 的零字节抽样公式与 reachability/oracle 说明、`--json`/`--out` 字节一致且无 `.tmp`。
 
 ## 标准
 
-见 [RES-0 规范](../../.agents/plans/2026-11-08-rsi-eval-standard-v0.md)。本 demo 只实现 C0/C2/C3 与 Reject；C1（未测保留率）与 C4（复利）未实现。
+见 [RES-0 规范](../../.agents/plans/2026-11-08-rsi-eval-standard-v0.md)。本 demo 的玩具 evaluator 实现 C0/C1/C2/C3、Reject 与 UNSCORED；C4（复利）未实现。真实 `--real` 是 C1 单 case smoke，`--real-suite` 是 C1 split/verifier harness smoke；`--shared-suite` 用 14 条 synthetic shared-change fixture 演示 C3 判定字段，但因候选代码与 verifier 同进程而把 claim 封顶 C1；`--isolated-suite` 用 14 条 synthetic isolated fixture 做可信 runner + 嵌套 worker 的 C3 机制演示，expected 由父进程运行时计算、不进 fixture/lock/报告，candidate 无法改父进程断言，重复或 candidate-shaped 结果行会被拒绝；但本地进程隔离不是 OS sandbox 或外部 attestation，anchor 是方向性合成集合，该 demo 不是公共 benchmark 证据，也不是模型能力证据。`--selection-suite` 在同一个 isolated evaluator 上跑 4 个手写候选，演示如何接受 good（C3）、降级 gate-only（C2）、拒绝 harmful（大整数 anchor 回归）与 placebo（C0）；fixture pins 先按 lock 校验，候选作为 `proposal_not_in_lock` 运行；它只是多候选 grade 判别演示，不做排序、阈值、best-pick 或候选生成，不改变 isolated C3 的 `mechanism_demo` 定位，也不是模型能力或公共 benchmark 证据。`--tool-suite` 读仓外 BFCL v3 simple 数据与 saved predictions，在 Rust 父进程做 derived expected-call 匹配，不执行 candidate 代码、不调用官方 AST checker；`--bfcl-data` 拒绝仓内路径，`SHA256SUMS` 与固定 revision/hash pin 会被校验或标注，matcher 按官方 checker 的 parsed-JSON 语义处理 schema type、standardize_string、dict/list-of-dict per-key values 与 schema-name，非标准 schema type 回退到旧递归 matcher，报告同时给 literal round-trip 与 schema-valid 两套 derived oracle，`expressible`/`reachable` 只是 derived-matcher 术语；抽样确定且 candidate 作者与 gold 同 UID 可读；`gain > 0` 报 C1、`gain = 0` 报 C0，anchor/transfer NOT_RUN，gold 在仓外，因此它不是 BFCL accuracy、Agent 能力或 RSI 证据，也不进入 `--run-all`。`--run-all` 只把上述仓库内 suite 的既有结论汇总为 `res0-demo-summary-1`，`--out` 只负责原子写文件；两者都不重新评分、不改变任何 suite 的 grade，summary 是 demo 汇总，不是公共 benchmark、模型能力或 selection policy 证据。`--ledger` 只把同样结论追加到本地 JSONL 归档，`--history` 只读回放；`--compare` 只读同一 ledger 做同 suite 的逐项 diff；只有可比记录（同 case_count、候选集、fixture digest 与 orsi 版本）才标记 improved/regressed，`UNSCORED` 是未测量而不是低于 C0 的等级（标 `not_measured`），不可比记录标 `not_comparable` 并由 `--fail-on-regression` 失败关闭；grade rank 为 `C0 < C1 < C2 < C3 < C4`，`REJECT` 单独作为最差/特殊值（任何 -> `REJECT` 是 regression，`REJECT` -> 任何是 improvement；`ACCEPT -> REJECT` 也是 regression），不引入总分、排名、加权或自动选优，ledger 记录可能来自 synthetic 或 real suite，跨 suite 或测量单位不同不可比；summary 与 ledger 记录都带本地 `provenance`，但它只记录 crate 版本、fixture 集合与探测到的环境，不是签名或外部 attestation（`build_commit` 可能为 `unknown` 且是未经验证的声明值，`fixture_digest` 只做 fixture 漂移检查，`python_version` 可能缺失）；`run_id` 不是签名，`report_sha256` 不是外部 attestation，ledger 同样不是公共 benchmark、模型能力或 selection policy 证据。

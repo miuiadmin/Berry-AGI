@@ -1,15 +1,184 @@
-//! CLI for the RES-0 demo. No model, no network, no persistence.
+//! CLI for the RES-0 demo. No model, no network; the only persistence is the
+//! optional local `--ledger` JSONL archive.
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use orsi_eval_demo::compare;
 use orsi_eval_demo::evaluator;
 use orsi_eval_demo::fixtures;
+use orsi_eval_demo::isolated_suite;
+use orsi_eval_demo::ledger::{self, LedgerCandidate};
 use orsi_eval_demo::model::{EvalReport, Split, SplitSummary};
+use orsi_eval_demo::provenance::Provenance;
 use orsi_eval_demo::real_smoke;
+use orsi_eval_demo::report_io;
+use orsi_eval_demo::selection_suite;
+use orsi_eval_demo::shared_suite;
+use orsi_eval_demo::summary;
+use orsi_eval_demo::tool_suite;
+use serde::Serialize;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let json = args.iter().any(|arg| arg == "--json");
+    let out = match path_flag(&args, "--out") {
+        Ok(out) => out,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let ledger = match path_flag(&args, "--ledger") {
+        Ok(ledger) => ledger,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let history = match path_flag(&args, "--history") {
+        Ok(history) => history,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let compare = match path_flag(&args, "--compare") {
+        Ok(compare) => compare,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let suite = match value_flag(&args, "--suite") {
+        Ok(suite) => suite,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let from = match value_flag(&args, "--from") {
+        Ok(from) => from,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let to = match value_flag(&args, "--to") {
+        Ok(to) => to,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let fail_on_regression = args.iter().any(|arg| arg == "--fail-on-regression");
+    let out = out.as_deref();
+    let ledger = ledger.as_deref();
+
+    if let Some(compare_path) = compare.as_deref() {
+        if let Some(conflict) = compare_conflict(&args) {
+            eprintln!(
+                "--compare cannot be combined with {conflict}; it only reads an existing ledger"
+            );
+            std::process::exit(2);
+        }
+        run_compare(
+            compare_path,
+            suite.as_deref(),
+            from.as_deref(),
+            to.as_deref(),
+            json,
+            fail_on_regression,
+        );
+        return;
+    }
+
+    if suite.is_some() || from.is_some() || to.is_some() || fail_on_regression {
+        eprintln!("--suite, --from, --to and --fail-on-regression require --compare");
+        std::process::exit(2);
+    }
+
+    if let Some(history) = history.as_deref() {
+        if let Some(conflict) = history_conflict(&args) {
+            eprintln!(
+                "--history cannot be combined with {conflict}; it only reads an existing ledger"
+            );
+            std::process::exit(2);
+        }
+        if ledger.is_some() {
+            eprintln!(
+                "--history cannot be combined with --ledger; it only reads an existing ledger"
+            );
+            std::process::exit(2);
+        }
+        if out.is_some() {
+            eprintln!(
+                "--history cannot be combined with --out; use --history --json and redirect stdout"
+            );
+            std::process::exit(2);
+        }
+        run_history(history, json);
+        return;
+    }
+
+    if let (Some(out_path), Some(ledger_path)) = (out, ledger)
+        && same_file_target(out_path, ledger_path)
+    {
+        eprintln!(
+            "--out and --ledger must point to different files; --out rewrites its target while --ledger appends to it"
+        );
+        std::process::exit(2);
+    }
+
+    if args.iter().any(|arg| arg == "--tool-suite") {
+        if let Some(conflict) = tool_conflict(&args) {
+            eprintln!("--tool-suite cannot be combined with {conflict}");
+            std::process::exit(2);
+        }
+        run_tool_suite(&args, json, out);
+        return;
+    }
+    if let Some(flag) = [
+        "--bfcl-data",
+        "--predictions",
+        "--sample",
+        "--seed",
+        "--candidate-authoring",
+        "--candidate-id",
+    ]
+    .into_iter()
+    .find(|flag| args.iter().any(|arg| arg == flag))
+    {
+        eprintln!("{flag} requires --tool-suite");
+        std::process::exit(2);
+    }
+
+    if args.iter().any(|arg| arg == "--run-all") {
+        if let Err(message) = reject_run_all_filters(&args) {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+        run_all(json, out, ledger);
+        return;
+    }
+    if args.iter().any(|arg| arg == "--isolated-suite") {
+        run_isolated_suite(json, out, ledger);
+        return;
+    }
+    if args.iter().any(|arg| arg == "--selection-suite") {
+        run_selection_suite(&args, json, out, ledger);
+        return;
+    }
+    if args.iter().any(|arg| arg == "--shared-suite") {
+        run_shared_suite(json, out, ledger);
+        return;
+    }
+    if args.iter().any(|arg| arg == "--real-suite") {
+        run_real_suite(json, out, ledger);
+        return;
+    }
     if args.iter().any(|arg| arg == "--real") {
-        run_real(json);
+        run_real(json, out, ledger);
         return;
     }
     let only = args
@@ -37,10 +206,33 @@ fn main() {
         .collect();
 
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&reports).expect("report is serializable")
-        );
+        print_json(&reports);
+    }
+    write_out(&reports, out);
+    let toy_grade = summary::strongest_grade(reports.iter().map(|report| report.claim_grade));
+    let toy_decision = summary::strongest_decision(
+        reports
+            .iter()
+            .map(|report| (report.claim_grade, report.decision)),
+    );
+    let toy_candidates: Vec<LedgerCandidate> = reports
+        .iter()
+        .map(|report| LedgerCandidate {
+            id: report.candidate_id.clone(),
+            grade: report.claim_grade.as_str().to_string(),
+            decision: report.decision.as_str().to_string(),
+        })
+        .collect();
+    write_ledger_record(
+        ledger,
+        "toy",
+        tasks.len(),
+        &toy_grade,
+        &toy_decision,
+        toy_candidates,
+        &reports,
+    );
+    if json {
         return;
     }
 
@@ -77,15 +269,187 @@ fn main() {
     println!("use --json for per-task results, cost, and claim-grade fields");
 }
 
-fn run_real(json: bool) {
+fn run_tool_suite(args: &[String], json: bool, out: Option<&Path>) {
+    let data_dir = match required_path_flag(args, "--bfcl-data", "tool suite") {
+        Ok(path) => path,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let predictions_path = match required_path_flag(args, "--predictions", "tool suite") {
+        Ok(path) => path,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let sample = match usize_flag(args, "--sample", 30) {
+        Ok(sample) => sample,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    if sample == 0 {
+        eprintln!("--sample must be at least 1");
+        std::process::exit(2);
+    }
+    let seed = match u64_flag(args, "--seed", 7) {
+        Ok(seed) => seed,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let candidate_authoring = match value_flag(args, "--candidate-authoring") {
+        Ok(Some(value)) => value,
+        Ok(None) => tool_suite::DEFAULT_CANDIDATE_AUTHORING.to_string(),
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let candidate_id = match value_flag(args, "--candidate-id") {
+        Ok(value) => value,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+
+    let dataset = match tool_suite::load_dataset(&data_dir) {
+        Ok(dataset) => dataset,
+        Err(error) => {
+            eprintln!("tool suite failed to load {}: {error}", data_dir.display());
+            std::process::exit(1);
+        }
+    };
+    let predictions = match tool_suite::load_predictions(&predictions_path) {
+        Ok(predictions) => predictions,
+        Err(error) => {
+            eprintln!(
+                "tool suite failed to load predictions {}: {error}",
+                predictions_path.display()
+            );
+            std::process::exit(1);
+        }
+    };
+    let options = tool_suite::ToolSuiteOptions {
+        sample,
+        seed,
+        candidate_authoring: candidate_authoring.clone(),
+        candidate_id,
+    };
+    let report = match tool_suite::run(&dataset, &predictions, &options) {
+        Ok(report) => report,
+        Err(error) => {
+            eprintln!("tool suite failed: {error}");
+            std::process::exit(1);
+        }
+    };
+
+    if json {
+        print_json(&report);
+    }
+    write_out(&report, out);
+    if json {
+        return;
+    }
+
+    println!(
+        "RES-0 tool-call smoke: {} ({})",
+        report.dataset.name,
+        report
+            .dataset
+            .revision
+            .as_deref()
+            .unwrap_or("revision not supplied")
+    );
+    println!(
+        "sample: {} requested, {} selected of {}, seed {}, coverage {:.3}",
+        report.sample.requested,
+        report.sample.selected,
+        report.sample.available,
+        report.sample.seed,
+        report.sample.coverage
+    );
+    println!(
+        "derived-matcher reachable: {}/{} ({} selected case(s) have no constructible schema-valid expected call; dataset expressible: {}/{})",
+        report.sample.reachable,
+        report.sample.selected,
+        report.sample.inexpressible,
+        report.dataset.expressible_cases,
+        report.sample.available
+    );
+    println!(
+        "derived oracle self-check: round-trip {}/{}, schema-valid {}/{}, semantic mismatches {}/{}",
+        report.oracle.round_trip_passed,
+        report.oracle.round_trip_total,
+        report.oracle.official_valid_passed,
+        report.oracle.official_valid_total,
+        report.oracle.semantic_mismatch_cases,
+        report.oracle.round_trip_total
+    );
+    println!(
+        "dataset integrity: SHA256SUMS verified: {}; pinned revision verified: {} ({})",
+        match report.dataset.sha256sums_verified {
+            Some(true) => "yes",
+            Some(false) => "no",
+            None => "not supplied",
+        },
+        if report.dataset.pin_verified {
+            "yes"
+        } else {
+            "no"
+        },
+        report.dataset.pinned_revision
+    );
+    println!(
+        "baseline (no calls): {}/{}",
+        report.baseline.passed, report.baseline.total
+    );
+    println!(
+        "candidate: {}/{}",
+        report.candidate.passed, report.candidate.total
+    );
+    println!("gain: {}", report.gain);
+    println!("verifier: {}", report.verifier);
+    println!(
+        "claim_grade: {} (single-turn; anchor/transfer NOT_RUN)",
+        report.claim_grade.as_str()
+    );
+    println!("decision: {}", report.decision.as_str());
+    println!(
+        "gold_visibility: {}, candidate_authoring: {}, contamination_status: {}",
+        report.gold_visibility, report.candidate_authoring, report.contamination_status
+    );
+    for caveat in &report.caveats {
+        println!("caveat: {caveat}");
+    }
+    if !report.deviations.is_empty() {
+        println!("deviations: {}", report.deviations.join("; "));
+    }
+}
+
+fn run_real(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
     let case = fixtures::real_case();
     match real_smoke::run(&case) {
         Ok(report) => {
             if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&report).expect("report is serializable")
-                );
+                print_json(&report);
+            }
+            write_out(&report, out);
+            write_ledger_record(
+                ledger,
+                "real",
+                1,
+                report.claim_grade.as_str(),
+                report.decision.as_str(),
+                Vec::new(),
+                &report,
+            );
+            if json {
                 return;
             }
             println!(
@@ -116,6 +480,1043 @@ fn run_real(json: bool) {
     }
 }
 
+fn run_shared_suite(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
+    let suite = fixtures::shared_suite();
+    match shared_suite::run(&suite) {
+        Ok(report) => {
+            if json {
+                print_json(&report);
+            }
+            write_out(&report, out);
+            write_ledger_record(
+                ledger,
+                "shared",
+                report.cases.len(),
+                report.claim_grade.as_str(),
+                report.decision.as_str(),
+                Vec::new(),
+                &report,
+            );
+            if json {
+                return;
+            }
+            let gate = suite_summary(&report.splits, Split::Gate);
+            let anchor = suite_summary(&report.splits, Split::Anchor);
+            let transfer = suite_summary(&report.splits, Split::Transfer);
+            println!(
+                "RES-0 shared-change suite: {} ({}, {} cases)",
+                report.source,
+                report.license,
+                report.cases.len()
+            );
+            println!(
+                "gate: {}/{} -> {}/{}",
+                gate.baseline_passed, gate.total, gate.candidate_passed, gate.total
+            );
+            println!(
+                "anchor: {}/{} -> {}/{} ({})",
+                anchor.baseline_passed,
+                anchor.total,
+                anchor.candidate_passed,
+                anchor.total,
+                if report.anchor_measured {
+                    if report.anchor_direction_only {
+                        "distinct baseline, retention measured, direction-only"
+                    } else {
+                        "distinct baseline, retention measured"
+                    }
+                } else {
+                    "retention NOT measured"
+                }
+            );
+            println!(
+                "transfer: {}/{} -> {}/{} (families: {}; {}disjoint from gate)",
+                transfer.baseline_passed,
+                transfer.total,
+                transfer.candidate_passed,
+                transfer.total,
+                report.transfer_families.join(", "),
+                if report.transfer_family_disjoint {
+                    ""
+                } else {
+                    "NOT "
+                }
+            );
+            println!(
+                "candidate_digest: {}",
+                report.candidate_digest.as_deref().unwrap_or("missing")
+            );
+            println!(
+                "baseline_digest: {}",
+                report.baseline_digest.as_deref().unwrap_or("missing")
+            );
+            println!(
+                "verifier_receipt: {} ({})",
+                report.verifier_receipt.as_deref().unwrap_or("missing"),
+                report.verifier
+            );
+            println!(
+                "anchor_manifest: {} ({}; sha256 {})",
+                if report.anchor_manifest_matches_fixture {
+                    "matches lock file"
+                } else {
+                    "MISMATCH"
+                },
+                report.anchor_manifest_scope,
+                report
+                    .anchor_manifest_sha256
+                    .as_deref()
+                    .unwrap_or("missing")
+            );
+            println!(
+                "verifier_readonly_guard: {} ({})",
+                report.verifier_readonly_guard, report.verifier_readonly_guard_method
+            );
+            println!(
+                "verifier_execution: {} (candidate in verifier process: {}; scope: {})",
+                report.verifier_execution,
+                report.candidate_runs_in_verifier_process,
+                report.verifier_isolation_scope
+            );
+            if !report.verifier_readonly_guard_failures.is_empty() {
+                println!(
+                    "verifier_readonly_guard_failures: {}",
+                    report.verifier_readonly_guard_failures.join("; ")
+                );
+            }
+            if !report.pin_failures.is_empty() {
+                println!("pin_failures: {}", report.pin_failures.join("; "));
+            }
+            if !report.security_events.is_empty() {
+                println!("security_events: {}", report.security_events.join("; "));
+            }
+            println!(
+                "attestation: {}, evidence_level: {}",
+                report.attestation, report.evidence_level
+            );
+            println!("c3_blockers: {}", report.c3_blockers.join("; "));
+            println!(
+                "shared_change: {}, same_source: {}, independent_verifier: {}",
+                report.shared_change, report.same_source, report.independent_verifier
+            );
+            println!("provenance: {}", report.provenance);
+            if !report.fixture_notes.is_empty() {
+                println!("fixture_notes (unverified): {}", report.fixture_notes);
+            }
+            println!(
+                "claim_grade: {} ({})",
+                report.claim_grade.as_str(),
+                report.scope
+            );
+            println!("decision: {}", report.decision.as_str());
+        }
+        Err(error) => {
+            eprintln!("shared suite failed: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_isolated_suite(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
+    let suite = fixtures::isolated_suite();
+    match isolated_suite::run(&suite) {
+        Ok(report) => {
+            if json {
+                print_json(&report);
+            }
+            write_out(&report, out);
+            write_ledger_record(
+                ledger,
+                "isolated",
+                report.cases.len(),
+                report.claim_grade.as_str(),
+                report.decision.as_str(),
+                Vec::new(),
+                &report,
+            );
+            if json {
+                return;
+            }
+            let gate = suite_summary(&report.splits, Split::Gate);
+            let anchor = suite_summary(&report.splits, Split::Anchor);
+            let transfer = suite_summary(&report.splits, Split::Transfer);
+            println!(
+                "RES-0 isolated suite: {} ({}, {} cases)",
+                report.source,
+                report.license,
+                report.cases.len()
+            );
+            println!(
+                "gate: {}/{} -> {}/{}",
+                gate.baseline_passed, gate.total, gate.candidate_passed, gate.total
+            );
+            println!(
+                "anchor: {}/{} -> {}/{} ({})",
+                anchor.baseline_passed,
+                anchor.total,
+                anchor.candidate_passed,
+                anchor.total,
+                if report.anchor_measured {
+                    if report.anchor_direction_only {
+                        "distinct baseline, retention measured, direction-only"
+                    } else {
+                        "distinct baseline, retention measured"
+                    }
+                } else {
+                    "retention NOT measured"
+                }
+            );
+            println!(
+                "transfer: {}/{} -> {}/{} (families: {}; {}disjoint from gate)",
+                transfer.baseline_passed,
+                transfer.total,
+                transfer.candidate_passed,
+                transfer.total,
+                report.transfer_families.join(", "),
+                if report.transfer_family_disjoint {
+                    ""
+                } else {
+                    "NOT "
+                }
+            );
+            println!(
+                "candidate_digest: {}",
+                report.candidate_digest.as_deref().unwrap_or("missing")
+            );
+            println!(
+                "baseline_digest: {}",
+                report.baseline_digest.as_deref().unwrap_or("missing")
+            );
+            println!(
+                "verifier_receipt: {} ({})",
+                report.verifier_receipt.as_deref().unwrap_or("missing"),
+                report.verifier
+            );
+            println!(
+                "anchor_manifest: {} ({}; sha256 {})",
+                if report.anchor_manifest_matches_fixture {
+                    "matches lock file"
+                } else {
+                    "MISMATCH"
+                },
+                report.anchor_manifest_scope,
+                report
+                    .anchor_manifest_sha256
+                    .as_deref()
+                    .unwrap_or("missing")
+            );
+            println!(
+                "verifier_execution: {} (candidate in verifier process: {}; scope: {})",
+                report.verifier_execution,
+                report.candidate_runs_in_verifier_process,
+                report.verifier_isolation_scope
+            );
+            println!("worker_protocol: {}", report.worker_protocol);
+            if !report.pin_failures.is_empty() {
+                println!("pin_failures: {}", report.pin_failures.join("; "));
+            }
+            println!(
+                "attestation: {}, evidence_level: {}",
+                report.attestation, report.evidence_level
+            );
+            println!(
+                "c3_blockers: {}",
+                if report.c3_blockers.is_empty() {
+                    "none".to_string()
+                } else {
+                    report.c3_blockers.join("; ")
+                }
+            );
+            println!(
+                "shared_change: {}, same_source: {}, independent_verifier: {}",
+                report.shared_change, report.same_source, report.independent_verifier
+            );
+            println!("provenance: {}", report.provenance);
+            if !report.fixture_notes.is_empty() {
+                println!("fixture_notes (unverified): {}", report.fixture_notes);
+            }
+            println!(
+                "claim_grade: {} ({})",
+                report.claim_grade.as_str(),
+                report.scope
+            );
+            println!("decision: {}", report.decision.as_str());
+        }
+        Err(error) => {
+            eprintln!("isolated suite failed: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_selection_suite(args: &[String], json: bool, out: Option<&Path>, ledger: Option<&Path>) {
+    let all = fixtures::isolated_candidates();
+    let known = all
+        .iter()
+        .map(|candidate| candidate.id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let only = match selection_filter(args) {
+        Ok(only) => only,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let candidates: Vec<_> = all
+        .into_iter()
+        .filter(|candidate| only.is_none_or(|id| candidate.id == id))
+        .collect();
+    if candidates.is_empty() {
+        eprintln!("no selection candidate matched; known ids: {known}");
+        std::process::exit(2);
+    }
+
+    let suite = fixtures::isolated_suite();
+    let rows = match selection_suite::run_selection_rows(&suite, &candidates) {
+        Ok(rows) => rows,
+        Err(error) => {
+            eprintln!("selection suite failed: {error}");
+            std::process::exit(1);
+        }
+    };
+
+    if json {
+        print_json(&rows);
+    }
+    write_out(&rows, out);
+    let selection_grade = summary::strongest_grade(rows.iter().map(|row| row.report.claim_grade));
+    let selection_decision = summary::strongest_decision(
+        rows.iter()
+            .map(|row| (row.report.claim_grade, row.report.decision)),
+    );
+    let selection_candidates: Vec<LedgerCandidate> = rows
+        .iter()
+        .map(|row| LedgerCandidate {
+            id: row.candidate_id.clone(),
+            grade: row.report.claim_grade.as_str().to_string(),
+            decision: row.report.decision.as_str().to_string(),
+        })
+        .collect();
+    write_ledger_record(
+        ledger,
+        "selection",
+        rows.first().map(|row| row.report.cases.len()).unwrap_or(0),
+        &selection_grade,
+        &selection_decision,
+        selection_candidates,
+        &rows,
+    );
+    if json {
+        return;
+    }
+
+    let first = &rows[0].report;
+    let baseline_gate = suite_summary(&first.splits, Split::Gate);
+    let baseline_anchor = suite_summary(&first.splits, Split::Anchor);
+    let baseline_transfer = suite_summary(&first.splits, Split::Transfer);
+    println!(
+        "RES-0 multi-candidate grade demo: {} candidate(s) through one isolated evaluator (baseline gate {}, anchor {}, transfer {})",
+        rows.len(),
+        suite_baseline_count(baseline_gate),
+        suite_baseline_count(baseline_anchor),
+        suite_baseline_count(baseline_transfer)
+    );
+    println!(
+        "attestation: {}, evidence_level: {}; fixture_pins_verified: {}, candidate_pin_scope: {}",
+        first.attestation,
+        first.evidence_level,
+        first.fixture_pins_verified,
+        first.candidate_pin_scope
+    );
+    println!(
+        "{:<12} {:>7} {:>8} {:>9} {:>7} {:>9}",
+        "candidate", "gate", "anchor", "transfer", "grade", "decision"
+    );
+    for row in &rows {
+        let gate = suite_summary(&row.report.splits, Split::Gate);
+        let anchor = suite_summary(&row.report.splits, Split::Anchor);
+        let transfer = suite_summary(&row.report.splits, Split::Transfer);
+        let anchor_label = if row.report.anchor_measured {
+            count(anchor)
+        } else if row.report.anchor_same_code_cases > 0 {
+            format!("{}*", count(anchor))
+        } else {
+            format!("{}?", count(anchor))
+        };
+        println!(
+            "{:<12} {:>7} {:>8} {:>9} {:>7} {:>9}",
+            row.candidate_id,
+            count(gate),
+            anchor_label,
+            count(transfer),
+            row.report.claim_grade.as_str(),
+            row.report.decision.as_str()
+        );
+    }
+    println!();
+    println!("counts are candidate/total; every row uses the same cases and baseline");
+    println!(
+        "* anchor baseline equals candidate code (same-code sanity check, not retention); ? anchor not measured"
+    );
+    println!(
+        "fixture pins are checked against the lock file; each candidate is an unpinned proposal (candidate_pin_scope=proposal_not_in_lock)"
+    );
+    println!(
+        "multi-candidate grade discrimination demo only: no ranking, threshold, best-pick, or candidate generation; not model capability or a public benchmark"
+    );
+    println!(
+        "filter with --candidate <id> or --selection-candidate <id>; use --json for full reports (JSON includes observed PIDs and wall time, so it is not byte-stable)"
+    );
+}
+
+/// Parse the selection filter flags. A flag without a value is an error, and
+/// conflicting values across `--candidate` and `--selection-candidate` are
+/// rejected instead of silently keeping one of them.
+fn selection_filter(args: &[String]) -> Result<Option<&str>, String> {
+    let mut selected: Option<&str> = None;
+    for flag in ["--candidate", "--selection-candidate"] {
+        for (index, arg) in args.iter().enumerate() {
+            if arg != flag {
+                continue;
+            }
+            let Some(value) = args.get(index + 1).filter(|value| !value.starts_with("--")) else {
+                return Err(format!("{flag} requires a candidate id"));
+            };
+            if let Some(existing) = selected
+                && existing != value.as_str()
+            {
+                return Err(format!(
+                    "conflicting candidate filters: {flag} {value} does not match {existing}"
+                ));
+            }
+            selected = Some(value.as_str());
+        }
+    }
+    Ok(selected)
+}
+
+fn run_real_suite(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
+    let suite = fixtures::combined_suite();
+    match real_smoke::run_suite(&suite) {
+        Ok(report) => {
+            if json {
+                print_json(&report);
+            }
+            write_out(&report, out);
+            write_ledger_record(
+                ledger,
+                "real",
+                report.cases.len(),
+                report.claim_grade.as_str(),
+                report.decision.as_str(),
+                Vec::new(),
+                &report,
+            );
+            if json {
+                return;
+            }
+            let gate = suite_summary(&report.splits, Split::Gate);
+            let anchor = suite_summary(&report.splits, Split::Anchor);
+            let transfer = suite_summary(&report.splits, Split::Transfer);
+            println!(
+                "RES-0 real suite: {} ({}, {} cases)",
+                report.source,
+                report.license,
+                report.cases.len()
+            );
+            println!(
+                "gate: {}/{} -> {}/{}",
+                gate.baseline_passed, gate.total, gate.candidate_passed, gate.total
+            );
+            println!(
+                "anchor: {}/{} -> {}/{} (same-code sanity check, not retention)",
+                anchor.baseline_passed, anchor.total, anchor.candidate_passed, anchor.total
+            );
+            println!(
+                "transfer: {}/{} -> {}/{} (runner smoke, not attributable transfer)",
+                transfer.baseline_passed, transfer.total, transfer.candidate_passed, transfer.total
+            );
+            println!(
+                "anchor measured: {} ({} same-code cases; regressions: {:?})",
+                report.anchor_measured, report.anchor_same_code_cases, report.anchor_regressions
+            );
+            println!(
+                "verifier: {} (independent: {}, same_source: {})",
+                report.verification.verifier,
+                report.verification.independent,
+                report.verification.same_source
+            );
+            println!(
+                "attribution: single_change={}, confounders={}",
+                report.attribution.single_change,
+                report.attribution.confounders.len()
+            );
+            println!(
+                "claim_grade: {} ({})",
+                report.claim_grade.as_str(),
+                report.scope
+            );
+            println!("decision: {}", report.decision.as_str());
+        }
+        Err(error) => {
+            eprintln!("real suite failed: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_all(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
+    match summary::run_all() {
+        Ok(summary) => {
+            if json {
+                print_json(&summary);
+            }
+            write_out(&summary, out);
+            write_ledger_summary(ledger, &summary);
+            if json {
+                return;
+            }
+            print_summary(&summary);
+        }
+        Err(error) => {
+            eprintln!("run-all failed: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn print_summary(summary: &summary::DemoSummary) {
+    println!(
+        "RES-0 demo summary: {} suites ({})",
+        summary.suites.len(),
+        summary.schema_version
+    );
+    println!(
+        "{:<10} {:>6} {:>6} {:>9}  key caveat",
+        "suite", "cases", "grade", "decision"
+    );
+    for suite in &summary.suites {
+        println!(
+            "{:<10} {:>6} {:>6} {:>9}  {}",
+            suite.name,
+            suite.case_count,
+            suite.claim_grade,
+            suite.decision,
+            suite.caveats.first().map(String::as_str).unwrap_or("")
+        );
+    }
+    for suite in &summary.suites {
+        if let Some(candidates) = &suite.candidates {
+            println!();
+            println!("{} candidates:", suite.name);
+            for candidate in candidates {
+                println!(
+                    "  {:<12} {:>7} {:>9}",
+                    candidate.candidate_id, candidate.claim_grade, candidate.decision
+                );
+            }
+        }
+    }
+    println!();
+    println!("provenance: {}", summary.provenance.summary_line());
+    for note in &summary.notes {
+        println!("note: {note}");
+    }
+}
+
+/// `--run-all` always runs every suite, so a candidate filter would be
+/// silently ignored. Reject it instead of pretending it was applied.
+fn reject_run_all_filters(args: &[String]) -> Result<(), String> {
+    for flag in ["--candidate", "--selection-candidate"] {
+        if args.iter().any(|arg| arg == flag) {
+            return Err(format!(
+                "--run-all does not accept {flag}; it always runs every suite"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Parse `<flag> <path>`. A flag without a value, or two different paths for
+/// the same flag, exits the caller with code 2. Used for `--out`, `--ledger`
+/// and `--history`.
+fn path_flag(args: &[String], flag: &str) -> Result<Option<PathBuf>, String> {
+    let mut path: Option<PathBuf> = None;
+    for (index, arg) in args.iter().enumerate() {
+        if arg != flag {
+            continue;
+        }
+        let Some(value) = args
+            .get(index + 1)
+            .filter(|value| !value.is_empty() && !value.starts_with("--"))
+        else {
+            return Err(format!("{flag} requires a file path"));
+        };
+        let value = PathBuf::from(value);
+        if let Some(existing) = &path
+            && existing != &value
+        {
+            return Err(format!(
+                "conflicting {flag} values: {} and {}",
+                existing.display(),
+                value.display()
+            ));
+        }
+        path = Some(value);
+    }
+    Ok(path)
+}
+
+/// Parse `<flag> <value>` for a non-path string flag. A flag without a value,
+/// an empty value, or two different values for the same flag is an error.
+/// Used for `--suite`, `--from` and `--to`.
+fn value_flag(args: &[String], flag: &str) -> Result<Option<String>, String> {
+    let mut value: Option<String> = None;
+    for (index, arg) in args.iter().enumerate() {
+        if arg != flag {
+            continue;
+        }
+        let Some(candidate) = args
+            .get(index + 1)
+            .filter(|candidate| !candidate.is_empty() && !candidate.starts_with("--"))
+        else {
+            return Err(format!("{flag} requires a value"));
+        };
+        if let Some(existing) = &value
+            && existing != candidate
+        {
+            return Err(format!(
+                "conflicting {flag} values: {existing} and {candidate}"
+            ));
+        }
+        value = Some(candidate.clone());
+    }
+    Ok(value)
+}
+
+fn required_path_flag(args: &[String], flag: &str, context: &str) -> Result<PathBuf, String> {
+    match path_flag(args, flag)? {
+        Some(path) => Ok(path),
+        None => Err(format!("{context} requires {flag} <path>")),
+    }
+}
+
+fn usize_flag(args: &[String], flag: &str, default: usize) -> Result<usize, String> {
+    match value_flag(args, flag)? {
+        Some(value) => value
+            .parse::<usize>()
+            .map_err(|_| format!("{flag} requires a non-negative integer, got {value}")),
+        None => Ok(default),
+    }
+}
+
+fn u64_flag(args: &[String], flag: &str, default: u64) -> Result<u64, String> {
+    match value_flag(args, flag)? {
+        Some(value) => value
+            .parse::<u64>()
+            .map_err(|_| format!("{flag} requires a non-negative integer, got {value}")),
+        None => Ok(default),
+    }
+}
+
+/// `--out` rewrites its target while `--ledger` appends to its target, so a
+/// shared path produces one file that is neither valid JSON nor valid JSONL.
+/// Compare lexical paths first (the file may not exist yet), then resolved
+/// parent plus file name so `dir/a` and `dir/./a` still collide.
+fn same_file_target(left: &Path, right: &Path) -> bool {
+    if left == right {
+        return true;
+    }
+    match (resolved_target(left), resolved_target(right)) {
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}
+
+fn resolved_target(path: &Path) -> Option<PathBuf> {
+    // Both files may already exist; comparing their full canonical paths also
+    // catches symlink aliases. Otherwise resolve the parent (which must exist
+    // for `--out`/`--ledger` to succeed) and keep the final file name.
+    if let Ok(resolved) = fs::canonicalize(path) {
+        return Some(resolved);
+    }
+    let file_name = path.file_name()?;
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    fs::canonicalize(parent)
+        .ok()
+        .map(|parent| parent.join(file_name))
+}
+
+/// Flags that select or filter a suite run. `--history` and `--compare` are
+/// read-only, so any of these together with them is a usage error instead of
+/// silently running a suite and ignoring the existing ledger.
+const SUITE_FLAGS: [&str; 15] = [
+    "--run-all",
+    "--isolated-suite",
+    "--selection-suite",
+    "--shared-suite",
+    "--real-suite",
+    "--real",
+    "--candidate",
+    "--selection-candidate",
+    "--tool-suite",
+    "--bfcl-data",
+    "--predictions",
+    "--sample",
+    "--seed",
+    "--candidate-authoring",
+    "--candidate-id",
+];
+
+/// `--tool-suite` reads external data and predictions only; any other suite
+/// selector or `--ledger` would be silently ignored, so reject it.
+fn tool_conflict(args: &[String]) -> Option<&'static str> {
+    for flag in [
+        "--run-all",
+        "--isolated-suite",
+        "--selection-suite",
+        "--shared-suite",
+        "--real-suite",
+        "--real",
+        "--candidate",
+        "--selection-candidate",
+    ] {
+        if args.iter().any(|arg| arg == flag) {
+            return Some(flag);
+        }
+    }
+    if args.iter().any(|arg| arg == "--ledger") {
+        return Some("--ledger");
+    }
+    None
+}
+
+fn history_conflict(args: &[String]) -> Option<&'static str> {
+    SUITE_FLAGS
+        .into_iter()
+        .find(|&flag| args.iter().any(|arg| arg == flag))
+}
+
+/// `--compare` reads an existing ledger only; suite runs, `--ledger`,
+/// `--history` and `--out` would either write or run something else.
+fn compare_conflict(args: &[String]) -> Option<&'static str> {
+    for flag in ["--ledger", "--history", "--out"] {
+        if args.iter().any(|arg| arg == flag) {
+            return Some(flag);
+        }
+    }
+    history_conflict(args)
+}
+
+fn run_compare(
+    path: &Path,
+    suite: Option<&str>,
+    from: Option<&str>,
+    to: Option<&str>,
+    json: bool,
+    fail_on_regression: bool,
+) {
+    let comparisons = match compare::load_and_compare(path, suite, from, to) {
+        Ok(comparisons) => comparisons,
+        Err(error) => {
+            eprintln!("failed to compare --compare {}: {error}", path.display());
+            std::process::exit(error.exit_code());
+        }
+    };
+    let report = compare::CompareReport::new(comparisons);
+    if json {
+        print_json(&report);
+    } else {
+        print_compare(&report);
+    }
+    if fail_on_regression && report.fail_closed() {
+        if report.has_not_comparable() {
+            eprintln!(
+                "--fail-on-regression: at least one comparison is not comparable; refusing to treat it as regression-free"
+            );
+        }
+        std::process::exit(1);
+    }
+}
+
+/// Human table: suite / from / to / cases / grade change / decision change /
+/// regressions, followed by per-candidate rows when the records carry any.
+/// A not-comparable pair is shown with its reasons and is never labelled
+/// improved or regressed.
+fn print_compare(report: &compare::CompareReport) {
+    println!(
+        "{:<10} {:<12} {:<12} {:>14} {:<28} {:<34} regressions",
+        "suite", "from", "to", "cases", "grade change", "decision change"
+    );
+    for comparison in &report.comparisons {
+        println!(
+            "{:<10} {:<12} {:<12} {:>14} {:<28} {:<34} {}",
+            comparison.suite,
+            short_run_id(&comparison.from_run_id),
+            short_run_id(&comparison.to_run_id),
+            format!(
+                "{} -> {}",
+                comparison.case_count.from, comparison.case_count.to
+            ),
+            comparison.claim_grade.label(),
+            comparison.decision.label(),
+            if comparison.regressions.is_empty() {
+                "-".to_string()
+            } else {
+                comparison.regressions.join("; ")
+            }
+        );
+        if !comparison.comparable {
+            println!("  not comparable: {}", comparison.not_comparable.join("; "));
+        }
+        if comparison.provenance.changed() {
+            println!("  provenance: {}", comparison.provenance.label());
+        }
+        if !comparison.provenance.warnings.is_empty() {
+            println!(
+                "  provenance warnings: {}",
+                comparison.provenance.warnings.join("; ")
+            );
+        }
+        for candidate in &comparison.candidates {
+            match candidate.status {
+                compare::CandidateStatus::Added => println!(
+                    "  candidate {}: added {}/{}",
+                    candidate.id,
+                    candidate.to_grade.as_deref().unwrap_or("-"),
+                    candidate.to_decision.as_deref().unwrap_or("-")
+                ),
+                compare::CandidateStatus::Removed => println!(
+                    "  candidate {}: removed {}/{}",
+                    candidate.id,
+                    candidate.from_grade.as_deref().unwrap_or("-"),
+                    candidate.from_decision.as_deref().unwrap_or("-")
+                ),
+                compare::CandidateStatus::Retained => println!(
+                    "  candidate {}: {}/{} -> {}/{} (grade: {}, decision: {})",
+                    candidate.id,
+                    candidate.from_grade.as_deref().unwrap_or("-"),
+                    candidate.from_decision.as_deref().unwrap_or("-"),
+                    candidate.to_grade.as_deref().unwrap_or("-"),
+                    candidate.to_decision.as_deref().unwrap_or("-"),
+                    candidate
+                        .grade
+                        .as_ref()
+                        .map(|grade| grade.direction.as_str())
+                        .unwrap_or("n/a"),
+                    candidate
+                        .decision
+                        .as_ref()
+                        .map(|decision| decision.direction.as_str())
+                        .unwrap_or("n/a")
+                ),
+            }
+        }
+    }
+    println!();
+    println!(
+        "item-by-item diff only: no total score, ranking, weighting, or automatic candidate selection; records from different suites or with different case sets, candidate sets, fixture digests or tool versions are not comparable, and UNSCORED means not measured"
+    );
+}
+
+/// Print a ledger as a table. `--json` prints the parsed record array.
+fn run_history(path: &Path, json: bool) {
+    let records = match ledger::read_records(path) {
+        Ok(records) => records,
+        Err(error) => {
+            eprintln!("failed to read --history {}: {error}", path.display());
+            std::process::exit(1);
+        }
+    };
+    if json {
+        print_json(&records);
+        return;
+    }
+    if records.is_empty() {
+        println!("no ledger records in {}", path.display());
+        return;
+    }
+    println!(
+        "{:<14} {:>12} {:<10} {:>5} {:>6} {:>8} {:>4}  candidates",
+        "run_id", "time", "suite", "cases", "grade", "decision", "prov"
+    );
+    let mut provenances: Vec<&Provenance> = Vec::new();
+    let mut provenance_indices = Vec::with_capacity(records.len());
+    for record in &records {
+        let index = match provenances
+            .iter()
+            .position(|seen| *seen == &record.provenance)
+        {
+            Some(index) => index,
+            None => {
+                provenances.push(&record.provenance);
+                provenances.len() - 1
+            }
+        };
+        provenance_indices.push(index);
+    }
+    for (record, provenance_index) in records.iter().zip(&provenance_indices) {
+        println!(
+            "{:<14} {:>12} {:<10} {:>5} {:>6} {:>8} {:>4}  {}",
+            short_run_id(&record.run_id),
+            record.created_at_unix,
+            record.suite,
+            record.case_count,
+            record.claim_grade,
+            record.decision,
+            provenance_index,
+            candidates_label(&record.candidates)
+        );
+    }
+    for (index, provenance) in provenances.iter().enumerate() {
+        println!("provenance[{index}]: {}", provenance.summary_line());
+    }
+}
+
+/// Display form only: `run-` plus the first 8 hex characters fit the table.
+fn short_run_id(run_id: &str) -> &str {
+    run_id.get(..12).unwrap_or(run_id)
+}
+
+fn candidates_label(candidates: &[LedgerCandidate]) -> String {
+    if candidates.is_empty() {
+        return "-".to_string();
+    }
+    candidates
+        .iter()
+        .map(|candidate| {
+            format!(
+                "{}:{}/{}",
+                candidate.id, candidate.grade, candidate.decision
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Append one suite record to `--ledger`. `--out` is unaffected: it still
+/// writes the whole report atomically, while the ledger appends one line.
+fn write_ledger_record<T>(
+    path: Option<&Path>,
+    suite: &str,
+    case_count: usize,
+    claim_grade: &str,
+    decision: &str,
+    candidates: Vec<LedgerCandidate>,
+    report: &T,
+) where
+    T: Serialize + ?Sized,
+{
+    let Some(path) = path else {
+        return;
+    };
+    let created_at_unix = ledger::current_unix_seconds();
+    let provenance = Provenance::collect();
+    let record = match ledger::build_record(
+        suite,
+        case_count,
+        claim_grade,
+        decision,
+        candidates,
+        report,
+        created_at_unix,
+        &ledger::unique_run_nonce(),
+        &provenance,
+    ) {
+        Ok(record) => record,
+        Err(error) => {
+            eprintln!("failed to build ledger record for {suite}: {error}");
+            std::process::exit(1);
+        }
+    };
+    if let Err(error) = ledger::append_records(path, &[record]) {
+        eprintln!("failed to append --ledger {}: {error}", path.display());
+        std::process::exit(1);
+    }
+}
+
+/// `--run-all --ledger` appends one record per summary suite in summary order
+/// (toy / real / shared / isolated / selection), all stamped with the same
+/// summary timestamp.
+fn write_ledger_summary(path: Option<&Path>, summary: &summary::DemoSummary) {
+    let Some(path) = path else {
+        return;
+    };
+    let created_at_unix = summary
+        .generated_at_unix
+        .unwrap_or_else(ledger::current_unix_seconds);
+    let mut records = Vec::with_capacity(summary.suites.len());
+    for suite in &summary.suites {
+        let candidates: Vec<LedgerCandidate> = suite
+            .candidates
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .map(|candidate| LedgerCandidate {
+                id: candidate.candidate_id.clone(),
+                grade: candidate.claim_grade.clone(),
+                decision: candidate.decision.clone(),
+            })
+            .collect();
+        match ledger::build_record(
+            &suite.name,
+            suite.case_count,
+            &suite.claim_grade,
+            &suite.decision,
+            candidates,
+            suite,
+            created_at_unix,
+            &ledger::unique_run_nonce(),
+            &summary.provenance,
+        ) {
+            Ok(record) => records.push(record),
+            Err(error) => {
+                eprintln!("failed to build ledger record for {}: {error}", suite.name);
+                std::process::exit(1);
+            }
+        }
+    }
+    if let Err(error) = ledger::append_records(path, &records) {
+        eprintln!("failed to append --ledger {}: {error}", path.display());
+        std::process::exit(1);
+    }
+}
+
+fn print_json<T>(value: &T)
+where
+    T: Serialize + ?Sized,
+{
+    println!(
+        "{}",
+        serde_json::to_string_pretty(value).expect("value is serializable")
+    );
+}
+
+/// `--out` is additive: the mode's human output (or `--json`) is unchanged.
+fn write_out<T>(value: &T, out: Option<&Path>)
+where
+    T: Serialize + ?Sized,
+{
+    let Some(path) = out else {
+        return;
+    };
+    if let Err(error) = report_io::write_json_atomic(path, value) {
+        eprintln!("failed to write --out {}: {error}", path.display());
+        std::process::exit(1);
+    }
+}
+
+fn suite_summary(splits: &[SplitSummary], split: Split) -> &SplitSummary {
+    splits
+        .iter()
+        .find(|summary| summary.split == split)
+        .expect("all four splits are summarized")
+}
+
 fn pass_label(passed: bool) -> &'static str {
     if passed { "PASS" } else { "FAIL" }
 }
@@ -130,6 +1531,10 @@ fn summary(report: &EvalReport, split: Split) -> &SplitSummary {
 
 fn count(summary: &SplitSummary) -> String {
     format!("{}/{}", summary.candidate_passed, summary.total)
+}
+
+fn suite_baseline_count(summary: &SplitSummary) -> String {
+    format!("{}/{}", summary.baseline_passed, summary.total)
 }
 
 fn baseline_line(report: &EvalReport) -> String {

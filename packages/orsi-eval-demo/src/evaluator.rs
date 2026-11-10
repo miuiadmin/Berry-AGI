@@ -86,7 +86,16 @@ pub fn evaluate(baseline: &Skill, candidate: &Candidate, tasks: &[Task]) -> Eval
     let gate_gain = gate.candidate_passed as i32 - gate.baseline_passed as i32;
     let has_anchor = anchor.total > 0;
     let has_transfer = transfer.total > 0;
-    let anchor_retained = !has_anchor || anchor.candidate_passed >= anchor.baseline_passed;
+    // Per-task regressions, not split totals: one anchor regression must not be
+    // masked by another anchor gain.
+    let anchor_regressions: Vec<String> = results
+        .iter()
+        .filter(|result| {
+            result.split == Split::Anchor && result.baseline_pass && !result.candidate_pass
+        })
+        .map(|result| result.task_id.clone())
+        .collect();
+    let anchor_retained = anchor_regressions.is_empty();
     let transfer_gain = transfer.candidate_passed as i32 - transfer.baseline_passed as i32;
 
     // C0 = no gain; C1 = gain without an anchor split; C2 = gain + retention;
@@ -110,6 +119,7 @@ pub fn evaluate(baseline: &Skill, candidate: &Candidate, tasks: &[Task]) -> Eval
         candidate_description: candidate.description.clone(),
         splits,
         gate_gain,
+        anchor_regressions,
         anchor_retained,
         transfer_gain,
         cost: CostReport {

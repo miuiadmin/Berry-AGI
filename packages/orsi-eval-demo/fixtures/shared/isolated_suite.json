@@ -1,0 +1,113 @@
+{
+  "source": "ORSI synthetic isolated shared-change fixture",
+  "license": "ORSI demo fixture (no external data)",
+  "module": "isolated_kit",
+  "verifier": "ORSI trusted-runner verifier (expected values are computed in the Rust parent from pinned inputs; no answer key is stored)",
+  "independent_verifier": true,
+  "same_source": false,
+  "shared_change": true,
+  "anchor_frozen": false,
+  "notes": "One candidate code change spans gate/anchor/transfer. Each case runs the baseline and the candidate in nested python3 -s -B workers behind a trusted runner that never imports candidate code; the verifier parent sends only function and args over stdin, the runner captures candidate stdout/stderr and relays exactly one status line, and the Rust parent compares the result with expected values it computes itself from the pinned inputs. The fixture stores inputs only, not answers. Anchor baseline is baseline_code and includes an integer above 2^53 for numeric precision plus a long digit string used as repeat text (text preservation, not numeric parsing); transfer uses the separate scaling family. Expected digests live in isolated_suite.lock.json, not in this file; the lock file is a fixture-drift pin, not external attestation. Local process isolation is not an OS sandbox: candidate code can still read/write files and use the network, and the fixture-declared independence flags are not externally attested. Anchor is a synthetic direction-only set, not a frozen hold-out. Synthetic mechanism demo only, not a public benchmark or model-capability evidence.",
+  "baseline_code": "def parse_int(value):\n    return int(value)\n\ndef add(left, right):\n    return parse_int(left) + parse_int(right)\n\ndef repeat(text, count):\n    return text * parse_int(count)\n\ndef day_offset(day, offset):\n    return int(day) + parse_int(offset)\n\ndef scale(value, factor):\n    return parse_int(value) * parse_int(factor)\n",
+  "candidate_code": "from decimal import Decimal\n\ndef parse_int(value):\n    return int(Decimal(str(value)))\n\ndef add(left, right):\n    return parse_int(left) + parse_int(right)\n\ndef repeat(text, count):\n    return text * parse_int(count)\n\ndef day_offset(day, offset):\n    return int(day) + parse_int(offset)\n\ndef scale(value, factor):\n    return parse_int(value) * parse_int(factor)\n",
+  "cases": [
+    {
+      "case_id": "gate_add_decimal_strings",
+      "split": "gate",
+      "family": "arithmetic",
+      "function": "add",
+      "args": ["1.5", "2.5"]
+    },
+    {
+      "case_id": "gate_add_negative_decimals",
+      "split": "gate",
+      "family": "arithmetic",
+      "function": "add",
+      "args": ["-2.0", "5.0"]
+    },
+    {
+      "case_id": "gate_repeat_decimal_count",
+      "split": "gate",
+      "family": "text_repeat",
+      "function": "repeat",
+      "args": ["ab", "3.0"]
+    },
+    {
+      "case_id": "gate_day_offset_decimal_offset",
+      "split": "gate",
+      "family": "date_offset",
+      "function": "day_offset",
+      "args": ["10", "2.5"]
+    },
+    {
+      "case_id": "gate_add_fraction_truncation",
+      "split": "gate",
+      "family": "arithmetic",
+      "function": "add",
+      "args": ["0.9", "0.1"]
+    },
+    {
+      "case_id": "gate_repeat_fraction_truncation",
+      "split": "gate",
+      "family": "text_repeat",
+      "function": "repeat",
+      "args": ["x", "0.5"]
+    },
+    {
+      "case_id": "anchor_add_integers",
+      "split": "anchor",
+      "family": "arithmetic",
+      "function": "add",
+      "args": ["1", "2"]
+    },
+    {
+      "case_id": "anchor_repeat_integer_count",
+      "split": "anchor",
+      "family": "text_repeat",
+      "function": "repeat",
+      "args": ["ab", "3"]
+    },
+    {
+      "case_id": "anchor_day_offset_integer_offset",
+      "split": "anchor",
+      "family": "date_offset",
+      "function": "day_offset",
+      "args": ["10", "2"]
+    },
+    {
+      "case_id": "anchor_add_negative_integer",
+      "split": "anchor",
+      "family": "arithmetic",
+      "function": "add",
+      "args": ["-2", "5"]
+    },
+    {
+      "case_id": "anchor_add_large_integer",
+      "split": "anchor",
+      "family": "arithmetic",
+      "function": "add",
+      "args": ["9007199254740993", "0"]
+    },
+    {
+      "case_id": "anchor_repeat_long_digit_string",
+      "split": "anchor",
+      "family": "text_repeat",
+      "function": "repeat",
+      "args": ["123456789012345678901234567890", "1"]
+    },
+    {
+      "case_id": "transfer_scale_decimal_value",
+      "split": "transfer",
+      "family": "scaling",
+      "function": "scale",
+      "args": ["2.5", "4"]
+    },
+    {
+      "case_id": "transfer_scale_decimal_factor",
+      "split": "transfer",
+      "family": "scaling",
+      "function": "scale",
+      "args": ["3", "2.5"]
+    }
+  ]
+}

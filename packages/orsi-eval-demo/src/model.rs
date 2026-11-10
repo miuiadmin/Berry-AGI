@@ -91,6 +91,10 @@ pub enum ClaimGrade {
     C3,
     C4,
     Reject,
+    /// The run did not produce a usable measurement for the decision split.
+    /// UNSCORED is not FAIL: the candidate was not measured, so no claim is
+    /// made either way.
+    Unscored,
 }
 
 impl ClaimGrade {
@@ -102,6 +106,7 @@ impl ClaimGrade {
             ClaimGrade::C3 => "C3",
             ClaimGrade::C4 => "C4",
             ClaimGrade::Reject => "REJECT",
+            ClaimGrade::Unscored => "UNSCORED",
         }
     }
 }
@@ -111,6 +116,9 @@ impl ClaimGrade {
 pub enum Decision {
     Accept,
     Reject,
+    /// The run produced no usable measurement, so there is no accept/reject
+    /// judgment of the candidate. UNSCORED is not FAIL.
+    Unscored,
 }
 
 impl Decision {
@@ -118,6 +126,7 @@ impl Decision {
         match self {
             Decision::Accept => "ACCEPT",
             Decision::Reject => "REJECT",
+            Decision::Unscored => "UNSCORED",
         }
     }
 }
@@ -137,6 +146,7 @@ pub struct EvalReport {
     pub candidate_description: String,
     pub splits: Vec<SplitSummary>,
     pub gate_gain: i32,
+    pub anchor_regressions: Vec<String>,
     pub anchor_retained: bool,
     pub transfer_gain: i32,
     pub cost: CostReport,

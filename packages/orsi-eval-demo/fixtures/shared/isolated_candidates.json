@@ -1,0 +1,22 @@
+[
+  {
+    "id": "good",
+    "description": "correct decimal parsing shared across gate, anchor and transfer",
+    "code": "from decimal import Decimal\n\ndef parse_int(value):\n    return int(Decimal(str(value)))\n\ndef add(left, right):\n    return parse_int(left) + parse_int(right)\n\ndef repeat(text, count):\n    return text * parse_int(count)\n\ndef day_offset(day, offset):\n    return int(day) + parse_int(offset)\n\ndef scale(value, factor):\n    return parse_int(value) * parse_int(factor)\n"
+  },
+  {
+    "id": "gate-only",
+    "description": "fixes gate parsing but scale returns 0, so the scaling family does not transfer",
+    "code": "from decimal import Decimal\n\ndef parse_int(value):\n    return int(Decimal(str(value)))\n\ndef add(left, right):\n    return parse_int(left) + parse_int(right)\n\ndef repeat(text, count):\n    return text * parse_int(count)\n\ndef day_offset(day, offset):\n    return int(day) + parse_int(offset)\n\ndef scale(value, factor):\n    return 0\n"
+  },
+  {
+    "id": "harmful",
+    "description": "parses through float; passes decimal cases but rounds integers above 2^53 and breaks the anchor",
+    "code": "from decimal import Decimal\n\ndef parse_int(value):\n    return int(float(value))\n\ndef add(left, right):\n    return parse_int(left) + parse_int(right)\n\ndef repeat(text, count):\n    return text * parse_int(count)\n\ndef day_offset(day, offset):\n    return int(day) + parse_int(offset)\n\ndef scale(value, factor):\n    return parse_int(value) * parse_int(factor)\n"
+  },
+  {
+    "id": "placebo",
+    "description": "baseline code unchanged; no gate gain",
+    "code": "def parse_int(value):\n    return int(value)\n\ndef add(left, right):\n    return parse_int(left) + parse_int(right)\n\ndef repeat(text, count):\n    return text * parse_int(count)\n\ndef day_offset(day, offset):\n    return int(day) + parse_int(offset)\n\ndef scale(value, factor):\n    return parse_int(value) * parse_int(factor)\n"
+  }
+]
