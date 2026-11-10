@@ -16,10 +16,8 @@ impl OrsiHome {
         if let Some(root) = explicit {
             return Self::open(root);
         }
-        if let Some(root) = std::env::var_os("ORSI_HOME") {
-            if !root.is_empty() {
-                return Self::open(PathBuf::from(root));
-            }
+        if let Some(root) = std::env::var_os("ORSI_HOME").filter(|root| !root.is_empty()) {
+            return Self::open(PathBuf::from(root));
         }
         let home = std::env::var_os("HOME").ok_or_else(|| {
             OrsiError::Message("HOME is not set; pass --home or ORSI_HOME".to_string())

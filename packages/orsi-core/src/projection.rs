@@ -61,11 +61,13 @@ pub fn apply_event(tx: &Transaction<'_>, event: &Event) -> Result<()> {
             let to = checked_transition(
                 tx,
                 &event.payload,
-                "task",
-                "SELECT status FROM tasks WHERE task_id = ?1",
-                task_id,
-                TaskStatus::parse,
-                TaskStatus::as_str,
+                TransitionTarget {
+                    kind: "task",
+                    lookup_sql: "SELECT status FROM tasks WHERE task_id = ?1",
+                    id: task_id,
+                    parse: TaskStatus::parse,
+                    name: TaskStatus::as_str,
+                },
                 state::validate_task_transition,
             )?;
             let changed = tx.execute(
@@ -107,11 +109,13 @@ pub fn apply_event(tx: &Transaction<'_>, event: &Event) -> Result<()> {
             let to = checked_transition(
                 tx,
                 &event.payload,
-                "run",
-                "SELECT status FROM runs WHERE run_id = ?1",
-                run_id,
-                RunStatus::parse,
-                RunStatus::as_str,
+                TransitionTarget {
+                    kind: "run",
+                    lookup_sql: "SELECT status FROM runs WHERE run_id = ?1",
+                    id: run_id,
+                    parse: RunStatus::parse,
+                    name: RunStatus::as_str,
+                },
                 state::validate_run_transition,
             )?;
             let changed = tx.execute(
@@ -160,11 +164,13 @@ pub fn apply_event(tx: &Transaction<'_>, event: &Event) -> Result<()> {
             let to = checked_transition(
                 tx,
                 &event.payload,
-                "step",
-                "SELECT status FROM steps WHERE step_id = ?1",
-                step_id,
-                StepStatus::parse,
-                StepStatus::as_str,
+                TransitionTarget {
+                    kind: "step",
+                    lookup_sql: "SELECT status FROM steps WHERE step_id = ?1",
+                    id: step_id,
+                    parse: StepStatus::parse,
+                    name: StepStatus::as_str,
+                },
                 state::validate_step_transition,
             )?;
             let changed = tx.execute(
@@ -198,11 +204,13 @@ pub fn apply_event(tx: &Transaction<'_>, event: &Event) -> Result<()> {
             let to = checked_transition(
                 tx,
                 &event.payload,
-                "proposal",
-                "SELECT status FROM proposals WHERE proposal_id = ?1",
-                proposal_id,
-                ProposalStatus::parse,
-                ProposalStatus::as_str,
+                TransitionTarget {
+                    kind: "proposal",
+                    lookup_sql: "SELECT status FROM proposals WHERE proposal_id = ?1",
+                    id: proposal_id,
+                    parse: ProposalStatus::parse,
+                    name: ProposalStatus::as_str,
+                },
                 state::validate_proposal_transition,
             )?;
             let changed = tx.execute(
@@ -218,21 +226,34 @@ pub fn apply_event(tx: &Transaction<'_>, event: &Event) -> Result<()> {
     Ok(())
 }
 
+/// The projection row a transition targets: which table to read, which id to
+/// look up, and how to parse and render its status.
+struct TransitionTarget<'a, T> {
+    kind: &'a str,
+    lookup_sql: &'a str,
+    id: &'a str,
+    parse: fn(&str) -> Option<T>,
+    name: fn(T) -> &'static str,
+}
+
 /// Replay a transition: the row must exist, its status must equal the status
 /// recorded in `from`, and `from -> to` must be a legal state machine move.
 fn checked_transition<T>(
     tx: &Connection,
     payload: &Value,
-    kind: &str,
-    lookup_sql: &str,
-    id: &str,
-    parse: fn(&str) -> Option<T>,
-    name: fn(T) -> &'static str,
+    target: TransitionTarget<'_, T>,
     validate: fn(T, T) -> Result<()>,
 ) -> Result<T>
 where
     T: Copy + PartialEq,
 {
+    let TransitionTarget {
+        kind,
+        lookup_sql,
+        id,
+        parse,
+        name,
+    } = target;
     let current = row_status(tx, lookup_sql, id, kind, parse)?
         .ok_or_else(|| OrsiError::NotFound(id.to_string()))?;
     let from = payload_status_key(payload, "from", kind, parse)?;

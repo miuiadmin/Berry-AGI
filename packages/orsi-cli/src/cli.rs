@@ -478,7 +478,7 @@ fn events(limit: Option<u64>, json: bool, home: Option<&Path>) -> Result<i32> {
     Ok(0)
 }
 
-fn limited<'a>(events: &'a [Event], limit: Option<u64>) -> &'a [Event] {
+fn limited(events: &[Event], limit: Option<u64>) -> &[Event] {
     let count = limit
         .map(|limit| usize::try_from(limit).unwrap_or(usize::MAX))
         .unwrap_or(events.len())

@@ -339,13 +339,11 @@ impl ContentStore {
                 path.display()
             )));
         }
-        if let Some(size) = expected_size {
-            if opened.len() != size {
-                return Err(OrsiError::CorruptContent(format!(
-                    "cas object size mismatch for {digest}: expected {size}, found {}",
-                    opened.len()
-                )));
-            }
+        if let Some(size) = expected_size.filter(|size| opened.len() != *size) {
+            return Err(OrsiError::CorruptContent(format!(
+                "cas object size mismatch for {digest}: expected {size}, found {}",
+                opened.len()
+            )));
         }
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;

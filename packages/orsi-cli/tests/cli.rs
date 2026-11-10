@@ -139,14 +139,9 @@ fn projection_rows(store: &orsi_core::store::EventStore) -> Vec<String> {
         while let Some(row) = query.next().expect("read projection row") {
             let mut values = Vec::new();
             let mut index = 0usize;
-            loop {
-                match row.get::<_, String>(index) {
-                    Ok(value) => {
-                        values.push(value);
-                        index += 1;
-                    }
-                    Err(_) => break,
-                }
+            while let Ok(value) = row.get::<_, String>(index) {
+                values.push(value);
+                index += 1;
             }
             rows.push(format!("{sql} => {}", values.join("|")));
         }
@@ -580,7 +575,7 @@ fn replay_verify_and_rebuild_reject_a_rehashed_semantic_forgery() {
 
     let before_digest = {
         let store =
-            EventStore::open_read_only(&home.join("orsi.db")).expect("read-only open after verify");
+            EventStore::open_read_only(home.join("orsi.db")).expect("read-only open after verify");
         assert_eq!(
             store.event_count().expect("event count after verify"),
             2,
@@ -608,7 +603,7 @@ fn replay_verify_and_rebuild_reject_a_rehashed_semantic_forgery() {
     );
 
     let store =
-        EventStore::open_read_only(&home.join("orsi.db")).expect("read-only open after rebuild");
+        EventStore::open_read_only(home.join("orsi.db")).expect("read-only open after rebuild");
     assert_eq!(
         store.state_digest().expect("digest after rebuild"),
         before_digest,
