@@ -4,7 +4,10 @@
 //! rule engine, runs the same tasks with baseline and candidate, and reports
 //! gain, retention, transfer, cost, and a claim grade.
 
+pub mod bfcl_fetch;
+pub mod bfcl_pins;
 pub mod compare;
+pub mod dataset_catalog;
 pub mod evaluator;
 pub mod fixtures;
 pub mod isolated_suite;
@@ -12,6 +15,7 @@ pub mod ledger;
 pub mod model;
 pub mod provenance;
 pub mod real_smoke;
+pub mod repo_guard;
 pub mod report_io;
 pub mod selection_suite;
 pub mod shared_suite;

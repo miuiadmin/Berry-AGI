@@ -40,4 +40,5 @@ Status: implemented — `--run-all` 可用 `--bfcl-data`/`--tool-predictions`/`-
 - [RES-0 评测标准](../../../plans/2026-11-08-rsi-eval-standard-v0.md)
 - [Agent 评测数据集调研](../../../research/2026-11-10-agent-eval-datasets.md)
 - [BFCL matcher 语义修正](2026-11-10-bfcl-matcher-official-semantics.md)
+- [BFCL 数据获取命令 `--fetch-bfcl`](2026-11-11-bfcl-pinned-fetch.md)
 - [RES-0 评测标准与玩具评测器](2026-11-08-rsi-eval-demo.md)

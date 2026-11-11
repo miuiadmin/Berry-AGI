@@ -1,10 +1,14 @@
-//! CLI for the RES-0 demo. No model, no network; the only persistence is the
-//! optional local `--ledger` JSONL archive.
+//! CLI for the RES-0 demo. No model calls, and no network I/O except the
+//! explicit `--fetch-bfcl` third-party dataset download; the only persistence
+//! is the optional local `--ledger` JSONL archive, the optional `--out` report,
+//! and the `--fetch-bfcl` target directory.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use orsi_eval_demo::bfcl_fetch;
 use orsi_eval_demo::compare;
+use orsi_eval_demo::dataset_catalog;
 use orsi_eval_demo::evaluator;
 use orsi_eval_demo::fixtures;
 use orsi_eval_demo::isolated_suite;
@@ -21,6 +25,10 @@ use serde::Serialize;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Err(message) = reject_unknown_args(&args) {
+        eprintln!("{message}");
+        std::process::exit(2);
+    }
     let json = args.iter().any(|arg| arg == "--json");
     let out = match path_flag(&args, "--out") {
         Ok(out) => out,
@@ -72,8 +80,80 @@ fn main() {
         }
     };
     let fail_on_regression = args.iter().any(|arg| arg == "--fail-on-regression");
+    let fetch_target = match directory_flag(&args, "--fetch-bfcl") {
+        Ok(fetch_target) => fetch_target,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let force = args.iter().any(|arg| arg == "--force");
+    let list_datasets = args.iter().any(|arg| arg == "--list-datasets");
+    let fetch_dataset = match value_flag(&args, "--fetch-dataset") {
+        Ok(fetch_dataset) => fetch_dataset,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let dataset_dir = match directory_flag(&args, "--dataset-dir") {
+        Ok(dataset_dir) => dataset_dir,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
     let out = out.as_deref();
     let ledger = ledger.as_deref();
+
+    if list_datasets {
+        if let Some(conflict) = list_conflict(&args) {
+            eprintln!(
+                "--list-datasets cannot be combined with {conflict}; it only reads the bundled catalog"
+            );
+            std::process::exit(2);
+        }
+        if force {
+            eprintln!("--force requires --fetch-bfcl or --fetch-dataset");
+            std::process::exit(2);
+        }
+        run_list_datasets(json);
+        return;
+    }
+
+    if let Some(id) = fetch_dataset.as_deref() {
+        if let Some(conflict) = dataset_fetch_conflict(&args) {
+            eprintln!(
+                "--fetch-dataset cannot be combined with {conflict}; it only writes one dataset directory"
+            );
+            std::process::exit(2);
+        }
+        let Some(dataset_dir) = dataset_dir.as_deref() else {
+            eprintln!("--fetch-dataset requires --dataset-dir <directory>");
+            std::process::exit(2);
+        };
+        run_fetch_dataset(id, dataset_dir, force, json);
+        return;
+    }
+    if dataset_dir.is_some() {
+        eprintln!("--dataset-dir requires --fetch-dataset");
+        std::process::exit(2);
+    }
+
+    if let Some(target) = fetch_target.as_deref() {
+        if let Some(conflict) = fetch_conflict(&args) {
+            eprintln!(
+                "--fetch-bfcl cannot be combined with {conflict}; it only writes a dataset directory"
+            );
+            std::process::exit(2);
+        }
+        run_fetch(target, force, json);
+        return;
+    }
+    if force {
+        eprintln!("--force requires --fetch-bfcl or --fetch-dataset");
+        std::process::exit(2);
+    }
 
     if let Some(compare_path) = compare.as_deref() {
         if let Some(conflict) = compare_conflict(&args) {
@@ -273,6 +353,144 @@ fn main() {
     }
     println!();
     println!("use --json for per-task results, cost, and claim-grade fields");
+}
+
+fn run_list_datasets(json: bool) {
+    let catalog = match dataset_catalog::Catalog::bundled() {
+        Ok(catalog) => catalog,
+        Err(error) => {
+            eprintln!("dataset catalog failed to load: {error}");
+            std::process::exit(1);
+        }
+    };
+    if json {
+        print_json(&catalog);
+        return;
+    }
+    let report = catalog.list_report();
+    println!(
+        "RES-0 dataset catalog: {} entries, {} fetchable direct ({} fully pinned), catalog schema {} ({}), core {} entries / {} bytes",
+        report.entry_count,
+        report.direct_entry_count,
+        report.pinned_direct_entry_count,
+        report.catalog_schema_version,
+        report.catalog_generated_at,
+        report.core_ids.len(),
+        catalog.core_bytes
+    );
+    println!();
+    println!(
+        "{:<24} {:<20} {:<10} {:>12} {:>5} {:<14} {:>5}",
+        "id", "category", "acquisition", "size", "files", "license", "gated"
+    );
+    for entry in &report.entries {
+        println!(
+            "{:<24} {:<20} {:<10} {:>12} {:>5} {:<14} {:>5}",
+            entry.id,
+            entry.category,
+            entry.acquisition,
+            entry.size_bytes,
+            entry.file_count,
+            entry.license,
+            if entry.gated { "yes" } else { "no" }
+        );
+    }
+    println!();
+    println!(
+        "use --fetch-dataset <id> --dataset-dir <outside-repo-dir> for acquisition=direct entries; builtin BFCL stays on --fetch-bfcl"
+    );
+}
+
+fn run_fetch_dataset(id: &str, dataset_dir: &Path, force: bool, json: bool) {
+    let catalog = match dataset_catalog::Catalog::bundled() {
+        Ok(catalog) => catalog,
+        Err(error) => {
+            eprintln!("dataset catalog failed to load: {error}");
+            std::process::exit(1);
+        }
+    };
+    let Some(entry) = catalog.entry(id) else {
+        eprintln!("unknown dataset id `{id}`; run --list-datasets to see known ids");
+        std::process::exit(1);
+    };
+    match dataset_catalog::fetch_dataset(
+        entry,
+        dataset_dir,
+        dataset_catalog::FetchSource::HuggingFace,
+        force,
+    ) {
+        Ok(report) => {
+            if json {
+                print_json(&report);
+                return;
+            }
+            println!(
+                "RES-0 dataset fetch: {} ({})",
+                report.id, report.schema_version
+            );
+            println!("name: {}", report.name);
+            println!("source: {}", report.source);
+            println!("license: {}", report.license);
+            println!("revision: {}", report.revision);
+            println!("target: {}", report.target);
+            println!("bytes: {}", report.bytes);
+            for file in &report.files {
+                println!(
+                    "{}: {} bytes, sha256 {}",
+                    file.path, file.bytes, file.sha256
+                );
+            }
+            println!("gated: {}, offline: {}", report.gated, report.offline);
+            for caveat in &report.caveats {
+                println!("caveat: {caveat}");
+            }
+        }
+        Err(error) => {
+            eprintln!("dataset fetch failed: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_fetch(target: &Path, force: bool, json: bool) {
+    match bfcl_fetch::fetch_bfcl_with_pins(
+        target,
+        bfcl_fetch::FetchSource::HuggingFace,
+        &bfcl_fetch::Pins::pinned(),
+        force,
+    ) {
+        Ok(report) => {
+            if json {
+                print_json(&report);
+                return;
+            }
+            println!(
+                "RES-0 BFCL fetch: {} ({})",
+                report.target, report.schema_version
+            );
+            println!("source: {}", report.source);
+            println!("revision: {}", report.revision);
+            for file in &report.files {
+                println!(
+                    "{}: {} bytes, sha256 {}",
+                    file.name, file.bytes, file.sha256
+                );
+            }
+            println!(
+                "SHA256SUMS written: {}, REVISION written: {}, forced: {}",
+                report.sha256sums_written, report.revision_written, report.forced
+            );
+            println!("license: {}", report.license);
+            println!("attestation: {}", report.attestation);
+            for caveat in &report.caveats {
+                println!("caveat: {caveat}");
+            }
+        }
+        Err(error) => {
+            eprintln!("BFCL fetch failed: {error}");
+            std::process::exit(1);
+        }
+    }
 }
 
 fn run_tool_suite(args: &[String], json: bool, out: Option<&Path>, ledger: Option<&Path>) {
@@ -1184,10 +1402,79 @@ fn reject_run_all_filters(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Every flag accepted by this demo. Unknown flags and the `--flag=value`
+/// form are usage errors: silently falling through to the default toy run
+/// makes a typo look like a successful command.
+const KNOWN_FLAGS: &[&str] = &[
+    "--bfcl-data",
+    "--candidate",
+    "--candidate-authoring",
+    "--candidate-id",
+    "--compare",
+    "--dataset-dir",
+    "--fail-on-regression",
+    "--fetch-bfcl",
+    "--fetch-dataset",
+    "--force",
+    "--from",
+    "--history",
+    "--isolated-suite",
+    "--json",
+    "--ledger",
+    "--list-datasets",
+    "--out",
+    "--predictions",
+    "--real",
+    "--real-suite",
+    "--run-all",
+    "--sample",
+    "--seed",
+    "--selection-candidate",
+    "--selection-suite",
+    "--shared-suite",
+    "--suite",
+    "--to",
+    "--tool-predictions",
+    "--tool-sample",
+    "--tool-seed",
+    "--tool-suite",
+];
+
+fn reject_unknown_args(args: &[String]) -> Result<(), String> {
+    for arg in args {
+        if !arg.starts_with("--") {
+            continue;
+        }
+        if arg.contains('=') {
+            return Err(format!(
+                "unsupported flag syntax `{arg}`; pass the value as a separate argument"
+            ));
+        }
+        if !KNOWN_FLAGS.contains(&arg.as_str()) {
+            return Err(format!("unknown flag `{arg}`"));
+        }
+    }
+    Ok(())
+}
+
 /// Parse `<flag> <path>`. A flag without a value, or two different paths for
 /// the same flag, exits the caller with code 2. Used for `--out`, `--ledger`
 /// and `--history`.
 fn path_flag(args: &[String], flag: &str) -> Result<Option<PathBuf>, String> {
+    path_flag_named(args, flag, "file path")
+}
+
+/// Parse a path-valued flag whose argument is a directory, so a missing value
+/// reports the expected kind instead of the generic "file path" wording.
+fn directory_flag(args: &[String], flag: &str) -> Result<Option<PathBuf>, String> {
+    path_flag_named(args, flag, "directory path")
+}
+
+fn path_flag_named(
+    args: &[String],
+    flag: &str,
+    expected_kind: &str,
+) -> Result<Option<PathBuf>, String> {
     let mut path: Option<PathBuf> = None;
     for (index, arg) in args.iter().enumerate() {
         if arg != flag {
@@ -1197,7 +1484,7 @@ fn path_flag(args: &[String], flag: &str) -> Result<Option<PathBuf>, String> {
             .get(index + 1)
             .filter(|value| !value.is_empty() && !value.starts_with("--"))
         else {
-            return Err(format!("{flag} requires a file path"));
+            return Err(format!("{flag} requires a {expected_kind}"));
         };
         let value = PathBuf::from(value);
         if let Some(existing) = &path
@@ -1338,6 +1625,122 @@ fn tool_conflict(args: &[String]) -> Option<&'static str> {
         "--tool-predictions",
         "--tool-sample",
         "--tool-seed",
+    ]
+    .into_iter()
+    .find(|flag| args.iter().any(|arg| arg == flag))
+}
+
+/// Flags that would run or write something other than the fetch target.
+/// `--fetch-bfcl` is a standalone acquisition command: suite selection,
+/// ledger/compare/out and compare filters would be silently ignored, so they
+/// are usage errors (exit 2) instead.
+fn fetch_conflict(args: &[String]) -> Option<&'static str> {
+    [
+        "--run-all",
+        "--isolated-suite",
+        "--selection-suite",
+        "--shared-suite",
+        "--real-suite",
+        "--real",
+        "--candidate",
+        "--selection-candidate",
+        "--tool-suite",
+        "--bfcl-data",
+        "--predictions",
+        "--sample",
+        "--seed",
+        "--candidate-authoring",
+        "--candidate-id",
+        "--tool-predictions",
+        "--tool-sample",
+        "--tool-seed",
+        "--ledger",
+        "--compare",
+        "--history",
+        "--out",
+        "--suite",
+        "--from",
+        "--to",
+        "--fail-on-regression",
+        "--list-datasets",
+        "--fetch-dataset",
+        "--dataset-dir",
+    ]
+    .into_iter()
+    .find(|flag| args.iter().any(|arg| arg == flag))
+}
+
+/// `--list-datasets` only reads the bundled catalog; every flag that would run
+/// a suite, write a file, fetch data or request `--fetch-dataset` is a usage
+/// error (exit 2).
+fn list_conflict(args: &[String]) -> Option<&'static str> {
+    [
+        "--run-all",
+        "--isolated-suite",
+        "--selection-suite",
+        "--shared-suite",
+        "--real-suite",
+        "--real",
+        "--candidate",
+        "--selection-candidate",
+        "--tool-suite",
+        "--bfcl-data",
+        "--predictions",
+        "--sample",
+        "--seed",
+        "--candidate-authoring",
+        "--candidate-id",
+        "--tool-predictions",
+        "--tool-sample",
+        "--tool-seed",
+        "--ledger",
+        "--compare",
+        "--history",
+        "--out",
+        "--suite",
+        "--from",
+        "--to",
+        "--fail-on-regression",
+        "--fetch-bfcl",
+        "--fetch-dataset",
+        "--dataset-dir",
+    ]
+    .into_iter()
+    .find(|flag| args.iter().any(|arg| arg == flag))
+}
+
+/// `--fetch-dataset` is a standalone acquisition command; suite runs,
+/// ledger/compare/out, the BFCL fetcher and list mode are usage errors.
+fn dataset_fetch_conflict(args: &[String]) -> Option<&'static str> {
+    [
+        "--run-all",
+        "--isolated-suite",
+        "--selection-suite",
+        "--shared-suite",
+        "--real-suite",
+        "--real",
+        "--candidate",
+        "--selection-candidate",
+        "--tool-suite",
+        "--bfcl-data",
+        "--predictions",
+        "--sample",
+        "--seed",
+        "--candidate-authoring",
+        "--candidate-id",
+        "--tool-predictions",
+        "--tool-sample",
+        "--tool-seed",
+        "--ledger",
+        "--compare",
+        "--history",
+        "--out",
+        "--suite",
+        "--from",
+        "--to",
+        "--fail-on-regression",
+        "--fetch-bfcl",
+        "--list-datasets",
     ]
     .into_iter()
     .find(|flag| args.iter().any(|arg| arg == flag))

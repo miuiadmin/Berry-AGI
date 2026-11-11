@@ -83,17 +83,13 @@ pub const CLAIM_SCOPE: &str = "tool_call_correctness_only";
 /// Evidence level recorded when the tool suite runs against external public
 /// BFCL data.
 pub const EVIDENCE_LEVEL: &str = "real_public_harness_smoke";
-pub const QUESTIONS_FILE: &str = "BFCL_v3_simple.json";
-pub const ANSWERS_FILE: &str = "possible_answer/BFCL_v3_simple.json";
-pub const SHA256SUMS_FILE: &str = "SHA256SUMS";
-
-/// Documented BFCL v3 simple pin. Both file hashes and the revision were
-/// independently reproduced from the Hugging Face dataset at this revision.
-pub const PINNED_REVISION: &str = "61fc0608cfd831fcfbbaa676ebdfef0ed963eeda";
-pub const PINNED_QUESTIONS_SHA256: &str =
-    "fbc37b2ad252bf9af985582e0e07b456173fe627d957491472ea9cef5fb83158";
-pub const PINNED_POSSIBLE_ANSWER_SHA256: &str =
-    "2911a2bc00df82c4f999ffa64fedb0164cb88e96212ffa5972087eb91fd496ee";
+/// Dataset file names and the documented BFCL v3 simple pin come from the
+/// shared [`crate::bfcl_pins`] module so `--fetch-bfcl` and `--tool-suite`
+/// cannot drift apart.
+pub use crate::bfcl_pins::{
+    ANSWERS_FILE, PINNED_POSSIBLE_ANSWER_SHA256, PINNED_QUESTIONS_SHA256, PINNED_REVISION,
+    QUESTIONS_FILE, SHA256SUMS_FILE,
+};
 
 /// Optional dataset revision sidecars read from the `--bfcl-data` directory.
 pub const REVISION_SIDECARS: [&str; 2] = ["REVISION", "revision.txt"];
@@ -1894,25 +1890,13 @@ fn ensure_gold_outside_repo(data_dir: &Path) -> Result<(), ToolSuiteError> {
         path: data_dir.to_path_buf(),
         source,
     })?;
-    let repo_root = repository_root();
-    let resolved_root = fs::canonicalize(&repo_root).unwrap_or(repo_root);
-    if resolved.starts_with(&resolved_root) {
+    if let Some(repo_root) = crate::repo_guard::containing_repository(&resolved) {
         return Err(ToolSuiteError::GoldInsideRepository {
             path: resolved,
-            repo_root: resolved_root,
+            repo_root,
         });
     }
     Ok(())
-}
-
-/// Repository root at compile time: `<repo>/packages/orsi-eval-demo` is the
-/// crate manifest directory, so two ancestors up is the workspace root.
-fn repository_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// Verify an optional `SHA256SUMS` sidecar against the bytes just read. A

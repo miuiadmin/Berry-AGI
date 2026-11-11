@@ -79,6 +79,68 @@ where
 /// Write `bytes` to `path` through a same-directory temporary file, fsync the
 /// file, then rename it over the target. The parent directory must exist.
 pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), ReportIoError> {
+    prepare_bytes_atomic(path, bytes)?.commit()
+}
+
+/// A fully written and fsynced temporary file waiting for its rename. Callers
+/// that publish several files can stage every temporary first, then commit
+/// them, so a staging failure happens before any target is replaced.
+pub(crate) struct PreparedBytes {
+    temporary: Option<PathBuf>,
+    target: PathBuf,
+    parent: PathBuf,
+}
+
+impl PreparedBytes {
+    /// Final destination this temporary file will replace.
+    pub(crate) fn target(&self) -> &Path {
+        &self.target
+    }
+
+    /// Rename the prepared temporary file over its target and fsync the parent
+    /// directory. A failed rename removes the temporary file.
+    pub(crate) fn commit(mut self) -> Result<(), ReportIoError> {
+        let Some(temporary) = self.temporary.take() else {
+            return Ok(());
+        };
+        match fs::rename(&temporary, &self.target) {
+            Ok(()) => {
+                sync_directory(&self.parent);
+                Ok(())
+            }
+            Err(source) => {
+                let _ = fs::remove_file(&temporary);
+                Err(ReportIoError::Io {
+                    path: self.target.clone(),
+                    source,
+                })
+            }
+        }
+    }
+}
+
+impl Drop for PreparedBytes {
+    fn drop(&mut self) {
+        let Some(temporary) = &self.temporary else {
+            return;
+        };
+        if let Err(error) = fs::remove_file(temporary)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            eprintln!(
+                "warning: failed to remove temporary file {}: {error}",
+                temporary.display()
+            );
+        }
+    }
+}
+
+/// Validate the destination and write `bytes` to a unique same-directory
+/// temporary file. The target itself is untouched until [`PreparedBytes::commit`].
+pub(crate) fn prepare_bytes_atomic(
+    path: &Path,
+    bytes: &[u8],
+) -> Result<PreparedBytes, ReportIoError> {
     if path.as_os_str().is_empty() {
         return Err(ReportIoError::NotAFile(path.to_path_buf()));
     }
@@ -151,11 +213,12 @@ pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), ReportIoError
                 });
             }
         };
-        match write_sync_rename(file, existing_permissions.clone(), &temporary, path, bytes) {
-            Ok(()) => {
-                sync_directory(parent);
-                return Ok(());
-            }
+        return match write_sync(file, existing_permissions, bytes) {
+            Ok(()) => Ok(PreparedBytes {
+                temporary: Some(temporary),
+                target: path.to_path_buf(),
+                parent: parent.to_path_buf(),
+            }),
             Err(source) => {
                 if let Err(cleanup_error) = fs::remove_file(&temporary) {
                     eprintln!(
@@ -163,12 +226,12 @@ pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), ReportIoError
                         temporary.display()
                     );
                 }
-                return Err(ReportIoError::Io {
+                Err(ReportIoError::Io {
                     path: path.to_path_buf(),
                     source,
-                });
+                })
             }
-        }
+        };
     }
 
     Err(ReportIoError::Io {
@@ -182,11 +245,9 @@ pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), ReportIoError
     })
 }
 
-fn write_sync_rename(
+fn write_sync(
     mut file: File,
     permissions: Option<fs::Permissions>,
-    temporary: &Path,
-    target: &Path,
     bytes: &[u8],
 ) -> io::Result<()> {
     if let Some(permissions) = permissions {
@@ -195,7 +256,7 @@ fn write_sync_rename(
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
-    fs::rename(temporary, target)
+    Ok(())
 }
 
 /// Best-effort directory fsync so the rename is durable. Platforms that do not
