@@ -15,11 +15,11 @@ ORSI 是给现有编码 Agent 加自我改进层（RSI）的项目，范围是�
 
 分层与术语的来由见 [架构 v1](../../notes/implemented/architecture/2026-11-01-architecture-v1.md) 与 [范围决策](../../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md) 两份决策笔记；那两份笔记解释为什么，本设计是这些层级与术语的现行承载点。
 
-工作区制度（受管面、写作规则、链接与检索、状态解析）由总规格管辖，本设计只在需要处引用，不重写：[总规格](../../README.md)。总规格的制度术语仍由 [术语表](../../GLOSSARY.md) 承载，本设计的「术语」节只承载 ORSI 产品层级这一层的专名，两份术语表各管一层，不互为替代。
+工作区制度（受管面、写作规则、链接与检索、状态解析）由总规格管辖，本设计只在需要处引用，不重写：[总规格](../../README.md)。制度术语分两层承载：上游 2.5 种子表 [术语表](../../GLOSSARY.md) 管 Curia 制度层的通用词，本设计的「术语」节管 ORSI 产品层级专名，以及种子表未收但仍被总规格正文使用的三条制度词（取代链、现行态、模块设计文档）——它们在本仓必须有落点，丢了就没有依据可查。两层各管一段，不互为替代。
 
 ## 范围
 
-本设计管辖四件事：产品层级与各层职责；这一层级的术语，按 ORSI ⊃ RSI ⊃ Harness ⊃ Adapter × N 分级；`packages/` 与 `参考项目/` 两条产品契约；本仓 Git 提交门禁。
+本设计管辖四件事：产品层级与各层职责；术语，含 ORSI ⊃ RSI ⊃ Harness ⊃ Adapter × N 分级的 20 条产品专名与上游种子表未收但总规格正文仍在用的 3 条制度词；`packages/` 与 `参考项目/` 两条产品契约；本仓 Git 提交门禁。
 
 本设计不管辖：各模块的对象与状态机（见各模块自己的 `plans/<模块>/design.md`）；里程碑排期（见 [路线图](../../plans/2026-10-31-orsi-roadmap.md)）；RES-0 评测合同的条款与实现（本设计只定 RES-0、claim grade 与 anchor set 三个名字，口径以 RES-0 自己的规格为准）；受管面的登记、桥与写作规则（见总规格）。
 
@@ -75,6 +75,12 @@ ORSI 是给现有编码 Agent 加自我改进层（RSI）的项目，范围是�
 **自治等级（autonomy level）**：L0 自动、L1 通知、L2 审批、L3 人工；风险越高等级越高，v1 默认 L2。_Avoid_: 权限级别
 
 **BYOA（Bring Your Own Agent）**：用户继续使用自己选择的 Agent；在 ORSI 完整 runtime 下作为外部执行器兼容模式，不再是唯一形态。_Avoid_: 自带助手
+**取代链（superseded chain）**：从 `Superseded-by:` 逐跳读到现行版本的单向指针链；必须终结在类型化、现行态、未归档文档上，断链、成环、指向笔记或 `docs/` 自由知识（无 `Type`/`Status`）、指向归档件都算错。_Avoid_: 版本树、引用图
+
+**现行态（current status）**：某一类型当下仍可作为依据的状态口径——`proposal`/`plan` 的 `draft`/`active`，`spec` 的 `draft`/`active`/`done`，`survey`/`evidence`/`reference`/`postmortem` 的 `current`，`runbook` 的 `current`，`standard` 的 `current`。_Avoid_: 最新版、有效
+
+**模块设计文档（module design）**：模块总体设计的固定落点 `plans/<模块>/design.md`，`Type: spec`，头块带 `Version: MAJOR.MINOR.PATCH`，标题含模块标识；原地演进，只有拆分、改名或整体重做才新建并取代。_Avoid_: 架构文档、模块 README
+
 
 ### 3. 产品契约
 
