@@ -1,8 +1,11 @@
-//! `--list-datasets` and `--fetch-dataset` tests.
+//! `--list-datasets`, `--fetch-dataset`, `--fetch-all-datasets` and
+//! `--verify-datasets` tests.
 //!
-//! Fetch tests use a synthetic catalog and a local source directory; no test
-//! reaches the network. CLI tests exercise usage errors and the bundled
-//! catalog, which is embedded at build time.
+//! Fetch and verify tests use a synthetic catalog and a local source
+//! directory; no test reaches the network. CLI success paths use the
+//! `ORSI_EVAL_DATASET_CATALOG_PATH` test override so a synthetic catalog can be
+//! exercised end to end; usage-error and bundled-catalog tests call [`run`],
+//! which removes that variable so they stay hermetic.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -11,7 +14,8 @@ use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use orsi_eval_demo::dataset_catalog::{
-    self, Catalog, CatalogEntry, DatasetManifest, FetchError, FetchSource,
+    self, Catalog, CatalogEntry, DatasetFetchAllReport, DatasetManifest, DatasetVerifyReport,
+    FetchError, FetchSource, MAX_MANIFEST_BYTES, VerifyError,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -19,9 +23,11 @@ use tempfile::TempDir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_orsi-eval-demo");
 const MANIFEST: &str = "MANIFEST.json";
+const CATALOG_ENV: &str = "ORSI_EVAL_DATASET_CATALOG_PATH";
 
 fn run(args: &[&str]) -> Output {
     Command::new(BIN)
+        .env_remove(CATALOG_ENV)
         .args(args)
         .output()
         .expect("run orsi-eval-demo")
@@ -156,6 +162,126 @@ fn fixture(files: Vec<Value>, local_files: &[(&str, &str)]) -> Fixture {
         dataset_dir,
         catalog,
     }
+}
+
+fn entry_json(id: &str, files: Vec<Value>) -> Value {
+    let size_bytes: u64 = files
+        .iter()
+        .map(|file| file["bytes"].as_u64().expect("file bytes"))
+        .sum();
+    json!({
+        "id": id,
+        "name": format!("Synthetic {id}"),
+        "category": "coding",
+        "source": format!("https://example.invalid/{id}"),
+        "license": "MIT",
+        "revision": format!("{id}-revision"),
+        "gated": false,
+        "offline": true,
+        "acquisition": "direct",
+        "size_bytes": size_bytes,
+        "files": files,
+    })
+}
+
+fn catalog_with(entries: Vec<Value>) -> Catalog {
+    let text = json!({
+        "schema_version": "res0-dataset-catalog-1",
+        "generated_at": "2026-11-11",
+        "core_ids": [],
+        "core_bytes": 0,
+        "entries": entries,
+    })
+    .to_string();
+    Catalog::from_json_str(&text).expect("synthetic catalog")
+}
+
+struct MultiFixture {
+    temp: TempDir,
+    source: PathBuf,
+    dataset_dir: PathBuf,
+    catalog: Catalog,
+    catalog_path: PathBuf,
+}
+
+impl MultiFixture {
+    fn root(&self) -> &Path {
+        self.temp.path()
+    }
+
+    fn fetch_all(&self, force: bool, fail_fast: bool) -> Result<DatasetFetchAllReport, FetchError> {
+        dataset_catalog::fetch_all_datasets(
+            &self.catalog,
+            &self.dataset_dir,
+            FetchSource::Local(self.source.clone()),
+            force,
+            fail_fast,
+        )
+    }
+
+    fn verify(&self) -> Result<DatasetVerifyReport, VerifyError> {
+        dataset_catalog::verify_datasets(&self.catalog, &self.dataset_dir)
+    }
+
+    fn run_cli(&self, args: &[&str]) -> Output {
+        Command::new(BIN)
+            .env(CATALOG_ENV, &self.catalog_path)
+            .args(args)
+            .output()
+            .expect("run orsi-eval-demo")
+    }
+
+    fn run_cli_with_path(&self, args: &[&str], path: &Path) -> Output {
+        Command::new(BIN)
+            .env(CATALOG_ENV, &self.catalog_path)
+            .env("PATH", path)
+            .args(args)
+            .output()
+            .expect("run orsi-eval-demo")
+    }
+
+    fn dataset_dir_str(&self) -> String {
+        self.dataset_dir
+            .to_str()
+            .expect("utf-8 dataset directory")
+            .to_string()
+    }
+}
+
+fn multi_fixture(entries: Vec<Value>, local_files: &[(&str, &str)]) -> MultiFixture {
+    let temp = TempDir::new().expect("tempdir");
+    let source = temp.path().join("source");
+    for (path, content) in local_files {
+        let destination = source.join(path);
+        fs::create_dir_all(destination.parent().expect("source parent")).expect("create source");
+        fs::write(destination, content).expect("write source file");
+    }
+    let catalog = catalog_with(entries);
+    let catalog_path = temp.path().join("catalog.json");
+    fs::write(
+        &catalog_path,
+        serde_json::to_string(&catalog).expect("serialize catalog"),
+    )
+    .expect("write catalog");
+    let dataset_dir = temp.path().join("datasets");
+    MultiFixture {
+        temp,
+        source,
+        dataset_dir,
+        catalog,
+        catalog_path,
+    }
+}
+
+fn value_keys(value: &Value) -> Vec<&str> {
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    keys
 }
 
 #[test]
@@ -440,6 +566,7 @@ fn manifest_shape() {
             "fetched_at",
             "files",
             "id",
+            "last_verified_at",
             "license",
             "revision",
             "schema_version",
@@ -857,4 +984,1292 @@ fn report_serializes_files_as_hex_and_manifest_is_rerunnable() {
         }]
     );
     assert_eq!(manifest.files[0].sha256, report.files[0].sha256);
+}
+
+// ---------------------------------------------------------------------------
+// --fetch-all-datasets
+// ---------------------------------------------------------------------------
+
+#[test]
+fn fetch_all_succeeds_for_two_entries() {
+    let fixture = multi_fixture(
+        vec![
+            entry_json("alpha", vec![pinned_file("alpha/data.json", "alpha\n")]),
+            entry_json("beta", vec![pinned_file("beta/data.json", "beta\n")]),
+        ],
+        &[("alpha/data.json", "alpha\n"), ("beta/data.json", "beta\n")],
+    );
+    let report = fixture.fetch_all(false, false).expect("batch fetch");
+
+    assert_eq!(report.schema_version, "res0-dataset-fetch-all-1");
+    assert_eq!(
+        report.dataset_dir,
+        fixture.dataset_dir.display().to_string()
+    );
+    assert_eq!(report.requested, 2);
+    assert_eq!(report.attempted, 2);
+    assert_eq!(report.fetched, 2);
+    assert_eq!(report.kept_entries, 0);
+    assert_eq!(report.downloaded_entries, 2);
+    assert_eq!(report.failed, 0);
+    assert!(!report.stopped);
+    assert_eq!(report.total_bytes, 11);
+    assert_eq!(report.downloaded_bytes, 11);
+    assert_eq!(report.catalog.source, "embedded");
+    assert_eq!(report.entries.len(), 2);
+    assert_eq!(report.entries[0].id, "alpha");
+    assert_eq!(report.entries[0].status, "fetched");
+    assert_eq!(report.entries[0].files, 1);
+    assert_eq!(report.entries[0].bytes, 6);
+    assert_eq!(report.entries[0].downloaded_bytes, 6);
+    assert!(report.entries[0].error.is_none());
+    assert_eq!(report.entries[1].id, "beta");
+    assert_eq!(report.entries[1].status, "fetched");
+    assert_eq!(report.entries[1].bytes, 5);
+    assert!(
+        report
+            .caveats
+            .iter()
+            .any(|caveat| caveat.contains("third-party"))
+    );
+    assert!(
+        report
+            .caveats
+            .iter()
+            .any(|caveat| caveat.contains("not a provenance attestation"))
+    );
+    assert!(
+        report
+            .caveats
+            .iter()
+            .any(|caveat| caveat.contains("outside the repository"))
+    );
+    assert!(
+        report
+            .caveats
+            .iter()
+            .any(|caveat| caveat.contains("gated, docker, git and blocked"))
+    );
+    assert!(
+        report
+            .caveats
+            .iter()
+            .any(|caveat| caveat.contains("not directory-level atomic"))
+    );
+
+    for (id, content) in [("alpha", "alpha\n"), ("beta", "beta\n")] {
+        assert_eq!(
+            fs::read_to_string(fixture.dataset_dir.join(id).join(id).join("data.json"))
+                .expect("fetched file"),
+            content
+        );
+        assert!(
+            fixture.dataset_dir.join(id).join(MANIFEST).is_file(),
+            "{id} must write its own manifest"
+        );
+    }
+}
+
+#[test]
+fn fetch_all_continues_after_failure_by_default() {
+    let fixture = multi_fixture(
+        vec![
+            entry_json("bad", vec![wrong_hash_file("bad/data.json", "bad\n")]),
+            entry_json("good", vec![pinned_file("good/data.json", "good\n")]),
+        ],
+        &[("bad/data.json", "bad\n"), ("good/data.json", "good\n")],
+    );
+    let report = fixture.fetch_all(false, false).expect("batch fetch");
+
+    assert_eq!(report.requested, 2);
+    assert_eq!(report.attempted, 2);
+    assert_eq!(report.fetched, 1);
+    assert_eq!(report.failed, 1);
+    assert!(!report.stopped);
+    assert_eq!(report.entries.len(), 2);
+    assert_eq!(report.entries[0].status, "failed");
+    assert_eq!(report.entries[0].files, 0);
+    assert_eq!(report.entries[0].bytes, 0);
+    assert!(
+        report.entries[0]
+            .error
+            .as_deref()
+            .expect("failed entry records an error")
+            .contains("SHA-256 mismatch")
+    );
+    assert_eq!(report.entries[1].status, "fetched");
+    assert!(
+        !fixture
+            .dataset_dir
+            .join("bad")
+            .join("bad")
+            .join("data.json")
+            .exists(),
+        "the failed entry must not publish data"
+    );
+    assert!(
+        fixture
+            .dataset_dir
+            .join("good")
+            .join("good")
+            .join("data.json")
+            .is_file(),
+        "the later entry still runs by default"
+    );
+    assert!(
+        !report
+            .caveats
+            .iter()
+            .any(|caveat| caveat.contains("--fail-fast")),
+        "no fail-fast caveat without --fail-fast"
+    );
+}
+
+#[test]
+fn fetch_all_fail_fast_stops_after_first_failure() {
+    let fixture = multi_fixture(
+        vec![
+            entry_json("bad", vec![wrong_hash_file("bad/data.json", "bad\n")]),
+            entry_json("later", vec![pinned_file("later/data.json", "later\n")]),
+        ],
+        &[("bad/data.json", "bad\n"), ("later/data.json", "later\n")],
+    );
+    let report = fixture.fetch_all(false, true).expect("batch fetch");
+
+    assert_eq!(report.requested, 2);
+    assert_eq!(report.attempted, 1);
+    assert_eq!(report.fetched, 0);
+    assert_eq!(report.failed, 1);
+    assert!(report.stopped);
+    assert_eq!(
+        report.entries.len(),
+        1,
+        "fail-fast does not report later entries"
+    );
+    assert_eq!(report.entries[0].id, "bad");
+    assert!(!fixture.dataset_dir.join("later").exists());
+    assert!(
+        report
+            .caveats
+            .iter()
+            .any(|caveat| caveat.contains("--fail-fast stopped"))
+    );
+    assert!(
+        report
+            .caveats
+            .iter()
+            .any(|caveat| caveat.contains("this run attempted 1")),
+        "caveats must describe the attempted subset, not claim all entries were attempted: {:?}",
+        report.caveats
+    );
+    assert!(
+        !report
+            .caveats
+            .iter()
+            .any(|caveat| caveat.contains("were requested")),
+        "caveats must not contradict the truncated entry list: {:?}",
+        report.caveats
+    );
+}
+
+#[test]
+fn fetch_all_force_overwrites_only_entry_files() {
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "alpha",
+            vec![pinned_file("data/file.json", "new\n")],
+        )],
+        &[("data/file.json", "new\n")],
+    );
+    let target = fixture.dataset_dir.join("alpha");
+    fs::create_dir_all(target.join("data")).expect("create target");
+    fs::write(target.join("data/file.json"), "old\n").expect("write old file");
+    fs::write(target.join("keep.txt"), "unrelated\n").expect("write marker");
+    let stale_part = target.join("data/file.json.part");
+    fs::write(&stale_part, "stale\n").expect("write stale part");
+
+    let refused = fixture.fetch_all(false, false).expect("batch fetch");
+    assert_eq!(refused.failed, 1);
+    assert!(
+        refused.entries[0]
+            .error
+            .as_deref()
+            .expect("error")
+            .contains("refusing to overwrite")
+    );
+    assert_eq!(
+        fs::read_to_string(target.join("data/file.json")).expect("old file"),
+        "old\n"
+    );
+
+    let forced = fixture.fetch_all(true, false).expect("forced batch fetch");
+    assert_eq!(forced.fetched, 1);
+    assert_eq!(
+        fs::read_to_string(target.join("data/file.json")).expect("new file"),
+        "new\n"
+    );
+    assert_eq!(
+        fs::read_to_string(target.join("keep.txt")).expect("marker"),
+        "unrelated\n",
+        "--force only replaces files listed by the entry"
+    );
+    assert_eq!(
+        fs::read_to_string(&stale_part).expect("stale part"),
+        "stale\n",
+        "the command does not delete pre-existing .part files"
+    );
+    assert!(target.join(MANIFEST).is_file());
+}
+
+#[test]
+fn fetch_all_repo_target_is_rejected() {
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "alpha",
+            vec![pinned_file("data/file.json", "payload\n")],
+        )],
+        &[("data/file.json", "payload\n")],
+    );
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root");
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let target = repo_root.join(format!("dataset-fetch-all-repo-reject-{nanos}"));
+    assert!(!target.exists());
+
+    let error = dataset_catalog::fetch_all_datasets(
+        &fixture.catalog,
+        &target,
+        FetchSource::Local(fixture.source.clone()),
+        false,
+        false,
+    )
+    .expect_err("repository target must be rejected");
+    assert!(
+        matches!(error, FetchError::TargetInsideRepository { .. }),
+        "expected TargetInsideRepository, got {error}"
+    );
+    assert!(!target.exists(), "rejection must not create the target");
+}
+
+#[test]
+fn fetch_all_report_json_shape() {
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "alpha",
+            vec![pinned_file("data/file.json", "payload\n")],
+        )],
+        &[("data/file.json", "payload\n")],
+    );
+    let report = fixture.fetch_all(false, false).expect("batch fetch");
+    let value = serde_json::to_value(&report).expect("fetch-all JSON");
+
+    assert_eq!(
+        value_keys(&value),
+        [
+            "attempted",
+            "catalog",
+            "caveats",
+            "dataset_dir",
+            "downloaded_bytes",
+            "downloaded_entries",
+            "entries",
+            "failed",
+            "fetched",
+            "kept_entries",
+            "requested",
+            "schema_version",
+            "stopped",
+            "total_bytes",
+        ]
+    );
+    assert_eq!(value["schema_version"], "res0-dataset-fetch-all-1");
+    assert_eq!(value["requested"], 1);
+    assert_eq!(value["attempted"], 1);
+    assert_eq!(value["fetched"], 1);
+    assert_eq!(value["kept_entries"], 0);
+    assert_eq!(value["downloaded_entries"], 1);
+    assert_eq!(value["failed"], 0);
+    assert_eq!(value["stopped"], false);
+    assert_eq!(value["total_bytes"], 8);
+    assert_eq!(value["downloaded_bytes"], 8);
+    assert_eq!(value["catalog"]["source"], "embedded");
+    assert_eq!(value["catalog"]["schema_version"], "res0-dataset-catalog-1");
+    assert_eq!(
+        value["catalog"]["sha256"]
+            .as_str()
+            .expect("catalog sha256")
+            .len(),
+        64
+    );
+    assert!(value["catalog"].get("path").is_none());
+    let entry = &value["entries"][0];
+    assert_eq!(
+        value_keys(entry),
+        ["bytes", "downloaded_bytes", "files", "id", "status"]
+    );
+    assert_eq!(entry["id"], "alpha");
+    assert_eq!(entry["status"], "fetched");
+    assert_eq!(entry["files"], 1);
+    assert_eq!(entry["bytes"], 8);
+    assert_eq!(entry["downloaded_bytes"], 8);
+}
+
+#[test]
+fn fetch_all_kept_entry_reports_kept_and_preserves_fetched_at() {
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "alpha",
+            vec![pinned_file("data/file.json", "payload\n")],
+        )],
+        &[("data/file.json", "payload\n")],
+    );
+    let first = fixture.fetch_all(false, false).expect("seed fetch");
+    assert_eq!(first.downloaded_entries, 1);
+
+    let manifest_path = fixture.dataset_dir.join("alpha").join(MANIFEST);
+    let mut manifest: Value =
+        serde_json::from_str(&fs::read_to_string(&manifest_path).expect("manifest"))
+            .expect("manifest JSON");
+    manifest["fetched_at"] = json!("2020-01-02T03:04:05Z");
+    manifest
+        .as_object_mut()
+        .expect("object")
+        .remove("last_verified_at");
+    fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest).expect("serialize manifest"),
+    )
+    .expect("rewrite manifest");
+
+    let kept = fixture.fetch_all(false, false).expect("kept fetch");
+    assert_eq!(kept.requested, 1);
+    assert_eq!(kept.attempted, 1);
+    assert_eq!(kept.fetched, 1);
+    assert_eq!(kept.kept_entries, 1);
+    assert_eq!(kept.downloaded_entries, 0);
+    assert_eq!(kept.failed, 0);
+    assert_eq!(kept.total_bytes, 8, "kept bytes stay in the total");
+    assert_eq!(
+        kept.downloaded_bytes, 0,
+        "a kept run must not report transferred bytes"
+    );
+    assert_eq!(kept.entries[0].status, "kept");
+    assert_eq!(kept.entries[0].files, 1);
+    assert_eq!(kept.entries[0].bytes, 8);
+    assert_eq!(kept.entries[0].downloaded_bytes, 0);
+    assert!(
+        kept.caveats
+            .iter()
+            .any(|caveat| caveat.contains("fetched counts completed entries")),
+        "caveats: {:?}",
+        kept.caveats
+    );
+
+    let rewritten: Value =
+        serde_json::from_str(&fs::read_to_string(&manifest_path).expect("rewritten manifest"))
+            .expect("rewritten manifest JSON");
+    assert_eq!(
+        rewritten["fetched_at"], "2020-01-02T03:04:05Z",
+        "a kept run must preserve the first-acquisition timestamp"
+    );
+    assert!(
+        rewritten["last_verified_at"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty()),
+        "a kept run still records that it verified the bytes"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn fetch_all_failure_reports_files_left_on_disk() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "alpha",
+            vec![pinned_file("data/file.json", "payload\n")],
+        )],
+        &[("data/file.json", "payload\n")],
+    );
+    fixture.fetch_all(false, false).expect("seed fetch");
+    let target = fixture.dataset_dir.join("alpha");
+    let original = fs::metadata(&target)
+        .expect("target metadata")
+        .permissions();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o555))
+        .expect("make the entry directory read-only");
+    let probe = target.join(".write-probe");
+    if fs::write(&probe, b"").is_ok() {
+        let _ = fs::remove_file(&probe);
+        fs::set_permissions(&target, original).expect("restore permissions");
+        return;
+    }
+
+    let report = fixture.fetch_all(false, false).expect("batch fetch report");
+    fs::set_permissions(&target, original).expect("restore permissions");
+
+    assert_eq!(report.fetched, 0);
+    assert_eq!(report.failed, 1);
+    let entry = &report.entries[0];
+    assert_eq!(entry.status, "failed");
+    assert!(
+        entry
+            .error
+            .as_deref()
+            .expect("error")
+            .contains("failed to write manifest"),
+        "error: {:?}",
+        entry.error
+    );
+    assert_eq!(
+        entry.files, 1,
+        "the manifest write failed after the data files were already on disk"
+    );
+    assert_eq!(entry.bytes, 8);
+    assert_eq!(entry.downloaded_bytes, 0);
+    assert_eq!(report.total_bytes, 8);
+    assert_eq!(report.downloaded_bytes, 0);
+
+    let verify = fixture.verify().expect("verify");
+    assert_eq!(verify.verified, 1);
+    assert_eq!(verify.missing, 0);
+    assert_eq!(verify.mismatch, 0);
+}
+
+#[test]
+fn cli_fetch_all_missing_dataset_dir_exits_2() {
+    let output = run(&["--fetch-all-datasets"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("--fetch-all-datasets requires --dataset-dir"),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn cli_fetch_all_conflict_flags_exit_2() {
+    for extra in [
+        vec!["--list-datasets"],
+        vec!["--fetch-dataset", "humaneval"],
+        vec!["--fetch-bfcl", "/tmp/orsi-fetch-all-bfcl-conflict"],
+        vec!["--run-all"],
+        vec!["--tool-suite"],
+        vec!["--ledger", "/tmp/orsi-fetch-all-ledger.jsonl"],
+        vec!["--compare", "/tmp/orsi-fetch-all-ledger.jsonl"],
+        vec!["--history", "/tmp/orsi-fetch-all-ledger.jsonl"],
+        vec!["--out", "/tmp/orsi-fetch-all-out.json"],
+        vec!["--candidate", "good"],
+    ] {
+        let mut args = vec![
+            "--fetch-all-datasets",
+            "--dataset-dir",
+            "/tmp/orsi-dataset-fetch-all-conflict",
+        ];
+        args.extend(extra.iter().copied());
+        let output = run(&args);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "args {args:?} should be a usage error; stderr: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains("--fetch-all-datasets cannot be combined with"),
+            "stderr for {args:?}: {}",
+            stderr(&output)
+        );
+    }
+
+    let exclusive = run(&[
+        "--fetch-all-datasets",
+        "--verify-datasets",
+        "--dataset-dir",
+        "/tmp/orsi-dataset-fetch-all-exclusive",
+    ]);
+    assert_eq!(exclusive.status.code(), Some(2));
+    assert!(
+        stderr(&exclusive).contains("mutually exclusive"),
+        "stderr: {}",
+        stderr(&exclusive)
+    );
+}
+
+#[test]
+fn cli_fetch_all_entry_failure_exits_1() {
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "alpha",
+            vec![pinned_file("data/file.json", "payload\n")],
+        )],
+        &[],
+    );
+    let empty_bin = fixture.root().join("empty-bin");
+    fs::create_dir(&empty_bin).expect("create empty PATH directory");
+    let dir = fixture.dataset_dir_str();
+    let output = fixture.run_cli_with_path(
+        &["--fetch-all-datasets", "--dataset-dir", &dir, "--json"],
+        &empty_bin,
+    );
+    assert_eq!(output.status.code(), Some(1), "stderr: {}", stderr(&output));
+    let value: Value = serde_json::from_str(&stdout(&output)).expect("fetch-all JSON");
+    assert_eq!(value["schema_version"], "res0-dataset-fetch-all-1");
+    assert_eq!(value["requested"], 1);
+    assert_eq!(value["attempted"], 1);
+    assert_eq!(value["fetched"], 0);
+    assert_eq!(value["failed"], 1);
+    assert_eq!(value["stopped"], false);
+    assert_eq!(value["catalog"]["source"], "override");
+    assert_eq!(
+        value["catalog"]["path"],
+        fixture.catalog_path.display().to_string()
+    );
+    assert_eq!(value["entries"][0]["status"], "failed");
+    assert!(
+        value["entries"][0]["error"]
+            .as_str()
+            .expect("error string")
+            .contains("curl"),
+        "entry: {}",
+        value["entries"][0]
+    );
+}
+
+#[test]
+fn cli_fetch_all_repo_target_exits_1() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root");
+    let repo = repo_root.to_str().expect("utf-8 workspace root");
+    let output = run(&["--fetch-all-datasets", "--dataset-dir", repo, "--force"]);
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "--force must be accepted with --fetch-all-datasets and fail on the repo target; stderr: {}",
+        stderr(&output)
+    );
+    assert!(
+        stderr(&output).contains("inside the repository"),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// --verify-datasets
+// ---------------------------------------------------------------------------
+
+fn verify_fixture() -> MultiFixture {
+    let fixture = multi_fixture(
+        vec![
+            entry_json("alpha", vec![pinned_file("alpha/data.json", "alpha\n")]),
+            entry_json("beta", vec![pinned_file("beta/data.json", "beta\n")]),
+        ],
+        &[("alpha/data.json", "alpha\n"), ("beta/data.json", "beta\n")],
+    );
+    fixture.fetch_all(false, false).expect("seed batch fetch");
+    fixture
+}
+
+#[test]
+fn verify_all_ok_writes_nothing() {
+    let fixture = verify_fixture();
+    let before: BTreeSet<PathBuf> = files_under(&fixture.dataset_dir).into_iter().collect();
+    let report = fixture.verify().expect("verify");
+
+    assert_eq!(report.schema_version, "res0-dataset-verify-1");
+    assert_eq!(
+        report.dataset_dir,
+        fixture.dataset_dir.display().to_string()
+    );
+    assert_eq!(report.verified, 2);
+    assert_eq!(report.missing, 0);
+    assert_eq!(report.mismatch, 0);
+    assert_eq!(report.unpinned, 0);
+    assert_eq!(report.manifest_warnings, 0);
+    assert_eq!(report.total_bytes, 11);
+    assert_eq!(report.entries.len(), 2);
+    for entry in &report.entries {
+        assert_eq!(entry.status, "ok");
+        assert_eq!(entry.files, 1);
+        assert!(entry.problems.is_empty());
+    }
+    assert_eq!(report.entries[0].id, "alpha");
+    assert_eq!(report.entries[0].bytes, 6);
+    assert_eq!(report.entries[1].bytes, 5);
+    assert!(
+        report
+            .caveats
+            .iter()
+            .any(|caveat| caveat.contains("not an upstream attestation"))
+    );
+
+    let after: BTreeSet<PathBuf> = files_under(&fixture.dataset_dir).into_iter().collect();
+    assert_eq!(before, after, "verification must not write any file");
+}
+
+#[test]
+fn verify_detects_missing() {
+    let fixture = verify_fixture();
+    fs::remove_file(fixture.dataset_dir.join("beta/beta/data.json")).expect("remove file");
+    let report = fixture.verify().expect("verify");
+
+    assert_eq!(report.verified, 1);
+    assert_eq!(report.missing, 1);
+    assert_eq!(report.mismatch, 0);
+    assert_eq!(report.unpinned, 0);
+    assert_eq!(report.total_bytes, 6);
+    let beta = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "beta")
+        .expect("beta row");
+    assert_eq!(beta.status, "missing");
+    assert_eq!(beta.files, 0);
+    assert_eq!(beta.bytes, 0);
+    assert!(
+        beta.problems[0].starts_with("missing:"),
+        "problems: {:?}",
+        beta.problems
+    );
+}
+
+#[test]
+fn verify_detects_mismatch() {
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "alpha",
+            vec![pinned_file("data/file.json", "payload\n")],
+        )],
+        &[("data/file.json", "payload\n")],
+    );
+    fixture.fetch_all(false, false).expect("seed fetch");
+    let file = fixture.dataset_dir.join("alpha/data/file.json");
+    fs::write(&file, "tampered payload\n").expect("tamper file");
+    let report = fixture.verify().expect("verify");
+
+    assert_eq!(report.verified, 0);
+    assert_eq!(report.mismatch, 1);
+    let entry = &report.entries[0];
+    assert_eq!(entry.status, "mismatch");
+    assert_eq!(entry.files, 1);
+    assert!(
+        entry
+            .problems
+            .iter()
+            .any(|problem| problem.contains("byte-count mismatch"))
+    );
+    assert!(
+        entry
+            .problems
+            .iter()
+            .any(|problem| problem.contains("SHA-256 mismatch"))
+    );
+    assert!(
+        entry
+            .problems
+            .iter()
+            .any(|problem| problem.starts_with("manifest_warning:")),
+        "the stale manifest disagrees with the tampered file but stays a warning: {:?}",
+        entry.problems
+    );
+}
+
+#[test]
+fn verify_marks_unpinned() {
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "alpha",
+            vec![unpinned_file("data/file.json", "unpinned\n")],
+        )],
+        &[("data/file.json", "unpinned\n")],
+    );
+    fixture.fetch_all(false, false).expect("seed fetch");
+    let report = fixture.verify().expect("verify");
+
+    assert_eq!(report.verified, 0);
+    assert_eq!(report.unpinned, 1);
+    assert_eq!(report.missing, 0);
+    assert_eq!(report.mismatch, 0);
+    assert_eq!(report.manifest_warnings, 0);
+    let entry = &report.entries[0];
+    assert_eq!(entry.status, "unpinned");
+    assert_eq!(entry.files, 1);
+    assert_eq!(entry.bytes, 9);
+    assert!(
+        entry
+            .problems
+            .iter()
+            .any(|problem| problem.starts_with("unpinned:")),
+        "problems: {:?}",
+        entry.problems
+    );
+}
+
+#[test]
+fn verify_ignores_extra_files_and_parts() {
+    let fixture = verify_fixture();
+    fs::write(fixture.dataset_dir.join("extra.txt"), "extra\n").expect("extra file");
+    fs::write(
+        fixture.dataset_dir.join("alpha/alpha/data.json.part"),
+        "partial\n",
+    )
+    .expect("part file");
+    fs::create_dir_all(fixture.dataset_dir.join("unlisted-dir")).expect("extra directory");
+
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 2);
+    assert_eq!(report.missing, 0);
+    assert_eq!(report.mismatch, 0);
+    assert_eq!(report.unpinned, 0);
+    assert_eq!(report.manifest_warnings, 0);
+    assert!(report.entries.iter().all(|entry| entry.problems.is_empty()));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_rejects_symlinked_entry_directory() {
+    let fixture = verify_fixture();
+    let target = fixture.dataset_dir.join("alpha");
+    let external = fixture.root().join("external-alpha");
+    fs::rename(&target, &external).expect("move entry directory");
+    std::os::unix::fs::symlink(&external, &target).expect("symlink entry directory");
+
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 1, "beta stays ok");
+    assert_eq!(report.mismatch, 1);
+    let alpha = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "alpha")
+        .expect("alpha row");
+    assert_eq!(alpha.status, "mismatch");
+    assert!(
+        alpha
+            .problems
+            .iter()
+            .any(|problem| problem.contains("symlinked path component")),
+        "problems: {:?}",
+        alpha.problems
+    );
+    assert!(
+        alpha
+            .problems
+            .iter()
+            .any(|problem| problem.contains("entry directory is a symlink")),
+        "the manifest must not be read through the symlink: {:?}",
+        alpha.problems
+    );
+
+    let dir = fixture.dataset_dir_str();
+    let output = fixture.run_cli(&["--verify-datasets", "--dataset-dir", &dir]);
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "symlinked entry dirs must fail verification; stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_rejects_symlinked_intermediate_directory() {
+    let fixture = verify_fixture();
+    let target = fixture.dataset_dir.join("alpha/alpha");
+    let external = fixture.root().join("external-data");
+    fs::rename(&target, &external).expect("move intermediate directory");
+    std::os::unix::fs::symlink(&external, &target).expect("symlink intermediate directory");
+
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 1);
+    assert_eq!(report.mismatch, 1);
+    let alpha = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "alpha")
+        .expect("alpha row");
+    assert_eq!(alpha.status, "mismatch");
+    assert!(
+        alpha
+            .problems
+            .iter()
+            .any(|problem| problem.contains("symlinked path component")),
+        "problems: {:?}",
+        alpha.problems
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_rejects_symlinked_leaf_file() {
+    let fixture = verify_fixture();
+    let file = fixture.dataset_dir.join("alpha/alpha/data.json");
+    let external = fixture.root().join("external-file.json");
+    fs::rename(&file, &external).expect("move data file");
+    std::os::unix::fs::symlink(&external, &file).expect("symlink data file");
+
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 1);
+    assert_eq!(report.mismatch, 1);
+    let alpha = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "alpha")
+        .expect("alpha row");
+    assert_eq!(alpha.status, "mismatch");
+    assert!(
+        alpha
+            .problems
+            .iter()
+            .any(|problem| problem.contains("symlinked path component")),
+        "problems: {:?}",
+        alpha.problems
+    );
+}
+
+#[test]
+fn verify_reports_case_variant_path_as_missing() {
+    let fixture = verify_fixture();
+    let file = fixture.dataset_dir.join("alpha/alpha/data.json");
+    let upper = fixture.dataset_dir.join("alpha/alpha/DATA.JSON");
+    fs::remove_file(&file).expect("remove original file");
+    fs::write(&upper, "alpha\n").expect("write differently-cased file");
+
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 1);
+    assert_eq!(report.missing, 1);
+    let alpha = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "alpha")
+        .expect("alpha row");
+    assert_eq!(alpha.status, "missing");
+    assert!(
+        alpha.problems[0].contains("differently-cased"),
+        "problems: {:?}",
+        alpha.problems
+    );
+}
+
+#[test]
+fn cli_verify_normalizes_uppercase_catalog_pin() {
+    let fixture = verify_fixture();
+    let mut catalog: Value =
+        serde_json::from_str(&fs::read_to_string(&fixture.catalog_path).expect("catalog file"))
+            .expect("catalog JSON");
+    let sha256 = catalog["entries"][0]["files"][0]["sha256"]
+        .as_str()
+        .expect("sha256")
+        .to_ascii_uppercase();
+    catalog["entries"][0]["files"][0]["sha256"] = json!(sha256);
+    fs::write(
+        &fixture.catalog_path,
+        serde_json::to_string_pretty(&catalog).expect("serialize catalog"),
+    )
+    .expect("write uppercase catalog");
+
+    let dir = fixture.dataset_dir_str();
+    let output = fixture.run_cli(&["--verify-datasets", "--dataset-dir", &dir, "--json"]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "an uppercase pin must normalize instead of producing a false mismatch; stderr: {}",
+        stderr(&output)
+    );
+    let value: Value = serde_json::from_str(&stdout(&output)).expect("verify JSON");
+    assert_eq!(value["verified"], 2);
+    assert_eq!(value["mismatch"], 0);
+}
+
+#[test]
+fn verify_manifest_field_drift_is_warned() {
+    let fixture = verify_fixture();
+    let manifest_path = fixture.dataset_dir.join("alpha").join(MANIFEST);
+    let mut manifest: Value =
+        serde_json::from_str(&fs::read_to_string(&manifest_path).expect("manifest"))
+            .expect("manifest JSON");
+    manifest["source"] = json!("https://evil.invalid/other");
+    manifest["license"] = json!("proprietary");
+    manifest["catalog_schema_version"] = json!("res0-dataset-catalog-0");
+    manifest["files"][0]["url"] = json!("https://evil.invalid/other");
+    manifest["files"][0]["sha256"] = json!(
+        manifest["files"][0]["sha256"]
+            .as_str()
+            .expect("sha256")
+            .to_ascii_uppercase()
+    );
+    fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest).expect("serialize manifest"),
+    )
+    .expect("rewrite manifest");
+
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 2);
+    assert_eq!(report.manifest_warnings, 1);
+    let alpha = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "alpha")
+        .expect("alpha row");
+    assert_eq!(alpha.status, "ok");
+    for needle in [
+        "catalog_schema_version is",
+        "source is",
+        "license is",
+        "records url",
+    ] {
+        assert!(
+            alpha
+                .problems
+                .iter()
+                .any(|problem| problem.contains(needle)),
+            "missing `{needle}` warning: {:?}",
+            alpha.problems
+        );
+    }
+    assert!(
+        !alpha
+            .problems
+            .iter()
+            .any(|problem| problem.contains("records SHA-256")),
+        "an uppercase manifest pin compares case-insensitively: {:?}",
+        alpha.problems
+    );
+}
+
+#[test]
+fn verify_manifest_non_regular_and_oversized_are_warnings() {
+    let fixture = verify_fixture();
+    let manifest_path = fixture.dataset_dir.join("alpha").join(MANIFEST);
+    fs::remove_file(&manifest_path).expect("remove manifest");
+    fs::create_dir(&manifest_path).expect("replace manifest with a directory");
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 2);
+    assert_eq!(report.manifest_warnings, 1);
+    let alpha = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "alpha")
+        .expect("alpha row");
+    assert!(
+        alpha
+            .problems
+            .iter()
+            .any(|problem| problem.contains("is not a regular file")),
+        "problems: {:?}",
+        alpha.problems
+    );
+
+    let fixture = verify_fixture();
+    let manifest_path = fixture.dataset_dir.join("alpha").join(MANIFEST);
+    fs::write(&manifest_path, vec![b' '; MAX_MANIFEST_BYTES as usize + 1])
+        .expect("write oversized manifest");
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 2);
+    assert_eq!(report.manifest_warnings, 1);
+    let alpha = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "alpha")
+        .expect("alpha row");
+    assert!(
+        alpha
+            .problems
+            .iter()
+            .any(|problem| problem.contains("above the") && problem.contains("cap")),
+        "problems: {:?}",
+        alpha.problems
+    );
+}
+
+#[test]
+fn verify_reports_legacy_directory_manifest_caveat() {
+    let fixture = verify_fixture();
+    fs::write(
+        fixture.dataset_dir.join(MANIFEST),
+        "{\"schema_version\":\"res0-dataset-acquisition-1\"}\n",
+    )
+    .expect("write legacy top-level manifest");
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 2);
+    assert!(
+        report
+            .caveats
+            .iter()
+            .any(|caveat| caveat.contains("legacy aggregate record")),
+        "caveats: {:?}",
+        report.caveats
+    );
+}
+
+#[test]
+fn verify_manifest_corrupt_is_a_warning_not_a_failure() {
+    let fixture = verify_fixture();
+    fs::write(
+        fixture.dataset_dir.join("alpha").join(MANIFEST),
+        "{not json\n",
+    )
+    .expect("corrupt manifest");
+    let report = fixture.verify().expect("verify");
+
+    assert_eq!(
+        report.verified, 2,
+        "a corrupt manifest does not change the byte status"
+    );
+    assert_eq!(report.missing, 0);
+    assert_eq!(report.mismatch, 0);
+    assert_eq!(report.manifest_warnings, 1);
+    let alpha = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "alpha")
+        .expect("alpha row");
+    assert_eq!(alpha.status, "ok");
+    assert_eq!(alpha.problems.len(), 1);
+    assert!(
+        alpha.problems[0].starts_with("manifest_warning: cannot parse"),
+        "problems: {:?}",
+        alpha.problems
+    );
+}
+
+#[test]
+fn verify_manifest_mismatch_is_a_warning() {
+    let fixture = verify_fixture();
+    let manifest_path = fixture.dataset_dir.join("alpha").join(MANIFEST);
+    let mut manifest: Value =
+        serde_json::from_str(&fs::read_to_string(&manifest_path).expect("manifest"))
+            .expect("manifest JSON");
+    manifest["files"][0]["sha256"] = json!("0".repeat(64));
+    fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest).expect("serialize manifest"),
+    )
+    .expect("rewrite manifest");
+
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 2);
+    assert_eq!(report.manifest_warnings, 1);
+    let alpha = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "alpha")
+        .expect("alpha row");
+    assert_eq!(alpha.status, "ok");
+    assert!(
+        alpha
+            .problems
+            .iter()
+            .any(|problem| problem.contains("the local file has")),
+        "problems: {:?}",
+        alpha.problems
+    );
+}
+
+#[test]
+fn verify_repo_target_is_rejected() {
+    let fixture = verify_fixture();
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root");
+    let error = dataset_catalog::verify_datasets(&fixture.catalog, repo_root)
+        .expect_err("repository target must be rejected");
+    assert!(
+        matches!(error, VerifyError::TargetInsideRepository { .. }),
+        "expected TargetInsideRepository, got {error}"
+    );
+}
+
+#[test]
+fn verify_missing_directory_is_an_error() {
+    let fixture = verify_fixture();
+    let missing = fixture.root().join("does-not-exist");
+    let error = dataset_catalog::verify_datasets(&fixture.catalog, &missing)
+        .expect_err("a missing dataset directory is a directory-level error");
+    assert!(
+        matches!(&error, VerifyError::Missing(path) if path == &missing),
+        "expected Missing, got {error}"
+    );
+}
+
+#[test]
+fn cli_verify_exit_0_json_shape() {
+    let fixture = verify_fixture();
+    let dir = fixture.dataset_dir_str();
+    let output = fixture.run_cli(&["--verify-datasets", "--dataset-dir", &dir, "--json"]);
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
+    let value: Value = serde_json::from_str(&stdout(&output)).expect("verify JSON");
+
+    assert_eq!(
+        value_keys(&value),
+        [
+            "catalog",
+            "caveats",
+            "dataset_dir",
+            "entries",
+            "manifest_warnings",
+            "mismatch",
+            "missing",
+            "schema_version",
+            "total_bytes",
+            "unpinned",
+            "verified",
+        ]
+    );
+    assert_eq!(value["schema_version"], "res0-dataset-verify-1");
+    assert_eq!(value["dataset_dir"], dir);
+    assert_eq!(value["catalog"]["source"], "override");
+    assert_eq!(
+        value["catalog"]["path"],
+        fixture.catalog_path.display().to_string()
+    );
+    assert_eq!(value["catalog"]["schema_version"], "res0-dataset-catalog-1");
+    assert_eq!(
+        value["catalog"]["sha256"]
+            .as_str()
+            .expect("catalog sha256")
+            .len(),
+        64
+    );
+    assert_eq!(value["verified"], 2);
+    assert_eq!(value["missing"], 0);
+    assert_eq!(value["mismatch"], 0);
+    assert_eq!(value["unpinned"], 0);
+    assert_eq!(value["manifest_warnings"], 0);
+    assert_eq!(value["total_bytes"], 11);
+    let entries = value["entries"].as_array().expect("entries");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(
+        value_keys(&entries[0]),
+        ["bytes", "files", "id", "problems", "status"]
+    );
+    assert_eq!(entries[0]["id"], "alpha");
+    assert_eq!(entries[0]["status"], "ok");
+    assert_eq!(entries[0]["files"], 1);
+    assert_eq!(entries[0]["problems"], json!([]));
+}
+
+#[test]
+fn cli_verify_human_output() {
+    let fixture = verify_fixture();
+    let dir = fixture.dataset_dir_str();
+    let output = fixture.run_cli(&["--verify-datasets", "--dataset-dir", &dir]);
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
+    let text = stdout(&output);
+    for column in ["id", "status", "files", "bytes", "first problem"] {
+        assert!(text.contains(column), "missing column {column}: {text}");
+    }
+    assert!(text.contains("verified: 2"));
+    assert!(text.contains("alpha"));
+    assert!(text.contains("beta"));
+    assert!(text.contains("manifest warnings: 0"));
+}
+
+#[test]
+fn cli_verify_missing_exits_1() {
+    let fixture = verify_fixture();
+    fs::remove_dir_all(&fixture.dataset_dir).expect("reset");
+    fs::create_dir_all(&fixture.dataset_dir).expect("empty dataset dir");
+    let dir = fixture.dataset_dir_str();
+    let output = fixture.run_cli(&["--verify-datasets", "--dataset-dir", &dir, "--json"]);
+    assert_eq!(output.status.code(), Some(1), "stderr: {}", stderr(&output));
+    let value: Value = serde_json::from_str(&stdout(&output)).expect("verify JSON");
+    assert_eq!(value["verified"], 0);
+    assert_eq!(value["missing"], 2);
+    assert_eq!(value["entries"][0]["status"], "missing");
+}
+
+#[test]
+fn cli_verify_conflict_flags_exit_2() {
+    let base = [
+        "--verify-datasets",
+        "--dataset-dir",
+        "/tmp/orsi-dataset-verify-conflict",
+    ];
+    for (extra, expected) in [
+        (vec!["--force"], "--force cannot be used"),
+        (vec!["--fail-fast"], "--fail-fast requires"),
+        (
+            vec!["--fetch-dataset", "humaneval"],
+            "cannot be combined with",
+        ),
+        (vec!["--fetch-all-datasets"], "mutually exclusive"),
+        (vec!["--list-datasets"], "cannot be combined with"),
+        (vec!["--run-all"], "cannot be combined with"),
+        (
+            vec!["--ledger", "/tmp/orsi-verify-ledger.jsonl"],
+            "cannot be combined with",
+        ),
+        (
+            vec!["--out", "/tmp/orsi-verify-out.json"],
+            "cannot be combined with",
+        ),
+    ] {
+        let mut args = base.to_vec();
+        args.extend(extra.iter().copied());
+        let output = run(&args);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "args {args:?} should be a usage error; stderr: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains(expected),
+            "stderr for {args:?}: {}",
+            stderr(&output)
+        );
+    }
+
+    let missing = run(&["--verify-datasets"]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(
+        stderr(&missing).contains("--verify-datasets requires --dataset-dir"),
+        "stderr: {}",
+        stderr(&missing)
+    );
+}
+
+#[test]
+fn cli_verify_repo_target_exits_1() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root");
+    let repo = repo_root.to_str().expect("utf-8 workspace root");
+    let output = run(&["--verify-datasets", "--dataset-dir", repo]);
+    assert_eq!(output.status.code(), Some(1), "stderr: {}", stderr(&output));
+    assert!(
+        stderr(&output).contains("inside the repository"),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn cli_dataset_dir_missing_value_exits_2() {
+    let output = run(&["--fetch-all-datasets", "--dataset-dir", "--json"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("--dataset-dir requires a directory path"),
+        "stderr: {}",
+        stderr(&output)
+    );
+
+    let equals = run(&[
+        "--verify-datasets=/tmp/orsi-verify-equals",
+        "--dataset-dir",
+        "/tmp/orsi-verify-equals-dir",
+    ]);
+    assert_eq!(equals.status.code(), Some(2));
+    assert!(stderr(&equals).contains("unsupported flag syntax"));
 }

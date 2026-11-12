@@ -1,11 +1,16 @@
-//! Bundled dataset catalog and `--fetch-dataset` acquisition.
+//! Bundled dataset catalog, acquisition and local verification.
 //!
 //! The catalog (`datasets/catalog.json`) records metadata only: dataset ids,
 //! categories, licenses, pinned Hugging Face revisions and, for `direct`
 //! entries, the individual file URLs. It never contains third-party question
 //! or gold content. `Catalog::bundled()` parses the `include_str!` copy;
 //! `Catalog::from_json_str` exists so tests can validate and fetch synthetic
-//! entries without the network.
+//! entries without the network. Every dataset CLI command loads its catalog
+//! through [`Catalog::cli`]: the embedded copy by default, or the
+//! test/development `ORSI_EVAL_DATASET_CATALOG_PATH` override when set. The
+//! override replaces the embedded catalog for `--list-datasets`,
+//! `--fetch-dataset`, `--fetch-all-datasets` and `--verify-datasets`, and the
+//! new reports record the catalog identity so a run is traceable to it.
 //!
 //! `direct` entries are fetched one file at a time into
 //! `<dataset-dir>/<id>/<path>`. The target directory must resolve outside every
@@ -35,8 +40,38 @@
 //! not a provenance attestation, not a license conclusion, and not evidence
 //! that the upstream verifier is reproducible. Gated, Docker, git and blocked
 //! entries are catalogued but never fetched by this command.
+//!
+//! `fetch_all_datasets` runs [`fetch_dataset`] for every `direct` entry,
+//! continuing after a failure unless `fail_fast` is set. It reports one row
+//! per attempted entry, so `--fail-fast` truncates the row list. An entry can
+//! complete with files downloaded, with every file kept because its bytes
+//! already matched the pin, or with a mix; `fetched` counts completed entries,
+//! while per-entry `status` and `downloaded_bytes`, plus the summary
+//! `kept_entries`/`downloaded_entries`, distinguish kept from downloaded. The
+//! row's `files` and `bytes` count the entry's catalog files present at their
+//! final paths and matching the pins, including kept files. A failed entry
+//! reports the subset left on disk, so a partial publication is not hidden as
+//! zero. The batch is not directory-level atomic: each entry is published
+//! independently, so a crash or failure can leave earlier entries complete and
+//! later entries absent; rerunning the command repairs the directory.
+//!
+//! `verify_datasets` is read-only and offline. For every `direct` entry it
+//! checks that each catalog file exists as a regular file, streams its bytes to
+//! recompute the byte count and SHA-256, and compares them with the catalog
+//! pins. Path components are matched by exact name, so on a case-insensitive
+//! filesystem a differently-cased path is reported missing. A symlink in the
+//! entry directory or any intermediate component is refused instead of being
+//! followed, and a final symlink is not a regular file. A file with an empty
+//! catalog `sha256` is reported as `unpinned` (byte count only). Extra files
+//! and `.part` files are ignored. A per-dataset `MANIFEST.json` is read when it
+//! is a regular file within [`MAX_MANIFEST_BYTES`] and compared against the
+//! catalog and the observed bytes, but it is never authoritative: a corrupt,
+//! oversized or inconsistent manifest produces `manifest_warning` problems
+//! without changing the byte status. Verification only proves the local bytes
+//! match the catalog pins; it is not an upstream attestation and does not prove
+//! the dataset verifier or license.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
@@ -54,15 +89,28 @@ pub const CATALOG_SCHEMA_VERSION: &str = "res0-dataset-catalog-1";
 pub const LIST_SCHEMA_VERSION: &str = "res0-dataset-list-1";
 /// Schema of a completed `--fetch-dataset` report.
 pub const FETCH_SCHEMA_VERSION: &str = "res0-dataset-fetch-1";
+/// Schema of a completed `--fetch-all-datasets` report.
+pub const FETCH_ALL_SCHEMA_VERSION: &str = "res0-dataset-fetch-all-1";
+/// Schema of a completed `--verify-datasets` report.
+pub const VERIFY_SCHEMA_VERSION: &str = "res0-dataset-verify-1";
 /// Schema of the per-dataset manifest written into the target directory.
 pub const MANIFEST_SCHEMA_VERSION: &str = "res0-dataset-manifest-1";
 /// Command-owned manifest file name inside `<dataset-dir>/<id>/`.
 pub const MANIFEST_FILE: &str = "MANIFEST.json";
 /// Per-file cap enforced by `curl --max-filesize` and by validation.
 pub const MAX_FILE_BYTES: u64 = 209_715_200;
+/// Cap on a per-dataset `MANIFEST.json` read by `--verify-datasets`. Manifests
+/// are small command-owned records; anything larger is reported as a
+/// `manifest_warning` instead of being loaded into memory.
+pub const MAX_MANIFEST_BYTES: u64 = 1_048_576;
 
-/// The catalog is embedded so `--list-datasets` and `--fetch-dataset` never
-/// read a mutable working-tree file at run time.
+/// Test/development override for the catalog read by every dataset CLI
+/// command. Unset in normal runs, where the embedded catalog is authoritative.
+pub const CATALOG_PATH_ENV: &str = "ORSI_EVAL_DATASET_CATALOG_PATH";
+
+/// The catalog is embedded so the documented commands do not read a mutable
+/// working-tree file by default. [`Catalog::cli`] may replace it with the
+/// explicit test/development override.
 pub const CATALOG_JSON: &str = include_str!("../datasets/catalog.json");
 
 /// Acquisition classes recorded by the survey. `direct` is the only class
@@ -111,6 +159,15 @@ impl Acquisition {
     }
 }
 
+/// Where the CLI catalog came from. Only the CLI sets `Override`; the bundled
+/// loader and synthetic test catalogs stay `Embedded`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum CatalogOrigin {
+    #[default]
+    Embedded,
+    Override(PathBuf),
+}
+
 /// Top-level catalog document. Unknown JSON fields are ignored so adding
 /// survey-only metadata does not break older binaries.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -120,6 +177,10 @@ pub struct Catalog {
     pub core_ids: Vec<String>,
     pub core_bytes: u64,
     pub entries: Vec<CatalogEntry>,
+    /// Not part of the catalog document: records whether [`Catalog::cli`]
+    /// loaded the embedded copy or the environment override.
+    #[serde(skip)]
+    pub origin: CatalogOrigin,
 }
 
 /// One catalogued dataset. `acquisition` stays a string in the struct so an
@@ -166,12 +227,66 @@ impl Catalog {
         Self::from_json_str(CATALOG_JSON)
     }
 
+    /// Load the catalog used by every dataset CLI command. Normal runs read
+    /// the embedded copy via [`Catalog::bundled`]. `ORSI_EVAL_DATASET_CATALOG_PATH`
+    /// is a test/development override that lets integration tests exercise the
+    /// CLI end to end with a synthetic catalog and no network; when set it
+    /// replaces the embedded catalog for every dataset command and is recorded
+    /// in report identity fields and caveats.
+    pub fn cli() -> Result<Self, CatalogError> {
+        match std::env::var_os(CATALOG_PATH_ENV) {
+            Some(path) => {
+                let path = PathBuf::from(path);
+                let text = fs::read_to_string(&path).map_err(|source| CatalogError::Read {
+                    path: path.clone(),
+                    source,
+                })?;
+                let mut catalog = Self::from_json_str(&text)?;
+                catalog.origin = CatalogOrigin::Override(path);
+                Ok(catalog)
+            }
+            None => Self::bundled(),
+        }
+    }
+
     /// Parse and validate a catalog document. Used by the bundled loader and
-    /// by tests that inject synthetic entries.
+    /// by tests that inject synthetic entries. SHA-256 pins are normalized to
+    /// lowercase before validation, so an uppercase pin compares equal to the
+    /// lowercase digest this binary computes.
     pub fn from_json_str(text: &str) -> Result<Self, CatalogError> {
-        let catalog: Self = serde_json::from_str(text).map_err(CatalogError::Json)?;
+        let mut catalog: Self = serde_json::from_str(text).map_err(CatalogError::Json)?;
+        catalog.normalize();
         catalog.validate()?;
         Ok(catalog)
+    }
+
+    fn normalize(&mut self) {
+        for entry in &mut self.entries {
+            for file in &mut entry.files {
+                file.sha256.make_ascii_lowercase();
+            }
+        }
+    }
+
+    /// Stable identity of the pins a report was produced against. The digest
+    /// covers the canonical serialization of the catalog document (excluding
+    /// the non-serialized origin), so identical embedded and override content
+    /// has the same digest.
+    pub fn identity(&self) -> CatalogIdentity {
+        let bytes = serde_json::to_vec(self).expect("catalog serialization cannot fail");
+        let mut hasher = Sha256::new();
+        hasher.update(&bytes);
+        let (source, path) = match &self.origin {
+            CatalogOrigin::Embedded => ("embedded", None),
+            CatalogOrigin::Override(path) => ("override", Some(path.display().to_string())),
+        };
+        CatalogIdentity {
+            schema_version: self.schema_version.clone(),
+            generated_at: self.generated_at.clone(),
+            sha256: hex_digest(&hasher.finalize()),
+            source: source.to_string(),
+            path,
+        }
     }
 
     pub fn entry(&self, id: &str) -> Option<&CatalogEntry> {
@@ -257,7 +372,7 @@ impl Catalog {
                         sha256: file.sha256.clone(),
                     });
                 }
-                if !paths.insert(file.path.as_str()) {
+                if !paths.insert(file.path.to_ascii_lowercase()) {
                     return Err(CatalogError::DuplicatePath {
                         id: entry.id.clone(),
                         path: file.path.clone(),
@@ -437,7 +552,90 @@ pub struct DatasetFetchReport {
     pub caveats: Vec<String>,
 }
 
+/// Identity of the catalog a report was produced against. `sha256` is the
+/// digest of the canonical catalog serialization; `source` is `embedded` or
+/// `override`, and `path` is present only for the test/development override.
+#[derive(Debug, Clone, Serialize)]
+pub struct CatalogIdentity {
+    pub schema_version: String,
+    pub generated_at: String,
+    pub sha256: String,
+    pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+/// `res0-dataset-fetch-all-1` report. One row per attempted direct entry.
+#[derive(Debug, Clone, Serialize)]
+pub struct DatasetFetchAllReport {
+    pub schema_version: String,
+    pub dataset_dir: String,
+    pub catalog: CatalogIdentity,
+    pub requested: usize,
+    pub attempted: usize,
+    pub fetched: usize,
+    pub kept_entries: usize,
+    pub downloaded_entries: usize,
+    pub failed: usize,
+    pub stopped: bool,
+    pub total_bytes: u64,
+    pub downloaded_bytes: u64,
+    pub entries: Vec<DatasetFetchAllEntry>,
+    pub caveats: Vec<String>,
+}
+
+/// One `--fetch-all-datasets` row. `status` is `fetched` when at least one
+/// catalog file was downloaded, `kept` when every file already matched its
+/// pin, and `failed` otherwise. `files` and `bytes` count the entry's catalog
+/// files present at their final paths and matching the pins; for a failed
+/// entry they report the subset left on disk (including pre-existing kept
+/// files), not just what this invocation wrote. `downloaded_bytes` is the
+/// byte count transferred by this invocation for a completed entry and zero on
+/// failure.
+#[derive(Debug, Clone, Serialize)]
+pub struct DatasetFetchAllEntry {
+    pub id: String,
+    pub status: String,
+    pub files: usize,
+    pub bytes: u64,
+    pub downloaded_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// `res0-dataset-verify-1` report. Read-only; it never writes or downloads.
+#[derive(Debug, Clone, Serialize)]
+pub struct DatasetVerifyReport {
+    pub schema_version: String,
+    pub dataset_dir: String,
+    pub catalog: CatalogIdentity,
+    pub verified: usize,
+    pub missing: usize,
+    pub mismatch: usize,
+    pub unpinned: usize,
+    pub manifest_warnings: usize,
+    pub total_bytes: u64,
+    pub entries: Vec<DatasetVerifyEntry>,
+    pub caveats: Vec<String>,
+}
+
+/// One `--verify-datasets` row. `files` and `bytes` are the catalog files that
+/// exist as regular files and their observed byte counts. `problems` lists
+/// byte-pin failures first and `manifest_warning:` items after them.
+#[derive(Debug, Clone, Serialize)]
+pub struct DatasetVerifyEntry {
+    pub id: String,
+    pub status: String,
+    pub files: usize,
+    pub bytes: u64,
+    pub problems: Vec<String>,
+}
+
 /// `res0-dataset-manifest-1`, written last into `<dataset-dir>/<id>/`.
+/// `fetched_at` is the first acquisition recorded for these bytes; a run that
+/// keeps every existing file preserves it. `last_verified_at` is the time the
+/// manifest was last written, whether bytes were downloaded or only verified
+/// against the pins.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DatasetManifest {
     pub schema_version: String,
@@ -448,6 +646,8 @@ pub struct DatasetManifest {
     pub revision: String,
     pub files: Vec<ManifestFile>,
     pub fetched_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_verified_at: Option<String>,
 }
 
 /// One file entry in the manifest. `url` preserves the catalog provenance;
@@ -473,6 +673,10 @@ pub enum FetchSource {
 #[derive(Debug)]
 pub enum CatalogError {
     Json(serde_json::Error),
+    Read {
+        path: PathBuf,
+        source: io::Error,
+    },
     UnsupportedSchema {
         found: String,
         expected: &'static str,
@@ -519,6 +723,11 @@ impl fmt::Display for CatalogError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Json(error) => write!(formatter, "parse dataset catalog JSON: {error}"),
+            Self::Read { path, source } => write!(
+                formatter,
+                "failed to read dataset catalog {}: {source}",
+                path.display()
+            ),
             Self::UnsupportedSchema { found, expected } => write!(
                 formatter,
                 "unsupported dataset catalog schema `{found}` (expected `{expected}`)"
@@ -552,11 +761,11 @@ impl fmt::Display for CatalogError {
             ),
             Self::InvalidSha256 { id, path, sha256 } => write!(
                 formatter,
-                "dataset `{id}` file `{path}` has an invalid sha256 `{sha256}`; expected 64 hexadecimal characters or an empty string for an unpinned file"
+                "dataset `{id}` file `{path}` has an invalid sha256 `{sha256}`; expected 64 lowercase hexadecimal characters or an empty string for an unpinned file"
             ),
             Self::DuplicatePath { id, path } => write!(
                 formatter,
-                "dataset `{id}` lists file path `{path}` more than once"
+                "dataset `{id}` lists file path `{path}` more than once (paths are compared case-insensitively)"
             ),
             Self::DuplicateCoreId(id) => write!(formatter, "duplicate core dataset id `{id}`"),
             Self::UnknownCoreId(id) => {
@@ -570,6 +779,7 @@ impl std::error::Error for CatalogError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Json(error) => Some(error),
+            Self::Read { source, .. } => Some(source),
             _ => None,
         }
     }
@@ -775,6 +985,50 @@ impl std::error::Error for FetchError {
     }
 }
 
+/// Typed `--verify-datasets` failures. These are directory-level errors; a
+/// per-file missing or mismatching byte is an entry status in the report, not
+/// an error return.
+#[derive(Debug)]
+pub enum VerifyError {
+    TargetInsideRepository { target: PathBuf, repo_root: PathBuf },
+    Missing(PathBuf),
+    NotDirectory(PathBuf),
+    Io { path: PathBuf, source: io::Error },
+}
+
+impl fmt::Display for VerifyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TargetInsideRepository { target, repo_root } => write!(
+                formatter,
+                "dataset directory resolves inside the repository ({} is under {}); keep dataset copies outside the repo",
+                target.display(),
+                repo_root.display()
+            ),
+            Self::Missing(path) => write!(
+                formatter,
+                "dataset directory does not exist: {}",
+                path.display()
+            ),
+            Self::NotDirectory(path) => write!(
+                formatter,
+                "dataset directory is not a directory: {}",
+                path.display()
+            ),
+            Self::Io { path, source } => write!(formatter, "{}: {source}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for VerifyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
 /// Fetch one `direct` catalog entry into `<dataset_dir>/<entry.id>/`.
 pub fn fetch_dataset(
     entry: &CatalogEntry,
@@ -782,10 +1036,26 @@ pub fn fetch_dataset(
     source: FetchSource,
     force: bool,
 ) -> Result<DatasetFetchReport, FetchError> {
+    fetch_dataset_internal(entry, dataset_dir, source, force).map(|(report, _)| report)
+}
+
+/// Counts downloaded files for one entry. Used by the batch command to
+/// distinguish an entry that transferred bytes from one that only verified
+/// existing files.
+#[derive(Debug, Clone, Copy, Default)]
+struct FetchTotals {
+    downloaded_files: usize,
+    downloaded_bytes: u64,
+}
+
+fn fetch_dataset_internal(
+    entry: &CatalogEntry,
+    dataset_dir: &Path,
+    source: FetchSource,
+    force: bool,
+) -> Result<(DatasetFetchReport, FetchTotals), FetchError> {
     validate_fetch_entry(entry)?;
-    reject_repo_target(dataset_dir)?;
-    reject_dangling_symlink_ancestors(dataset_dir)?;
-    check_directory_type(dataset_dir)?;
+    preflight_target_directory(dataset_dir)?;
     let target = dataset_dir.join(&entry.id);
     reject_repo_target(&target)?;
     reject_dangling_symlink_ancestors(&target)?;
@@ -844,9 +1114,12 @@ pub fn fetch_dataset(
     }
 
     let mut fetched: Vec<FetchedFile> = Vec::with_capacity(entry.files.len());
+    let mut totals = FetchTotals::default();
     for plan in plans {
         match plan {
-            Plan::Keep(file) => fetched.push(file),
+            Plan::Keep(file) => {
+                fetched.push(file);
+            }
             Plan::Stage(staged) => {
                 let part = staged.part.expect("staged file was fetched");
                 fs::rename(&part, &staged.destination).map_err(|source| FetchError::Io {
@@ -866,6 +1139,8 @@ pub fn fetch_dataset(
                         actual: published,
                     });
                 }
+                totals.downloaded_files += 1;
+                totals.downloaded_bytes = totals.downloaded_bytes.saturating_add(staged.bytes);
                 fetched.push(FetchedFile {
                     path: entry.files[staged.index].path.clone(),
                     bytes: staged.bytes,
@@ -875,6 +1150,11 @@ pub fn fetch_dataset(
         }
     }
 
+    let fetched_at = if totals.downloaded_files == 0 {
+        previous_fetched_at(&manifest_path, &entry.id).unwrap_or_else(now_utc)
+    } else {
+        now_utc()
+    };
     let manifest = DatasetManifest {
         schema_version: MANIFEST_SCHEMA_VERSION.to_string(),
         catalog_schema_version: CATALOG_SCHEMA_VERSION.to_string(),
@@ -896,7 +1176,8 @@ pub fn fetch_dataset(
                 sha256: file.sha256.clone(),
             })
             .collect(),
-        fetched_at: now_utc(),
+        fetched_at,
+        last_verified_at: Some(now_utc()),
     };
     crate::report_io::write_json_atomic(&manifest_path, &manifest).map_err(|error| {
         FetchError::ManifestWrite {
@@ -906,20 +1187,636 @@ pub fn fetch_dataset(
     })?;
 
     let bytes = fetched.iter().map(|file| file.bytes).sum();
-    Ok(DatasetFetchReport {
-        schema_version: FETCH_SCHEMA_VERSION.to_string(),
-        id: entry.id.clone(),
-        name: entry.name.clone(),
-        source: entry.source.clone(),
-        license: entry.license.clone(),
-        revision: entry.revision.clone(),
-        target: target.display().to_string(),
-        files: fetched,
-        bytes,
-        gated: entry.gated,
-        offline: entry.offline,
-        caveats: report_caveats(entry, &target),
+    Ok((
+        DatasetFetchReport {
+            schema_version: FETCH_SCHEMA_VERSION.to_string(),
+            id: entry.id.clone(),
+            name: entry.name.clone(),
+            source: entry.source.clone(),
+            license: entry.license.clone(),
+            revision: entry.revision.clone(),
+            target: target.display().to_string(),
+            files: fetched,
+            bytes,
+            gated: entry.gated,
+            offline: entry.offline,
+            caveats: report_caveats(entry, &target),
+        },
+        totals,
+    ))
+}
+
+/// Preserve the first-acquisition timestamp when a successful run keeps every
+/// existing file. A missing or unparsable manifest falls back to the current
+/// time.
+fn previous_fetched_at(manifest_path: &Path, id: &str) -> Option<String> {
+    let metadata = fs::symlink_metadata(manifest_path).ok()?;
+    if !metadata.file_type().is_file() || metadata.len() > MAX_MANIFEST_BYTES {
+        return None;
+    }
+    let bytes = fs::read(manifest_path).ok()?;
+    let text = String::from_utf8(bytes).ok()?;
+    let manifest: DatasetManifest = serde_json::from_str(&text).ok()?;
+    if manifest.id != id || manifest.fetched_at.is_empty() {
+        return None;
+    }
+    Some(manifest.fetched_at)
+}
+
+/// Count the entry's catalog files that currently exist at their exact final
+/// paths and match the catalog pins. Used to report a failed batch entry's
+/// on-disk state instead of claiming nothing was published.
+fn entry_files_at_final_paths(entry: &CatalogEntry, dataset_dir: &Path) -> (usize, u64) {
+    let mut files = 0usize;
+    let mut bytes = 0u64;
+    for file in &entry.files {
+        let PathCheck::File(destination) = exact_catalog_path(dataset_dir, &entry.id, &file.path)
+        else {
+            continue;
+        };
+        let Ok((actual, length)) = hash_file(&destination) else {
+            continue;
+        };
+        if length != file.bytes {
+            continue;
+        }
+        if !file.sha256.is_empty() && !actual.eq_ignore_ascii_case(&file.sha256) {
+            continue;
+        }
+        files += 1;
+        bytes = bytes.saturating_add(length);
+    }
+    (files, bytes)
+}
+
+/// Fetch every `direct` entry in `catalog` into `<dataset_dir>/<id>/` by
+/// calling [`fetch_dataset`] once per entry. Failures are collected per entry
+/// and the batch continues unless `fail_fast` is set. The report is returned
+/// even when entries fail; only a directory-level preflight failure (for
+/// example a repository target or a non-directory target) is an error.
+pub fn fetch_all_datasets(
+    catalog: &Catalog,
+    dataset_dir: &Path,
+    source: FetchSource,
+    force: bool,
+    fail_fast: bool,
+) -> Result<DatasetFetchAllReport, FetchError> {
+    preflight_target_directory(dataset_dir)?;
+    let direct: Vec<&CatalogEntry> = catalog
+        .entries
+        .iter()
+        .filter(|entry| entry.is_direct())
+        .collect();
+    let requested = direct.len();
+    let mut entries = Vec::with_capacity(requested);
+    let mut attempted = 0usize;
+    let mut completed = 0usize;
+    let mut kept_entries = 0usize;
+    let mut downloaded_entries = 0usize;
+    let mut failed = 0usize;
+    let mut total_bytes = 0u64;
+    let mut downloaded_bytes = 0u64;
+    let mut stopped = false;
+    for entry in direct {
+        attempted += 1;
+        match fetch_dataset_internal(entry, dataset_dir, source.clone(), force) {
+            Ok((report, totals)) => {
+                completed += 1;
+                total_bytes = total_bytes.saturating_add(report.bytes);
+                downloaded_bytes = downloaded_bytes.saturating_add(totals.downloaded_bytes);
+                let (status, is_downloaded) = if totals.downloaded_files > 0 {
+                    downloaded_entries += 1;
+                    ("fetched", true)
+                } else {
+                    kept_entries += 1;
+                    ("kept", false)
+                };
+                entries.push(DatasetFetchAllEntry {
+                    id: entry.id.clone(),
+                    status: status.to_string(),
+                    files: report.files.len(),
+                    bytes: report.bytes,
+                    downloaded_bytes: if is_downloaded {
+                        totals.downloaded_bytes
+                    } else {
+                        0
+                    },
+                    error: None,
+                });
+            }
+            Err(error) => {
+                failed += 1;
+                let (files, bytes) = entry_files_at_final_paths(entry, dataset_dir);
+                total_bytes = total_bytes.saturating_add(bytes);
+                entries.push(DatasetFetchAllEntry {
+                    id: entry.id.clone(),
+                    status: "failed".to_string(),
+                    files,
+                    bytes,
+                    downloaded_bytes: 0,
+                    error: Some(error.to_string()),
+                });
+                if fail_fast {
+                    stopped = true;
+                    break;
+                }
+            }
+        }
+    }
+    Ok(DatasetFetchAllReport {
+        schema_version: FETCH_ALL_SCHEMA_VERSION.to_string(),
+        dataset_dir: dataset_dir.display().to_string(),
+        catalog: catalog.identity(),
+        requested,
+        attempted,
+        fetched: completed,
+        kept_entries,
+        downloaded_entries,
+        failed,
+        stopped,
+        total_bytes,
+        downloaded_bytes,
+        entries,
+        caveats: fetch_all_caveats(catalog, dataset_dir, stopped, attempted),
     })
+}
+
+/// Verify every `direct` entry's local files against the catalog pins.
+/// Read-only and offline: nothing is written, downloaded or deleted, and every
+/// data file is hashed by streaming it in fixed-size chunks.
+pub fn verify_datasets(
+    catalog: &Catalog,
+    dataset_dir: &Path,
+) -> Result<DatasetVerifyReport, VerifyError> {
+    preflight_verify_directory(dataset_dir)?;
+    let mut entries = Vec::new();
+    let mut verified = 0usize;
+    let mut missing = 0usize;
+    let mut mismatch = 0usize;
+    let mut unpinned = 0usize;
+    let mut manifest_warnings = 0usize;
+    let mut total_bytes = 0u64;
+    for entry in catalog.entries.iter().filter(|entry| entry.is_direct()) {
+        let row = verify_entry(entry, dataset_dir);
+        match row.status.as_str() {
+            "ok" => verified += 1,
+            "missing" => missing += 1,
+            "mismatch" => mismatch += 1,
+            "unpinned" => unpinned += 1,
+            _ => unreachable!("verify_entry returns a known status"),
+        }
+        if row
+            .problems
+            .iter()
+            .any(|problem| problem.starts_with("manifest_warning:"))
+        {
+            manifest_warnings += 1;
+        }
+        total_bytes = total_bytes.saturating_add(row.bytes);
+        entries.push(row);
+    }
+    Ok(DatasetVerifyReport {
+        schema_version: VERIFY_SCHEMA_VERSION.to_string(),
+        dataset_dir: dataset_dir.display().to_string(),
+        catalog: catalog.identity(),
+        verified,
+        missing,
+        mismatch,
+        unpinned,
+        manifest_warnings,
+        total_bytes,
+        entries,
+        caveats: verify_caveats(catalog, dataset_dir),
+    })
+}
+
+fn fetch_all_caveats(
+    catalog: &Catalog,
+    dataset_dir: &Path,
+    stopped: bool,
+    attempted: usize,
+) -> Vec<String> {
+    let direct = catalog
+        .entries
+        .iter()
+        .filter(|entry| entry.is_direct())
+        .count();
+    let unpinned: usize = catalog
+        .entries
+        .iter()
+        .filter(|entry| entry.is_direct())
+        .map(CatalogEntry::unpinned_files)
+        .sum();
+    let catalog_caveat = match &catalog.origin {
+        CatalogOrigin::Embedded => "catalog pins come from the embedded catalog".to_string(),
+        CatalogOrigin::Override(path) => format!(
+            "catalog pins come from the test/development override {} ({}), not the embedded catalog",
+            path.display(),
+            CATALOG_PATH_ENV
+        ),
+    };
+    let mut caveats = vec![
+        "third-party datasets: fetched bytes are a local acquisition record, not a provenance attestation and not evidence that any upstream verifier is reproducible".to_string(),
+        catalog_caveat,
+        format!(
+            "{direct} acquisition=direct entries are in the catalog; this run attempted {attempted} into {} outside the repository; do not copy the data into a checkout",
+            dataset_dir.display()
+        ),
+        "gated, docker, git and blocked entries were not requested; builtin BFCL stays on --fetch-bfcl and is not part of this batch".to_string(),
+        "batch acquisition is not directory-level atomic: entries are published one at a time, so a crash or failure can leave earlier entries complete and later entries absent; rerunning the command repairs the directory".to_string(),
+        "fetched counts completed entries (kept or downloaded), not transferred bytes; total_bytes includes files kept because they already matched the catalog pins, and downloaded_bytes is the byte count transferred by this invocation".to_string(),
+        "each successful entry writes its own MANIFEST.json; this command writes no directory-level manifest and does not refresh a legacy top-level MANIFEST.json".to_string(),
+        "a failed entry may leave catalog files on disk from a partial publication; its files/bytes report the subset that matches the pins, while downloaded_bytes is only tracked for completed entries".to_string(),
+    ];
+    if unpinned > 0 {
+        caveats.push(format!(
+            "{unpinned} file(s) across the attempted entries are unpinned in the catalog; each per-dataset MANIFEST.json records the observed SHA-256, which is not verified against an upstream pin"
+        ));
+    }
+    if stopped {
+        caveats.push(
+            "--fail-fast stopped the batch at the first failed entry; entries after it were not attempted"
+                .to_string(),
+        );
+    }
+    caveats
+}
+
+fn verify_caveats(catalog: &Catalog, dataset_dir: &Path) -> Vec<String> {
+    let unpinned: usize = catalog
+        .entries
+        .iter()
+        .filter(|entry| entry.is_direct())
+        .map(CatalogEntry::unpinned_files)
+        .sum();
+    let catalog_caveat = match &catalog.origin {
+        CatalogOrigin::Embedded => {
+            "verification compares local bytes with the embedded catalog pins only; it is not an upstream attestation and does not prove the dataset verifier or license".to_string()
+        }
+        CatalogOrigin::Override(path) => format!(
+            "verification compares local bytes with catalog pins from the test/development override {} ({}), not the embedded catalog; it is not an upstream attestation and does not prove the dataset verifier or license",
+            path.display(),
+            CATALOG_PATH_ENV
+        ),
+    };
+    let mut caveats = vec![
+        catalog_caveat,
+        "path components are matched by exact name, so a differently-cased path on a case-insensitive filesystem is reported missing; a symlink in the entry directory or an intermediate component is refused and reported as a mismatch".to_string(),
+        "extra files, .part files and a missing per-dataset MANIFEST.json are ignored; a corrupt, oversized or inconsistent MANIFEST.json is reported as a manifest_warning without changing the byte status".to_string(),
+        "verification reads files from disk by streaming SHA-256 and byte counts; it performs no network access".to_string(),
+    ];
+    if dataset_dir.join(MANIFEST_FILE).symlink_metadata().is_ok() {
+        caveats.push(
+            "a directory-level MANIFEST.json is present; it is a legacy aggregate record and is not checked or refreshed by this command, which only reads per-dataset manifests"
+                .to_string(),
+        );
+    }
+    if unpinned > 0 {
+        caveats.push(format!(
+            "{unpinned} file(s) across the direct entries have no catalog SHA-256; for those only the byte count is verified and the entry status is `unpinned`"
+        ));
+    }
+    caveats
+}
+
+fn verify_entry(entry: &CatalogEntry, dataset_dir: &Path) -> DatasetVerifyEntry {
+    let target = dataset_dir.join(&entry.id);
+    let mut problems = Vec::new();
+    let mut observed: BTreeMap<String, (u64, String)> = BTreeMap::new();
+    let mut has_missing = false;
+    let mut has_mismatch = false;
+    let mut has_unpinned = false;
+    let mut files = 0usize;
+    let mut bytes = 0u64;
+    for file in &entry.files {
+        match exact_catalog_path(dataset_dir, &entry.id, &file.path) {
+            PathCheck::Missing(problem) => {
+                has_missing = true;
+                problems.push(problem);
+            }
+            PathCheck::Problem(problem) => {
+                has_mismatch = true;
+                problems.push(problem);
+            }
+            PathCheck::File(destination) => match hash_file(&destination) {
+                Ok((actual, length)) => {
+                    files += 1;
+                    bytes = bytes.saturating_add(length);
+                    observed.insert(file.path.clone(), (length, actual.clone()));
+                    if length != file.bytes {
+                        has_mismatch = true;
+                        problems.push(format!(
+                            "byte-count mismatch for `{}`: expected {}, got {length}",
+                            file.path, file.bytes
+                        ));
+                    }
+                    if file.sha256.is_empty() {
+                        has_unpinned = true;
+                        problems.push(format!(
+                            "unpinned: `{}` has no catalog SHA-256; only its byte count was verified",
+                            file.path
+                        ));
+                    } else if !actual.eq_ignore_ascii_case(&file.sha256) {
+                        has_mismatch = true;
+                        problems.push(format!(
+                            "SHA-256 mismatch for `{}`: expected {}, computed {actual}",
+                            file.path, file.sha256
+                        ));
+                    }
+                }
+                Err(error) => {
+                    has_mismatch = true;
+                    problems.push(format!("failed to read `{}`: {error}", file.path));
+                }
+            },
+        }
+    }
+    problems.extend(manifest_warnings(entry, &target, &observed));
+    let status = if has_missing {
+        "missing"
+    } else if has_mismatch {
+        "mismatch"
+    } else if has_unpinned {
+        "unpinned"
+    } else {
+        "ok"
+    };
+    DatasetVerifyEntry {
+        id: entry.id.clone(),
+        status: status.to_string(),
+        files,
+        bytes,
+        problems,
+    }
+}
+
+/// Result of resolving one catalog file below `dataset_dir` without
+/// following symlinks and with exact-case names.
+enum PathCheck {
+    File(PathBuf),
+    Missing(String),
+    Problem(String),
+}
+
+/// Walk `<dataset_dir>/<entry_id>/<relative>` one component at a time.
+///
+/// Each directory is listed and the component must match an entry name
+/// exactly; on a case-insensitive filesystem a differently-cased name is
+/// therefore reported missing rather than silently resolved. A symlink in any
+/// component is refused, as is a non-directory intermediate or non-file leaf.
+fn exact_catalog_path(dataset_dir: &Path, entry_id: &str, relative: &str) -> PathCheck {
+    let mut names = Vec::with_capacity(2);
+    names.push(std::ffi::OsString::from(entry_id));
+    for component in Path::new(relative).components() {
+        if let Component::Normal(name) = component {
+            names.push(name.to_os_string());
+        }
+    }
+    let mut current = dataset_dir.to_path_buf();
+    for (index, name) in names.iter().enumerate() {
+        let entries = match fs::read_dir(&current) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return PathCheck::Missing(format!("missing: {relative}"));
+            }
+            Err(error) => {
+                return PathCheck::Problem(format!(
+                    "cannot read directory for `{relative}`: {error}"
+                ));
+            }
+        };
+        let mut found = None;
+        let mut case_variant = None;
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    return PathCheck::Problem(format!(
+                        "cannot read directory for `{relative}`: {error}"
+                    ));
+                }
+            };
+            let file_name = entry.file_name();
+            if file_name.as_os_str() == name.as_os_str() {
+                found = Some(entry);
+                break;
+            }
+            if case_variant.is_none()
+                && file_name
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&name.to_string_lossy())
+            {
+                case_variant = Some(file_name.to_string_lossy().into_owned());
+            }
+        }
+        let Some(entry) = found else {
+            let message = match case_variant {
+                Some(variant) => {
+                    format!("missing: {relative} (disk has a differently-cased `{variant}`)")
+                }
+                None => format!("missing: {relative}"),
+            };
+            return PathCheck::Missing(message);
+        };
+        let path = entry.path();
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return PathCheck::Missing(format!("missing: {relative}"));
+            }
+            Err(error) => {
+                return PathCheck::Problem(format!(
+                    "unreadable metadata for `{relative}`: {error}"
+                ));
+            }
+        };
+        if metadata.file_type().is_symlink() {
+            return PathCheck::Problem(format!(
+                "symlinked path component (refusing to follow): {relative}"
+            ));
+        }
+        if index + 1 == names.len() {
+            if metadata.is_file() {
+                return PathCheck::File(path);
+            }
+            return PathCheck::Problem(format!("not a regular file: {relative}"));
+        }
+        if !metadata.is_dir() {
+            return PathCheck::Problem(format!("not a directory component for `{relative}`"));
+        }
+        current = path;
+    }
+    PathCheck::Missing(format!("missing: {relative}"))
+}
+
+/// Compare an optional `MANIFEST.json` with the catalog and the observed
+/// bytes. The manifest is command-owned output, not an authority: every
+/// disagreement is a warning; none changes the byte-derived status.
+fn manifest_warnings(
+    entry: &CatalogEntry,
+    target: &Path,
+    observed: &BTreeMap<String, (u64, String)>,
+) -> Vec<String> {
+    let path = target.join(MANIFEST_FILE);
+    match fs::symlink_metadata(target) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            return vec![format!(
+                "manifest_warning: entry directory is a symlink; {MANIFEST_FILE} was not read"
+            )];
+        }
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => {
+            return vec![format!(
+                "manifest_warning: entry path is not a directory; {MANIFEST_FILE} was not read"
+            )];
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Vec::new(),
+        Err(error) => {
+            return vec![format!(
+                "manifest_warning: cannot inspect the entry directory: {error}"
+            )];
+        }
+    }
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Vec::new(),
+        Err(error) => {
+            return vec![format!(
+                "manifest_warning: cannot inspect {MANIFEST_FILE}: {error}"
+            )];
+        }
+    };
+    if !metadata.file_type().is_file() {
+        return vec![format!(
+            "manifest_warning: {MANIFEST_FILE} is not a regular file; it was not read"
+        )];
+    }
+    if metadata.len() > MAX_MANIFEST_BYTES {
+        return vec![format!(
+            "manifest_warning: {MANIFEST_FILE} is {} bytes, above the {MAX_MANIFEST_BYTES}-byte cap; it was not read",
+            metadata.len()
+        )];
+    }
+    let text = match fs::read(&path).and_then(|bytes| {
+        String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }) {
+        Ok(text) => text,
+        Err(error) => {
+            return vec![format!(
+                "manifest_warning: cannot read {MANIFEST_FILE}: {error}"
+            )];
+        }
+    };
+    let manifest: DatasetManifest = match serde_json::from_str(&text) {
+        Ok(manifest) => manifest,
+        Err(error) => {
+            return vec![format!(
+                "manifest_warning: cannot parse {MANIFEST_FILE}: {error}"
+            )];
+        }
+    };
+    let mut warnings = Vec::new();
+    if manifest.schema_version != MANIFEST_SCHEMA_VERSION {
+        warnings.push(format!(
+            "manifest_warning: {MANIFEST_FILE} schema_version is `{}`, expected `{MANIFEST_SCHEMA_VERSION}`",
+            manifest.schema_version
+        ));
+    }
+    if manifest.catalog_schema_version != CATALOG_SCHEMA_VERSION {
+        warnings.push(format!(
+            "manifest_warning: {MANIFEST_FILE} catalog_schema_version is `{}`, expected `{CATALOG_SCHEMA_VERSION}`",
+            manifest.catalog_schema_version
+        ));
+    }
+    if manifest.id != entry.id {
+        warnings.push(format!(
+            "manifest_warning: {MANIFEST_FILE} id is `{}`, expected `{}`",
+            manifest.id, entry.id
+        ));
+    }
+    if manifest.source != entry.source {
+        warnings.push(format!(
+            "manifest_warning: {MANIFEST_FILE} source is `{}`, catalog source is `{}`",
+            manifest.source, entry.source
+        ));
+    }
+    if manifest.license != entry.license {
+        warnings.push(format!(
+            "manifest_warning: {MANIFEST_FILE} license is `{}`, catalog license is `{}`",
+            manifest.license, entry.license
+        ));
+    }
+    if manifest.revision != entry.revision {
+        warnings.push(format!(
+            "manifest_warning: {MANIFEST_FILE} revision is `{}`, catalog revision is `{}`",
+            manifest.revision, entry.revision
+        ));
+    }
+    let mut listed = BTreeSet::new();
+    for file in &manifest.files {
+        if !listed.insert(file.path.as_str()) {
+            warnings.push(format!(
+                "manifest_warning: {MANIFEST_FILE} lists `{}` more than once",
+                file.path
+            ));
+            continue;
+        }
+        let Some(catalog_file) = entry
+            .files
+            .iter()
+            .find(|candidate| candidate.path == file.path)
+        else {
+            warnings.push(format!(
+                "manifest_warning: {MANIFEST_FILE} lists `{}`, which is not in the catalog",
+                file.path
+            ));
+            continue;
+        };
+        if file.bytes != catalog_file.bytes {
+            warnings.push(format!(
+                "manifest_warning: {MANIFEST_FILE} records {} bytes for `{}`, catalog records {}",
+                file.bytes, file.path, catalog_file.bytes
+            ));
+        }
+        if file.url != catalog_file.url {
+            warnings.push(format!(
+                "manifest_warning: {MANIFEST_FILE} records url {} for `{}`, catalog records {}",
+                file.url, file.path, catalog_file.url
+            ));
+        }
+        if !file.sha256.is_empty()
+            && !catalog_file.sha256.is_empty()
+            && !file.sha256.eq_ignore_ascii_case(&catalog_file.sha256)
+        {
+            warnings.push(format!(
+                "manifest_warning: {MANIFEST_FILE} records SHA-256 {} for `{}`, catalog records {}",
+                file.sha256, file.path, catalog_file.sha256
+            ));
+        }
+        if let Some((bytes, sha256)) = observed.get(&file.path) {
+            if file.bytes != *bytes {
+                warnings.push(format!(
+                    "manifest_warning: {MANIFEST_FILE} records {} bytes for `{}`, the local file has {bytes}",
+                    file.bytes, file.path
+                ));
+            }
+            if !file.sha256.eq_ignore_ascii_case(sha256) {
+                warnings.push(format!(
+                    "manifest_warning: {MANIFEST_FILE} records SHA-256 {} for `{}`, the local file has {sha256}",
+                    file.sha256, file.path
+                ));
+            }
+        }
+    }
+    for catalog_file in &entry.files {
+        if !listed.contains(catalog_file.path.as_str()) {
+            warnings.push(format!(
+                "manifest_warning: {MANIFEST_FILE} does not list `{}`",
+                catalog_file.path
+            ));
+        }
+    }
+    warnings
 }
 
 enum Plan {
@@ -1067,6 +1964,44 @@ fn report_caveats(entry: &CatalogEntry, target: &Path) -> Vec<String> {
         ));
     }
     caveats
+}
+
+/// Shared directory-level preflight for fetch commands: reject a target that
+/// resolves inside a repository, a dangling symlink in its parent chain, and
+/// an existing non-directory. A missing directory is allowed (it is created).
+fn preflight_target_directory(dataset_dir: &Path) -> Result<(), FetchError> {
+    reject_repo_target(dataset_dir)?;
+    reject_dangling_symlink_ancestors(dataset_dir)?;
+    check_directory_type(dataset_dir)?;
+    Ok(())
+}
+
+fn preflight_verify_directory(dataset_dir: &Path) -> Result<(), VerifyError> {
+    if dataset_dir.as_os_str().is_empty() {
+        return Err(VerifyError::Missing(dataset_dir.to_path_buf()));
+    }
+    let resolved =
+        crate::repo_guard::resolve_with_missing(dataset_dir).map_err(|source| VerifyError::Io {
+            path: dataset_dir.to_path_buf(),
+            source,
+        })?;
+    if let Some(repo_root) = crate::repo_guard::containing_repository(&resolved) {
+        return Err(VerifyError::TargetInsideRepository {
+            target: resolved,
+            repo_root,
+        });
+    }
+    match fs::metadata(dataset_dir) {
+        Ok(metadata) if metadata.is_dir() => Ok(()),
+        Ok(_) => Err(VerifyError::NotDirectory(dataset_dir.to_path_buf())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Err(VerifyError::Missing(dataset_dir.to_path_buf()))
+        }
+        Err(source) => Err(VerifyError::Io {
+            path: dataset_dir.to_path_buf(),
+            source,
+        }),
+    }
 }
 
 fn reject_repo_target(target: &Path) -> Result<(), FetchError> {
@@ -1250,10 +2185,8 @@ fn check_manifest_destination(path: &Path) -> Result<(), FetchError> {
         Ok(metadata) if metadata.file_type().is_symlink() => {
             Err(FetchError::ManifestDestinationNotFile(path.to_path_buf()))
         }
-        Ok(metadata) if metadata.is_dir() => {
-            Err(FetchError::ManifestDestinationNotFile(path.to_path_buf()))
-        }
-        Ok(_) => Ok(()),
+        Ok(metadata) if metadata.is_file() => Ok(()),
+        Ok(_) => Err(FetchError::ManifestDestinationNotFile(path.to_path_buf())),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(source) => Err(FetchError::Io {
             path: path.to_path_buf(),
@@ -1509,7 +2442,10 @@ fn is_safe_relative_path(value: &str) -> bool {
 }
 
 fn is_sha256_hex(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn now_utc() -> String {
@@ -1789,5 +2725,98 @@ mod tests {
         assert_eq!(format_unix_utc(0), "1970-01-01T00:00:00Z");
         assert_eq!(format_unix_utc(1_700_000_000), "2023-11-14T22:13:20Z");
         assert_eq!(format_unix_utc(1_700_000_001), "2023-11-14T22:13:21Z");
+    }
+
+    #[test]
+    fn catalog_rejects_case_insensitive_duplicate_paths() {
+        let files = serde_json::json!([
+            {
+                "url": "https://example.invalid/a",
+                "path": "data/file.json",
+                "sha256": "0".repeat(64),
+                "bytes": 1
+            },
+            {
+                "url": "https://example.invalid/b",
+                "path": "DATA/FILE.JSON",
+                "sha256": "0".repeat(64),
+                "bytes": 1
+            }
+        ]);
+        let mut ambiguous = entry("direct", files);
+        ambiguous["size_bytes"] = serde_json::json!(2);
+        let parsed = Catalog::from_json_str(&catalog_json(ambiguous));
+        assert!(
+            matches!(parsed, Err(CatalogError::DuplicatePath { .. })),
+            "paths must be deduplicated case-insensitively, got {}",
+            parsed
+                .map(|_| "ok".to_string())
+                .unwrap_or_else(|error| error.to_string())
+        );
+    }
+
+    #[test]
+    fn catalog_normalizes_uppercase_sha256() {
+        let files = serde_json::json!([{
+            "url": "https://example.invalid/data.json",
+            "path": "data/file.json",
+            "sha256": "A".repeat(64),
+            "bytes": 1
+        }]);
+        let parsed = Catalog::from_json_str(&catalog_json(entry("direct", files)))
+            .expect("an uppercase pin is normalized before validation");
+        assert_eq!(parsed.entries[0].files[0].sha256, "a".repeat(64));
+    }
+
+    #[test]
+    fn entry_files_at_final_paths_reports_partial_state() {
+        use tempfile::TempDir;
+
+        let one = b"one\n";
+        let two = b"two\n";
+        let one_sha256 = hex_digest(&Sha256::digest(one));
+        let two_sha256 = hex_digest(&Sha256::digest(two));
+        let files = serde_json::json!([
+            {
+                "url": "https://example.invalid/one",
+                "path": "a/one.json",
+                "sha256": one_sha256,
+                "bytes": one.len()
+            },
+            {
+                "url": "https://example.invalid/two",
+                "path": "b/two.json",
+                "sha256": two_sha256,
+                "bytes": two.len()
+            }
+        ]);
+        let mut with_two = entry("direct", files);
+        with_two["size_bytes"] = serde_json::json!(one.len() + two.len());
+        let catalog = Catalog::from_json_str(&catalog_json(with_two)).expect("catalog");
+        let entry = &catalog.entries[0];
+        let temp = TempDir::new().expect("tempdir");
+        let root = temp.path();
+        let target = root.join("synthetic");
+
+        fs::create_dir_all(target.join("a")).expect("create a");
+        fs::create_dir_all(target.join("b")).expect("create b");
+        fs::write(target.join("a/one.json"), one).expect("write one");
+        assert_eq!(
+            entry_files_at_final_paths(entry, root),
+            (1, one.len() as u64),
+            "only the matching file is reported"
+        );
+        fs::write(target.join("b/two.json"), b"wrong").expect("write wrong two");
+        assert_eq!(
+            entry_files_at_final_paths(entry, root),
+            (1, one.len() as u64),
+            "a size mismatch is not counted"
+        );
+        fs::write(target.join("b/two.json"), two).expect("write two");
+        assert_eq!(
+            entry_files_at_final_paths(entry, root),
+            (2, (one.len() + two.len()) as u64),
+            "both matching files are counted"
+        );
     }
 }

@@ -1,7 +1,10 @@
-//! CLI for the RES-0 demo. No model calls, and no network I/O except the
-//! explicit `--fetch-bfcl` third-party dataset download; the only persistence
-//! is the optional local `--ledger` JSONL archive, the optional `--out` report,
-//! and the `--fetch-bfcl` target directory.
+//! CLI for the RES-0 demo. No model calls. Network I/O happens only in the
+//! explicit `--fetch-bfcl`, `--fetch-dataset` and `--fetch-all-datasets`
+//! downloads; the only persistence is the optional local `--ledger` JSONL
+//! archive, the optional `--out` report, `--fetch-bfcl`/`--fetch-dataset`/
+//! `--fetch-all-datasets` target directories and the per-dataset manifests
+//! those fetches write. Dataset commands load the embedded catalog unless the
+//! test/development `ORSI_EVAL_DATASET_CATALOG_PATH` override is set.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -103,18 +106,71 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let fetch_all_datasets = args.iter().any(|arg| arg == "--fetch-all-datasets");
+    let verify_datasets = args.iter().any(|arg| arg == "--verify-datasets");
+    let fail_fast = args.iter().any(|arg| arg == "--fail-fast");
     let out = out.as_deref();
     let ledger = ledger.as_deref();
+
+    if fetch_all_datasets && verify_datasets {
+        eprintln!(
+            "--fetch-all-datasets and --verify-datasets are mutually exclusive; fetch writes files while verify only reads them"
+        );
+        std::process::exit(2);
+    }
+
+    if fetch_all_datasets {
+        if let Some(conflict) = fetch_all_conflict(&args) {
+            eprintln!(
+                "--fetch-all-datasets cannot be combined with {conflict}; it only fetches acquisition=direct entries into --dataset-dir"
+            );
+            std::process::exit(2);
+        }
+        let Some(dataset_dir) = dataset_dir.as_deref() else {
+            eprintln!("--fetch-all-datasets requires --dataset-dir <directory>");
+            std::process::exit(2);
+        };
+        run_fetch_all_datasets(dataset_dir, force, fail_fast, json);
+        return;
+    }
+
+    if verify_datasets {
+        if force {
+            eprintln!("--force cannot be used with --verify-datasets; verification is read-only");
+            std::process::exit(2);
+        }
+        if fail_fast {
+            eprintln!("--fail-fast requires --fetch-all-datasets");
+            std::process::exit(2);
+        }
+        if let Some(conflict) = verify_conflict(&args) {
+            eprintln!(
+                "--verify-datasets cannot be combined with {conflict}; it only reads local dataset bytes"
+            );
+            std::process::exit(2);
+        }
+        let Some(dataset_dir) = dataset_dir.as_deref() else {
+            eprintln!("--verify-datasets requires --dataset-dir <directory>");
+            std::process::exit(2);
+        };
+        run_verify_datasets(dataset_dir, json);
+        return;
+    }
+
+    if fail_fast {
+        eprintln!("--fail-fast requires --fetch-all-datasets");
+        std::process::exit(2);
+    }
 
     if list_datasets {
         if let Some(conflict) = list_conflict(&args) {
             eprintln!(
-                "--list-datasets cannot be combined with {conflict}; it only reads the bundled catalog"
+                "--list-datasets cannot be combined with {conflict}; it only reads the dataset catalog"
             );
             std::process::exit(2);
         }
         if force {
-            eprintln!("--force requires --fetch-bfcl or --fetch-dataset");
+            eprintln!("--force requires --fetch-bfcl or --fetch-dataset or --fetch-all-datasets");
             std::process::exit(2);
         }
         run_list_datasets(json);
@@ -136,7 +192,9 @@ fn main() {
         return;
     }
     if dataset_dir.is_some() {
-        eprintln!("--dataset-dir requires --fetch-dataset");
+        eprintln!(
+            "--dataset-dir requires --fetch-dataset, --fetch-all-datasets or --verify-datasets"
+        );
         std::process::exit(2);
     }
 
@@ -151,7 +209,7 @@ fn main() {
         return;
     }
     if force {
-        eprintln!("--force requires --fetch-bfcl or --fetch-dataset");
+        eprintln!("--force requires --fetch-bfcl or --fetch-dataset or --fetch-all-datasets");
         std::process::exit(2);
     }
 
@@ -356,7 +414,7 @@ fn main() {
 }
 
 fn run_list_datasets(json: bool) {
-    let catalog = match dataset_catalog::Catalog::bundled() {
+    let catalog = match dataset_catalog::Catalog::cli() {
         Ok(catalog) => catalog,
         Err(error) => {
             eprintln!("dataset catalog failed to load: {error}");
@@ -402,7 +460,7 @@ fn run_list_datasets(json: bool) {
 }
 
 fn run_fetch_dataset(id: &str, dataset_dir: &Path, force: bool, json: bool) {
-    let catalog = match dataset_catalog::Catalog::bundled() {
+    let catalog = match dataset_catalog::Catalog::cli() {
         Ok(catalog) => catalog,
         Err(error) => {
             eprintln!("dataset catalog failed to load: {error}");
@@ -449,6 +507,160 @@ fn run_fetch_dataset(id: &str, dataset_dir: &Path, force: bool, json: bool) {
             eprintln!("dataset fetch failed: {error}");
             std::process::exit(1);
         }
+    }
+}
+
+fn run_fetch_all_datasets(dataset_dir: &Path, force: bool, fail_fast: bool, json: bool) {
+    let catalog = match dataset_catalog::Catalog::cli() {
+        Ok(catalog) => catalog,
+        Err(error) => {
+            eprintln!("dataset catalog failed to load: {error}");
+            std::process::exit(1);
+        }
+    };
+    match dataset_catalog::fetch_all_datasets(
+        &catalog,
+        dataset_dir,
+        dataset_catalog::FetchSource::HuggingFace,
+        force,
+        fail_fast,
+    ) {
+        Ok(report) => {
+            if json {
+                print_json(&report);
+            } else {
+                print_fetch_all(&report);
+            }
+            if report.failed > 0 {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("dataset fetch-all failed: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_verify_datasets(dataset_dir: &Path, json: bool) {
+    let catalog = match dataset_catalog::Catalog::cli() {
+        Ok(catalog) => catalog,
+        Err(error) => {
+            eprintln!("dataset catalog failed to load: {error}");
+            std::process::exit(1);
+        }
+    };
+    match dataset_catalog::verify_datasets(&catalog, dataset_dir) {
+        Ok(report) => {
+            if json {
+                print_json(&report);
+            } else {
+                print_verify(&report);
+            }
+            if report.missing + report.mismatch + report.unpinned > 0 {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("dataset verification failed: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn print_fetch_all(report: &dataset_catalog::DatasetFetchAllReport) {
+    println!(
+        "RES-0 dataset fetch-all: {} ({})",
+        report.dataset_dir, report.schema_version
+    );
+    println!(
+        "catalog: {} {} ({}, generated {})",
+        report.catalog.source,
+        report.catalog.sha256,
+        report.catalog.schema_version,
+        report.catalog.generated_at
+    );
+    if let Some(path) = &report.catalog.path {
+        println!("catalog path: {path}");
+    }
+    println!(
+        "requested: {}, attempted: {}, fetched: {} (kept: {}, downloaded: {}), failed: {}, stopped: {}",
+        report.requested,
+        report.attempted,
+        report.fetched,
+        report.kept_entries,
+        report.downloaded_entries,
+        report.failed,
+        if report.stopped { "yes" } else { "no" }
+    );
+    println!(
+        "total bytes on disk for attempted entries: {}, downloaded this run: {}",
+        report.total_bytes, report.downloaded_bytes
+    );
+    println!();
+    println!(
+        "{:<24} {:<8} {:>5} {:>12} {:>12} error",
+        "id", "status", "files", "bytes", "downloaded"
+    );
+    for entry in &report.entries {
+        println!(
+            "{:<24} {:<8} {:>5} {:>12} {:>12} {}",
+            entry.id,
+            entry.status,
+            entry.files,
+            entry.bytes,
+            entry.downloaded_bytes,
+            entry.error.as_deref().unwrap_or("-")
+        );
+    }
+    println!();
+    for caveat in &report.caveats {
+        println!("caveat: {caveat}");
+    }
+}
+
+fn print_verify(report: &dataset_catalog::DatasetVerifyReport) {
+    println!(
+        "RES-0 dataset verify: {} ({})",
+        report.dataset_dir, report.schema_version
+    );
+    println!(
+        "catalog: {} {} ({}, generated {})",
+        report.catalog.source,
+        report.catalog.sha256,
+        report.catalog.schema_version,
+        report.catalog.generated_at
+    );
+    if let Some(path) = &report.catalog.path {
+        println!("catalog path: {path}");
+    }
+    println!(
+        "verified: {}, missing: {}, mismatch: {}, unpinned: {}, manifest warnings: {}, total bytes: {}",
+        report.verified,
+        report.missing,
+        report.mismatch,
+        report.unpinned,
+        report.manifest_warnings,
+        report.total_bytes
+    );
+    println!();
+    println!(
+        "{:<24} {:<8} {:>5} {:>12} first problem",
+        "id", "status", "files", "bytes"
+    );
+    for entry in &report.entries {
+        println!(
+            "{:<24} {:<8} {:>5} {:>12} {}",
+            entry.id,
+            entry.status,
+            entry.files,
+            entry.bytes,
+            entry.problems.first().map(String::as_str).unwrap_or("-")
+        );
+    }
+    println!();
+    for caveat in &report.caveats {
+        println!("caveat: {caveat}");
     }
 }
 
@@ -1412,7 +1624,9 @@ const KNOWN_FLAGS: &[&str] = &[
     "--candidate-id",
     "--compare",
     "--dataset-dir",
+    "--fail-fast",
     "--fail-on-regression",
+    "--fetch-all-datasets",
     "--fetch-bfcl",
     "--fetch-dataset",
     "--force",
@@ -1438,6 +1652,7 @@ const KNOWN_FLAGS: &[&str] = &[
     "--tool-sample",
     "--tool-seed",
     "--tool-suite",
+    "--verify-datasets",
 ];
 
 fn reject_unknown_args(args: &[String]) -> Result<(), String> {
@@ -1670,8 +1885,9 @@ fn fetch_conflict(args: &[String]) -> Option<&'static str> {
     .find(|flag| args.iter().any(|arg| arg == flag))
 }
 
-/// `--list-datasets` only reads the bundled catalog; every flag that would run
-/// a suite, write a file, fetch data or request `--fetch-dataset` is a usage
+/// `--list-datasets` only reads the dataset catalog (embedded by default, or
+/// the test/development environment override); every flag that would run a
+/// suite, write a file, fetch data or request `--fetch-dataset` is a usage
 /// error (exit 2).
 fn list_conflict(args: &[String]) -> Option<&'static str> {
     [
@@ -1741,6 +1957,86 @@ fn dataset_fetch_conflict(args: &[String]) -> Option<&'static str> {
         "--fail-on-regression",
         "--fetch-bfcl",
         "--list-datasets",
+    ]
+    .into_iter()
+    .find(|flag| args.iter().any(|arg| arg == flag))
+}
+
+/// `--fetch-all-datasets` is a standalone acquisition command; suite runs,
+/// ledger/compare/out, the other fetch and list modes, and candidate filters
+/// would be silently ignored, so they are usage errors (exit 2). `--force`
+/// and `--fail-fast` are accepted and handled separately.
+fn fetch_all_conflict(args: &[String]) -> Option<&'static str> {
+    [
+        "--run-all",
+        "--isolated-suite",
+        "--selection-suite",
+        "--shared-suite",
+        "--real-suite",
+        "--real",
+        "--candidate",
+        "--selection-candidate",
+        "--tool-suite",
+        "--bfcl-data",
+        "--predictions",
+        "--sample",
+        "--seed",
+        "--candidate-authoring",
+        "--candidate-id",
+        "--tool-predictions",
+        "--tool-sample",
+        "--tool-seed",
+        "--ledger",
+        "--compare",
+        "--history",
+        "--out",
+        "--suite",
+        "--from",
+        "--to",
+        "--fail-on-regression",
+        "--list-datasets",
+        "--fetch-dataset",
+        "--fetch-bfcl",
+        "--verify-datasets",
+    ]
+    .into_iter()
+    .find(|flag| args.iter().any(|arg| arg == flag))
+}
+
+/// `--verify-datasets` is read-only; every suite, fetch, ledger/compare/out
+/// and candidate flag would be silently ignored, so they are usage errors.
+fn verify_conflict(args: &[String]) -> Option<&'static str> {
+    [
+        "--run-all",
+        "--isolated-suite",
+        "--selection-suite",
+        "--shared-suite",
+        "--real-suite",
+        "--real",
+        "--candidate",
+        "--selection-candidate",
+        "--tool-suite",
+        "--bfcl-data",
+        "--predictions",
+        "--sample",
+        "--seed",
+        "--candidate-authoring",
+        "--candidate-id",
+        "--tool-predictions",
+        "--tool-sample",
+        "--tool-seed",
+        "--ledger",
+        "--compare",
+        "--history",
+        "--out",
+        "--suite",
+        "--from",
+        "--to",
+        "--fail-on-regression",
+        "--list-datasets",
+        "--fetch-dataset",
+        "--fetch-bfcl",
+        "--fetch-all-datasets",
     ]
     .into_iter()
     .find(|flag| args.iter().any(|arg| arg == flag))
