@@ -39,7 +39,7 @@ cargo run -p orsi-eval-demo --offline
 
 ## 文档入口
 
-本项目使用 Curia 2.4 管理文档。放东西之前先读 [Curia 规范](.agents/README.md)。
+本项目使用 Curia 2.5 管理文档（采用 create-curia 2.5.0）。放东西之前先读 [Curia 规范](.agents/README.md)，工作区规则见 [AGENTS.md](AGENTS.md)。
 
 - [ORSI 立项提案](.agents/plans/2026-10-31-orsi-proposal.md)：v0 定位、目标与范围变更记录（runtime 扩展已取代原始「不做 Agent」假设）。
 - [ORSI 架构 v1](.agents/plans/2026-11-01-orsi-architecture-v1.md)：事件源内核、能力化 runtime、进程化适配器与内建 RSI。
@@ -54,6 +54,8 @@ cargo run -p orsi-eval-demo --offline
 - [Agent 评测数据集调研](.agents/research/2026-11-10-agent-eval-datasets.md)：BFCL/API-Bank/AppWorld/Terminal-Bench/OSWorld/WebArena 等 16 个数据集的许可、verifier、离线可运行性与污染审计；推荐 BFCL v3 simple 作 C1 tool-call harness smoke。
 - [行业评测集目录与调研](.agents/research/2026-11-11-industry-eval-datasets.md)：56 条评测集目录（direct 23、builtin 1、git 7、docker 8、gated 6、blocked 11），11 条 direct 核心集与 14.8 MB 体积，逐条许可/verifier/离线边界与 gated、docker、超大集的阻塞点。
 - [评测集批量获取与校验命令](.agents/notes/implemented/architecture/2026-11-12-dataset-fetch-all-verify.md)：`--fetch-all-datasets` 逐条批量获取全部 direct（默认继续汇总失败、`--fail-fast` 早停；报告区分 kept/downloaded 与实际传输字节，失败条目报告磁盘残留）与 `--verify-datasets` 只读流式校验本地字节/SHA-256（路径精确大小写匹配、拒绝符号链接；manifest 只作 warning），报告 `res0-dataset-fetch-all-1`/`res0-dataset-verify-1` 并记录 catalog 身份。
+- [ORSI 产品层级契约](.agents/plans/orsi-rsi-layer-charter/design.md)：ORSI ⊃ RSI ⊃ Harness ⊃ Adapter × N 的层级、17 条项目术语，以及 `packages/`、`参考项目/` 两条目录契约。
+- [1:1 采用上游 Curia 载荷](.agents/notes/implemented/process/2026-11-12-upstream-verbatim-adoption.md)：为什么受管文档面完全跟随上游 2.5.0，项目内容如何迁到 charter。
 - [RES-0 玩具评测器](packages/orsi-eval-demo/README.md)：12 个确定性任务与 4 个候选补丁，演示 gate 涨了但 anchor 坏了必须拒绝；附 BigCodeBench 单任务 smoke、22 条真实 suite（12 gate + 6 anchor + 4 runner case，split/verifier harness smoke 封顶 C1；candidate 为人工 canonical，非模型能力证据）、14 条 synthetic shared-change suite（同一 candidate 改动跨 gate/anchor/transfer；anchor baseline 与 candidate 不同并含大整数，transfer 使用独立任务族；anchor manifest 与 verifier 只读保护只是局部机制，且候选与 verifier 同进程使 claim 封顶 C1；演示 C3 判定字段，非 benchmark 证据）与 14 条 synthetic isolated suite（可信 runner + 嵌套 worker 进程，expected 由父进程运行时计算、不进 fixture/lock/报告；重复或 candidate-shaped 结果行被拒绝；C3 机制演示，仍受同 UID 本地隔离与方向性合成 anchor 限制）与 4 候选 grade 判别演示（同一个 isolated evaluator 跑 good / gate-only / harmful / placebo，分别得到 C3 / C2 / REJECT / C0；fixture pins 先按 lock 校验，候选作为 `proposal_not_in_lock` 运行；只演示 grade 判别，不做排序、阈值、best-pick 或候选生成，不改变 isolated C3 的 mechanism_demo 定位，也不是模型能力或公共 benchmark 证据）；`--fetch-bfcl` 按固定 HF revision `61fc0608cfd831fcfbbaa676ebdfef0ed963eeda` 与逐文件 SHA-256 把 BFCL v3 simple 两个文件下载到仓外目录，写 `SHA256SUMS`/`REVISION` sidecar，运行时发现 checkout 并拒绝仓内目标（含 `possible_answer` 符号链接），已有不同数据文件需 `--force`（sidecar 由命令重建）；下载的是第三方数据，许可按 HF dataset card 的 Apache-2.0 口径，再分发仍需法务确认，命令本身不是 attestation。`--tool-suite` 读仓外 BFCL v3 simple 数据与 saved predictions，在 Rust 父进程做 derived expected-call 匹配（schema `res0-tool-call-2`，`--bfcl-data` canonicalize 后拒绝仓内路径，`SHA256SUMS` 与固定 revision/hash pin 会校验或标注，matcher 按官方 checker 的 parsed-JSON 语义处理 schema type、standardize_string、dict/list-of-dict per-key values 与 schema-name（含 dotted→underscore），非标准 schema type 回退旧递归 matcher；报告同时给 literal round-trip 与 schema-valid 两套 derived oracle，`expressible`/`reachable` 是 derived-matcher 术语而非官方上限，`predictions_sha256` 固定被评分字节，`gain > 0` 才 C1、`gain = 0` 为 C0，anchor/transfer NOT_RUN，gold 不落仓，不是 BFCL accuracy、Agent 能力或 RSI 证据）；`--run-all` 一次跑完全部 suite 并输出 suite / status / cases / claim grade / decision 总表，可通过 `--bfcl-data`/`--tool-predictions`/`--tool-sample`/`--tool-seed` 可选纳入 tool suite；未提供时仍保留 `tool` 行但 status=not_run、claim_grade/decision=NOT_RUN、case_count=0，NOT_RUN 不是 C0 也不是失败，且不写 ledger。`--out` 对任一模式原子写 JSON（summary 为 `res0-demo-summary-2` demo 汇总，不是公共 benchmark、模型能力或 selection policy 证据）；`--ledger` 以 append-only JSONL 追加 `res0-ledger-4` 记录（tool 记录带 claim_scope/evidence_level/measurement_id、dataset revision、questions/possible_answer 文件哈希、dataset_pin_verified、predictions_sha256 与 selected ids；`--run-all` 无 tool 写 5 条、有 tool 写 6 条），`--history` 读回表格或 JSON；`--compare` 只比较 `measurement_id` 相同的记录，tool 的不同 dataset 文件字节/dataset revision/predictions/执行器版本/selected ids 标 not comparable，同一测量的 tool C1 -> C0 才计入 regression（summary 与记录带本地自报 provenance，记录 crate 版本、fixture 集合与探测到的环境；源码 revision 仅在构建显式注入 `ORSI_BUILD_COMMIT` 时有未经验证的声明值，不是签名或外部 attestation；`build_commit` 可能为 `unknown`，`fixture_digest` 只做 fixture 漂移检查；账本是本地 demo 归档，`run_id` 与 `measurement_id` 不是签名、`report_sha256` 不是外部 attestation，不是公共 benchmark 或模型能力证据）。
 - [M2 外部宿主与评测实施规格](.agents/plans/2026-11-04-m2-host-eval-implementation.md)：Host Adapter 0.2、typed capability、TraceEvent 归一、30 类对象、10 条 3/5/2 任务池、35/45 运行矩阵、ORSI-CANON-1、direction/decision 双字段与 M2/M2x 边界。
 - [M3 本地 RSI 闭环实施规格](.agents/plans/2026-11-04-m3-rsi-loop-implementation.md)：FailureCase 到 Diagnosis、Proposal、评测、Attribution、Gate、Apply、Monitor、Consolidate、Rollback 的本地单用户闭环与 M3a/M3b 边界。
@@ -122,7 +124,8 @@ orsi/
 Curia 的四句口诀决定文档归属：没做的进 `plans/`，做完的进 `research/`，为什么进 `notes/`，过时的翻状态或归档；可复用的干法进 `skills/`，外部事实与现行标准进 `docs/`（现行标准用 `Type: standard`，带 `Version:`）。改动文档后在仓库根运行：
 
 ```bash
-node .agents/tools/check-docs.mjs
+node .agents/tools/check-docs.mjs              # 报告模式：列发现，不失败
+node .agents/tools/check-docs.mjs --health     # 只读诊断：载荷、桥、AGENTS.md 合并态与 docs 标准覆盖
 ```
 
-提交把关用 `--strict`，安装钩子的方法见 [AGENTS.md](AGENTS.md) 规则 8。
+提交把关用 `--strict`（读退出码的门禁必须带它），可自挂钩子；两支只读诊断不改文件、正常退出 0，不是门禁。钩子挂法与退出码语义见 [AGENTS.md](AGENTS.md) 规则 8。

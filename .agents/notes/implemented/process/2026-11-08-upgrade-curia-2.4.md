@@ -29,12 +29,12 @@ Status: implemented — 已按上游 curia-md 2.4.0 合并规范、检查器与�
 - 新文档从现在起受 2.4 约束：`docs/` 标准必须 `Type: standard` 加 `Status:` 加 `Version:`；`docs/` 自由知识仍无头块；`docs/` 出现其他 `Type:` 会按家归属报错。
 - 现有 `.agents/` 文档与 `docs/README.md` 不需要改类型；`standard` 只在真正需要「现行第几版」时启用。
 - 2.4 的 `docs/archive/` 是可选归档区；没有标准时不必创建。
-- 上游 2.4.0 检查器的 `CURRENT.proposal` 只含 `active`，与规范「`proposal`/`plan` 的 `draft`/`active`」不一致；本仓当前没有 draft proposal 的取代链，未改脚本，记为上游待修，若后续出现此类链再决定是否本地补丁。（上游 2.4.1 已修复；见 [升级到 Curia 2.4.1](2026-11-08-upgrade-curia-2.4.1.md)。）
+- 上游 2.4.0 检查器的 `CURRENT.proposal` 只含 `active`，与规范「`proposal`/`plan` 的 `draft`/`active`」不一致；本仓当前没有 draft proposal 的取代链，未改脚本，记为上游待修，若后续出现此类链再决定是否本地补丁。（上游 2.4.1 已修复；见 [升级到 Curia 2.4.1](../../archived/2026-11-08-upgrade-curia-2.4.1.md)。）
 - 旧笔记 [升级到 Curia 2.3](2026-11-06-upgrade-curia-2.3.md) 保留原样，作为历史决策；本次升级与它互链。
 
 ## Related
 
 - [Curia 2.4 规范](../../../README.md)
-- [升级到 Curia 2.4.1](2026-11-08-upgrade-curia-2.4.1.md)
+- [升级到 Curia 2.4.1](../../archived/2026-11-08-upgrade-curia-2.4.1.md)
 - [升级到 Curia 2.3](2026-11-06-upgrade-curia-2.3.md)
 - [上游 curia-md](https://github.com/miuiadmin/curia-md)

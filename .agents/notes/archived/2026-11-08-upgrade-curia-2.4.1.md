@@ -1,10 +1,11 @@
 # Agent Note: 升级到 Curia 2.4.1
 
 Status: implemented — 已采纳上游 2.4.1 的检查器判据修复
+Archived: 2026-11-12 — 已由 Curia 2.5.0 取代
 
 ## Problem
 
-[升级到 Curia 2.4](2026-11-08-upgrade-curia-2.4.md) 采纳的 2.4.0 检查器有两处判据不一致：`CURRENT.proposal` 只含 `active`，与规范「`proposal`/`plan` 的 `draft`/`active`」不符；组 3 的「现行版本是 X」把任何非 `superseded` 终点都当作现行，包括 `done` 与 `historical`。前者会让 draft proposal 作为取代链终点时被误报，后者会把已退役状态叫成现行版本。
+[升级到 Curia 2.4](../implemented/process/2026-11-08-upgrade-curia-2.4.md) 采纳的 2.4.0 检查器有两处判据不一致：`CURRENT.proposal` 只含 `active`，与规范「`proposal`/`plan` 的 `draft`/`active`」不符；组 3 的「现行版本是 X」把任何非 `superseded` 终点都当作现行，包括 `done` 与 `historical`。前者会让 draft proposal 作为取代链终点时被误报，后者会把已退役状态叫成现行版本。
 
 上游随后发布 Curia 2.4.1（annotated tag `curia-v2.4.1`，tag 对象 `b875f66`，指向 commit `0bd7605`），提交说明为「fix: CURRENT.proposal 纳入 draft，修正取代链提示」，只改检查器，无迁移、无载荷新增。
 
@@ -12,7 +13,7 @@ Status: implemented — 已采纳上游 2.4.1 的检查器判据修复
 
 - 用上游 2.4.1 的 `template/.agents/tools/check-docs.mjs` 替换本仓检查器；其余 23 件载荷与 2.4.0 一致，不动。
 - 根 `AGENTS.md` 的采用版本从 `create-curia 2.4.0` 改为 `create-curia 2.4.1`。
-- 保留 [升级到 Curia 2.4](2026-11-08-upgrade-curia-2.4.md) 原样，作为 2.4.0 时点的记录；本篇记录同日补丁，并在两篇之间互链。
+- 保留 [升级到 Curia 2.4](../implemented/process/2026-11-08-upgrade-curia-2.4.md) 原样，作为 2.4.0 时点的记录；本篇记录同日补丁，并在两篇之间互链。
 - 不本地补丁 2.4.0：上游已给出同一修复，本地改脚本会让后续 `--diff` 多出一件「本地定制」，失去与上游的可比性。
 
 ## Alternatives considered
@@ -30,7 +31,7 @@ Status: implemented — 已采纳上游 2.4.1 的检查器判据修复
 
 ## Related
 
-- [升级到 Curia 2.4](2026-11-08-upgrade-curia-2.4.md)
-- [升级到 Curia 2.3](2026-11-06-upgrade-curia-2.3.md)
-- [Curia 2.4 规范](../../../README.md)
+- [升级到 Curia 2.4](../implemented/process/2026-11-08-upgrade-curia-2.4.md)
+- [升级到 Curia 2.3](../implemented/process/2026-11-06-upgrade-curia-2.3.md)
+- [Curia 2.5 规范](../../README.md)
 - [上游 curia-md](https://github.com/miuiadmin/curia-md)
