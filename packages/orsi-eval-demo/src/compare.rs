@@ -506,8 +506,8 @@ pub fn compare_records(from: &LedgerRecord, to: &LedgerRecord) -> Result<Compari
     let candidate_set_same = from_ids == to_ids;
     // `measurement_id` is the comparability key: it covers the demo suite's
     // case count, candidate-id set, fixture digest and tool version, and the
-    // tool suite's dataset file digests, predictions digest, selected ids,
-    // verifier/schema/scope/evidence labels and crate version.
+    // tool suite's BFCL category, dataset file digests, predictions digest,
+    // selected ids, verifier/schema/scope/evidence labels and crate version.
     // Grade and decision are deliberately excluded so a result change on the
     // same measurement can be classified.
     let same_measurement = from.measurement_id == to.measurement_id;
@@ -523,6 +523,13 @@ pub fn compare_records(from: &LedgerRecord, to: &LedgerRecord) -> Result<Compari
             short_digest(&to.measurement_id)
         ));
         if is_tool {
+            if from.tool_category() != to.tool_category() {
+                not_comparable.push(format!(
+                    "bfcl category differs ({} -> {}); the matcher semantics changed",
+                    from.tool_category(),
+                    to.tool_category()
+                ));
+            }
             if from.dataset_revision != to.dataset_revision {
                 not_comparable.push(format!(
                     "dataset revision differs ({} -> {})",

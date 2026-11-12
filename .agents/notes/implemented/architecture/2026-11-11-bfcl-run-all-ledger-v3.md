@@ -2,6 +2,8 @@
 
 Status: implemented — `--run-all` 可用 `--bfcl-data`/`--tool-predictions`/`--tool-sample`/`--tool-seed` 纳入外部 BFCL tool suite，未提供时保留 `not_run` 行且不写 ledger；summary 为 `res0-demo-summary-2`，ledger 为 `res0-ledger-4` 并新增 `claim_scope`、`evidence_level`、`measurement_id`；`--compare` 只比较 `measurement_id` 相同的记录，tool 的不同 dataset 文件字节、dataset revision、predictions、执行器版本或 selected ids 标 not comparable
 
+后续：2026-11-12 的 [BFCL tool suite 扩到 multiple、live-simple 与 parallel 类别](2026-11-12-bfcl-category-expansion.md) 在 tool measurement_id 的 `"tool"` 后加入 category 段，并在 ledger tool 记录新增可选 `category`；本笔记中的旧 measurement 公式以新笔记为准。
+
 ## Problem
 
 `--run-all` 原先只聚合仓库内 suite，外部 BFCL tool suite 只能单独用 `--tool-suite` 跑，无法和 toy/real/shared/isolated/selection 放在同一份 summary 与 ledger 里；`--tool-suite --ledger` 被当作冲突拒绝。把 tool suite 直接塞进 `--run-all` 也不行：它依赖仓外数据与 predictions，缺失时既不能静默跳过，也不能把「没跑」写成 `C0`，否则会把未测量误读成候选失败。ledger 与 compare 还缺一个稳定的测量身份：旧可比性 key 只看 suite、case_count、候选集、fixture digest 与 orsi 版本，无法表达 tool 的 dataset revision、predictions 字节或 selected ids；不同 predictions 的 C1 -> C0 会被误报成 regression。

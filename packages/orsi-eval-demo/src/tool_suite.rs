@@ -1,22 +1,40 @@
-//! BFCL v3 simple tool-call smoke suite.
+//! BFCL v3 tool-call smoke suite (simple, multiple, live-simple, parallel).
 //!
-//! The module reads BFCL v3 simple questions and possible answers from a
+//! The module reads BFCL v3 questions and possible answers from a
 //! repository-external directory, reads saved candidate calls from a JSONL
 //! predictions file, and matches them in the Rust parent process. It does not
 //! call the official BFCL AST checker, run a model, or ship BFCL gold in this
 //! repository. The report therefore says `derived_expected_call_match`, never
 //! BFCL accuracy.
 //!
-//! Matching rules follow the official BFCL v3 simple AST checker at the parsed
-//! JSON value level:
+//! Four categories are supported through `--bfcl-category`: `simple` (the
+//! default, one function per question and one expected call), `multiple` (2-4
+//! question functions and exactly one expected call whose function is named by
+//! `possible_answer`), `live-simple` (single-function structure like
+//! `simple`, different file names and pin) and `parallel` (one question
+//! function and 2-8 expected calls in `possible_answer`). This matches the
+//! official BFCL v3 category shapes: official `multiple` also carries exactly
+//! one expected call and selects one expected function from the 2-4 question
+//! functions, so distractor functions are never matched; official `parallel`
+//! carries 2-8 expected calls and is checked without call order.
+//!
+//! Matching rules follow the official BFCL v3 AST checker at the parsed JSON
+//! value level:
 //! - the function name is the name declared by the question schema, matched
 //!   exactly or with dots converted to underscores (the official
 //!   `convert_func_name` form used by models that cannot carry dots); a short
 //!   `possible_answer` name is not accepted when the schema name differs;
+//! - for `multiple`, the `possible_answer` function name must exactly equal one
+//!   of the question function names (official `find_description` equality); for
+//!   `simple`/`live-simple`, the single question function is used and the
+//!   `possible_answer` dict key is ignored, exactly as the official
+//!   `simple_function_checker` ignores it;
 //! - each candidate argument is type checked against the schema (string,
 //!   integer, float, boolean, array/tuple, dict, any), including the official
 //!   int-to-float conversion for float parameters and the official variable
-//!   fallback (candidate type equals the first non-empty possible-answer type);
+//!   fallback (the first non-empty possible-answer type differs from the schema
+//!   type); when a parameter is a variable, the special string/dict/list
+//!   checkers are skipped and the candidate must equal an allowed value;
 //! - string values use the official `standardize_string` normalization
 //!   (remove spaces and `,./-_*^`, lowercase, single quotes to double quotes);
 //! - a `dict` parameter treats `possible_answer[param]` as per-key allowed-value
@@ -29,7 +47,16 @@
 //! - a missing optional parameter is allowed only when its alternatives include
 //!   the empty string; a missing required parameter always fails;
 //! - extra arguments fail;
-//! - exactly one candidate call is required (zero or several fail);
+//! - exactly one candidate call is required for `simple`/`multiple`/
+//!   `live-simple` (zero or several fail);
+//! - for `parallel`, the candidate call count must equal the expected call
+//!   count (2-8), and expected calls are consumed in `possible_answer` order:
+//!   each expected call takes the first still-unmatched candidate, in
+//!   prediction order, whose function name matches and whose arguments satisfy
+//!   the rules above. A later expected call cannot reuse a consumed candidate.
+//!   This is the official `parallel_function_checker_no_order` greedy form, not
+//!   a maximum bipartite matching, so combinations the official checker
+//!   rejects are rejected here too;
 //! - every normalization is recorded in `deviations`.
 //!
 //! Non-standard schema types (anything outside the official type mapping, for
@@ -37,24 +64,30 @@
 //! recursive matcher over the JSON domain, including numeric-string coercion.
 //! BFCL v3 simple uses only the official types.
 //!
-//! A case is inexpressible when no schema-valid expected call can be
-//! constructed from its alternatives (for example an empty alternatives array,
-//! or a required parameter with no usable value). Such cases are marked
-//! `expressible=false` and counted as derived-matcher reachability, not as an
-//! official dataset ceiling.
+//! A case is inexpressible when no schema-valid candidate call list can be
+//! constructed from its alternatives (for `parallel`, every expected call must
+//! be constructible). Such cases are marked `expressible=false` and counted as
+//! derived-matcher reachability, not as an official dataset ceiling.
 //!
 //! The matcher is not the official BFCL AST checker: it reads parsed JSON
-//! values, does not parse Python call text or match multiple functions, and the
-//! report therefore says `derived_expected_call_match`, never BFCL accuracy.
-//! It also reports a round-trip oracle (literal possible-answer calls) and a
+//! values, does not parse Python call text, and the report therefore says
+//! `derived_expected_call_match`, never BFCL accuracy. For `multiple` the
+//! matcher scope is the official one-expected-call selection
+//! (`matching_scope=expected_function_only`); distractor functions are not
+//! matched, exactly as in the official checker. For `parallel` the scope is the
+//! official no-order greedy selection (`parallel_no_order_greedy`). It also
+//! reports a round-trip oracle (literal possible-answer calls) and a
 //! schema-valid oracle (official-shaped calls) so the two interpretations can
-//! be compared instead of treating a literal round trip as coverage.
+//! be compared instead of treating a literal round trip as coverage; for
+//! `parallel` both oracles feed one candidate call per expected call and a case
+//! contributes its call count only when the whole call list passes.
 //!
 //! The data directory must resolve to a location outside this repository, and
-//! a `SHA256SUMS` sidecar (when present) must agree with the two files. The
-//! documented BFCL v3 simple revision and file hashes are pinned constants;
-//! a copy that does not match them is reported as unpinned and caveated rather
-//! than silently treated as the documented dataset.
+//! the questions, possible_answer and sidecar paths must not resolve into a
+//! repository either. A `SHA256SUMS` sidecar (when present) must agree with the
+//! two files. The documented BFCL revision and file hashes are pinned per
+//! category; a copy that does not match them is reported as unpinned and
+//! caveated rather than silently treated as the documented dataset.
 //!
 //! This is a single-turn suite with no anchor or transfer measurement, so the
 //! strongest claim is C1 (`gain > 0`). Zero (or negative) gain is C0.
@@ -71,7 +104,8 @@ use sha2::{Digest, Sha256};
 
 use crate::model::{ClaimGrade, Decision};
 
-pub const SCHEMA_VERSION: &str = "res0-tool-call-2";
+pub const SCHEMA_VERSION: &str = "res0-tool-call-3";
+/// Backwards-compatible name of the default (simple) dataset.
 pub const DATASET_NAME: &str = "BFCL v3 simple";
 pub const VERIFIER: &str = "derived_expected_call_match";
 pub const DEFAULT_GOLD_VISIBILITY: &str = "repo_external";
@@ -83,12 +117,12 @@ pub const CLAIM_SCOPE: &str = "tool_call_correctness_only";
 /// Evidence level recorded when the tool suite runs against external public
 /// BFCL data.
 pub const EVIDENCE_LEVEL: &str = "real_public_harness_smoke";
-/// Dataset file names and the documented BFCL v3 simple pin come from the
-/// shared [`crate::bfcl_pins`] module so `--fetch-bfcl` and `--tool-suite`
-/// cannot drift apart.
+/// Dataset file names and the documented BFCL v3 pins come from the shared
+/// [`crate::bfcl_pins`] module so `--fetch-bfcl` and `--tool-suite` cannot
+/// drift apart.
 pub use crate::bfcl_pins::{
-    ANSWERS_FILE, PINNED_POSSIBLE_ANSWER_SHA256, PINNED_QUESTIONS_SHA256, PINNED_REVISION,
-    QUESTIONS_FILE, SHA256SUMS_FILE,
+    ANSWERS_FILE, BfclCategory, PINNED_POSSIBLE_ANSWER_SHA256, PINNED_QUESTIONS_SHA256,
+    PINNED_REVISION, QUESTIONS_FILE, SHA256SUMS_FILE,
 };
 
 /// Optional dataset revision sidecars read from the `--bfcl-data` directory.
@@ -102,6 +136,9 @@ pub enum ToolSuiteError {
     GoldInsideRepository {
         path: PathBuf,
         repo_root: PathBuf,
+    },
+    GoldPathSymlink {
+        path: PathBuf,
     },
     FileMissing(PathBuf),
     NotAFile(PathBuf),
@@ -138,6 +175,8 @@ pub enum ToolSuiteError {
         line: usize,
         id: String,
         count: usize,
+        minimum: usize,
+        maximum: usize,
     },
     InvalidGroundTruth {
         path: PathBuf,
@@ -168,6 +207,7 @@ pub enum ToolSuiteError {
     },
     PinnedRevisionMismatch {
         path: PathBuf,
+        category: BfclCategory,
         expected: String,
         actual: String,
     },
@@ -190,9 +230,14 @@ impl fmt::Display for ToolSuiteError {
             ),
             Self::GoldInsideRepository { path, repo_root } => write!(
                 formatter,
-                "BFCL data directory resolves inside the repository ({} is under {}); keep gold outside the repo",
+                "BFCL data path resolves inside the repository ({} is under {}); keep gold outside the repo",
                 path.display(),
                 repo_root.display()
+            ),
+            Self::GoldPathSymlink { path } => write!(
+                formatter,
+                "BFCL data path is a symlink ({}); keep gold in a real directory outside the repository",
+                path.display()
             ),
             Self::FileMissing(path) => write!(
                 formatter,
@@ -239,11 +284,23 @@ impl fmt::Display for ToolSuiteError {
                 line,
                 id,
                 count,
-            } => write!(
-                formatter,
-                "case `{id}` at {}:{line} must declare exactly one function, found {count}",
-                path.display()
-            ),
+                minimum,
+                maximum,
+            } => {
+                if minimum == maximum {
+                    write!(
+                        formatter,
+                        "case `{id}` at {}:{line} must declare exactly {minimum} function(s), found {count}",
+                        path.display()
+                    )
+                } else {
+                    write!(
+                        formatter,
+                        "case `{id}` at {}:{line} must declare {minimum}..={maximum} functions, found {count}",
+                        path.display()
+                    )
+                }
+            }
             Self::InvalidGroundTruth {
                 path,
                 line,
@@ -290,11 +347,12 @@ impl fmt::Display for ToolSuiteError {
             ),
             Self::PinnedRevisionMismatch {
                 path,
+                category,
                 expected,
                 actual,
             } => write!(
                 formatter,
-                "dataset bytes in {} match the pinned BFCL v3 simple hashes but the revision sidecar says `{actual}` (expected `{expected}`)",
+                "dataset bytes in {} match the pinned BFCL v3 {category} hashes but the revision sidecar says `{actual}` (expected `{expected}`)",
                 path.display()
             ),
             Self::NoCases(path) => write!(
@@ -337,6 +395,13 @@ struct FunctionParameters {
     properties: BTreeMap<String, Value>,
     #[serde(default)]
     required: Vec<String>,
+}
+
+/// One parsed question before its possible answer is joined. `simple` and
+/// `live-simple` carry exactly one function; `multiple` carries 2-4 candidate
+/// functions, and the expected one is selected by name from the answer line.
+struct LoadedQuestion {
+    functions: Vec<FunctionDefinition>,
 }
 
 /// `ground_truth` is an array with exactly one single-function object.
@@ -417,7 +482,7 @@ impl ParameterSpec {
     }
 }
 
-/// One loaded BFCL simple case. Expected values stay in memory and are never
+/// One loaded BFCL case. Expected values stay in memory and are never
 /// serialized into the report or written into the repository.
 #[derive(Debug, Clone)]
 pub struct ToolCase {
@@ -426,19 +491,29 @@ pub struct ToolCase {
     /// matches this name (after dotted-to-underscore conversion), not the
     /// possibly shortened name in `possible_answer`.
     pub function_name: String,
-    /// Function name used by `possible_answer`; BFCL occasionally drops a
-    /// module prefix here, so it is kept for the literal round-trip oracle.
+    /// Function name used by `possible_answer`; BFCL sometimes writes a shortened
+    /// form here. It selects the expected function for `multiple` and feeds the
+    /// literal round-trip oracle; it is ignored for `simple`/`live-simple`, as
+    /// in the official simple checker. For `parallel` every expected call key
+    /// must equal the question schema name exactly, so this equals
+    /// [`Self::function_name`].
     pub answer_function_name: String,
     /// Declared schema for each parameter. Parameters missing here fall back
     /// to the derived recursive matcher.
     pub schema: BTreeMap<String, ParameterSpec>,
     pub required: Vec<String>,
+    /// The single expected call's parameter alternatives. Empty for `parallel`,
+    /// which carries [`Self::expected_calls`] instead.
     pub expected: BTreeMap<String, Vec<Value>>,
+    /// `parallel` only: 2-8 expected calls in `possible_answer` order, each a
+    /// parameter-to-alternatives map. `None` for the single-call categories.
+    pub expected_calls: Option<Vec<BTreeMap<String, Vec<Value>>>>,
 }
 
 /// The loaded BFCL question/answer pair plus file integrity labels.
 #[derive(Debug, Clone)]
 pub struct BfclDataset {
+    pub category: BfclCategory,
     pub cases: Vec<ToolCase>,
     pub revision: Option<String>,
     pub questions_sha256: String,
@@ -446,7 +521,7 @@ pub struct BfclDataset {
     /// `None` when no `SHA256SUMS` sidecar is present; `Some(true)` when the
     /// sidecar lists both required files and both hashes match.
     pub sha256sums_verified: Option<bool>,
-    /// Whether both file hashes equal the documented BFCL v3 simple pin.
+    /// Whether both file hashes equal the documented pin for this category.
     pub pin_verified: bool,
 }
 
@@ -517,8 +592,9 @@ pub struct ToolDatasetReport {
     pub pinned_revision: String,
     pub pinned_questions_sha256: String,
     pub pinned_possible_answer_sha256: String,
-    /// Dataset cases where a schema-valid expected call can be constructed
-    /// from the alternatives under the matcher's schema rules. This is a
+    /// Dataset cases where a schema-valid candidate call list can be
+    /// constructed from the alternatives under the matcher's schema rules (for
+    /// `parallel`, every expected call must be constructible). This is a
     /// derived-matcher expressibility count, not an official dataset ceiling.
     pub expressible_cases: usize,
 }
@@ -532,18 +608,21 @@ pub struct ToolSampleReport {
     pub ids: Vec<String>,
     /// Selected / available. A hash-selected subset is not a stratified sample.
     pub coverage: f64,
-    /// Selected cases with no constructible schema-valid expected call.
+    /// Selected cases with no constructible schema-valid candidate call list
+    /// (`parallel` requires every expected call to be constructible).
     pub inexpressible: usize,
-    /// Selected - inexpressible: cases reachable by some schema-valid expected
-    /// call under the derived matcher. Not an official ceiling.
+    /// Selected - inexpressible: cases reachable by some schema-valid
+    /// candidate call list under the derived matcher. Not an official ceiling.
     pub reachable: usize,
 }
 
 /// Two derived oracles over the whole dataset. `round_trip` feeds the literal
 /// possible-answer values and name back as a candidate; `official_valid` builds
 /// the schema-valid call (schema name, scalar dict values, per-key first
-/// allowed value). The counts measure matcher self-consistency and shape
-/// coverage, not model capability or official-checker agreement.
+/// allowed value). For `parallel` both feed one call per expected call and a
+/// case contributes its call count only when the whole list matches. The
+/// counts measure matcher self-consistency and shape coverage, not model
+/// capability or official-checker agreement.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ToolOracleReport {
     pub round_trip_passed: usize,
@@ -561,8 +640,10 @@ pub struct ToolCaseResult {
     pub function: String,
     pub calls: usize,
     pub passed: bool,
-    /// False when no schema-valid expected call can be constructed from the
-    /// alternatives (derived-matcher expressibility, not an official ceiling).
+    /// False when no schema-valid candidate call list can be constructed from
+    /// the alternatives (derived-matcher expressibility, not an official
+    /// ceiling). `parallel` is expressible only when every expected call is
+    /// constructible.
     pub expressible: bool,
     pub reasons: Vec<String>,
     pub deviations: Vec<String>,
@@ -571,6 +652,15 @@ pub struct ToolCaseResult {
 #[derive(Debug, Clone, Serialize)]
 pub struct ToolCallReport {
     pub schema_version: String,
+    /// Selected BFCL category: `simple`, `multiple`, `live-simple` or
+    /// `parallel`.
+    pub category: BfclCategory,
+    /// Matcher scope for this category. `multiple` reports
+    /// `expected_function_only`, the official one-expected-call selection
+    /// scope: one expected function out of 2-4, distractors ignored.
+    /// `parallel` reports `parallel_no_order_greedy`, the official
+    /// `parallel_function_checker_no_order` greedy scope.
+    pub matching_scope: String,
     pub dataset: ToolDatasetReport,
     pub sample: ToolSampleReport,
     pub oracle: ToolOracleReport,
@@ -592,10 +682,30 @@ pub struct ToolCallReport {
     pub results: Vec<ToolCaseResult>,
 }
 
-/// Load `BFCL_v3_simple.json` and `possible_answer/BFCL_v3_simple.json` from
-/// `data_dir`. Malformed JSONL, duplicate ids, mismatched answers and schema
-/// anomalies are typed errors, not panics.
+/// Load the default `simple` category: `BFCL_v3_simple.json` and
+/// `possible_answer/BFCL_v3_simple.json` from `data_dir`. Kept as the default
+/// entry point; `--run-all` continues to use it.
 pub fn load_dataset(data_dir: &Path) -> Result<BfclDataset, ToolSuiteError> {
+    load_dataset_for_category(data_dir, BfclCategory::Simple)
+}
+
+/// Load one BFCL category from `data_dir`, selecting that category's file
+/// names, revision and SHA-256 pins. Malformed JSONL, duplicate ids,
+/// mismatched answers and schema anomalies are typed errors, not panics.
+///
+/// `simple` and `live-simple` questions must declare exactly one function and
+/// the `possible_answer` function key is ignored, as in the official simple
+/// checker. `multiple` questions must declare 2-4 functions; `possible_answer`
+/// still carries exactly one single-function object and exactly one call,
+/// whose function name must exactly equal a question schema name and selects
+/// the expected function. Distractor functions are not matched. `parallel`
+/// questions must declare exactly one function; `possible_answer` carries 2-8
+/// single-function call objects, each naming that function exactly and keeping
+/// its own parameter alternatives.
+pub fn load_dataset_for_category(
+    data_dir: &Path,
+    category: BfclCategory,
+) -> Result<BfclDataset, ToolSuiteError> {
     let metadata = match fs::metadata(data_dir) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -613,8 +723,10 @@ pub fn load_dataset(data_dir: &Path) -> Result<BfclDataset, ToolSuiteError> {
     }
     ensure_gold_outside_repo(data_dir)?;
 
-    let questions_path = data_dir.join(QUESTIONS_FILE);
-    let answers_path = data_dir.join(ANSWERS_FILE);
+    let pin = category.pin();
+    let questions_path = data_dir.join(pin.questions_file);
+    let answers_path = data_dir.join(pin.answers_file);
+    ensure_data_children_outside_repo(data_dir, &questions_path, &answers_path)?;
     let questions_text = read_required_file(&questions_path)?;
     let answers_text = read_required_file(&answers_path)?;
     let questions_sha256 = sha256_hex(questions_text.as_bytes());
@@ -622,30 +734,33 @@ pub fn load_dataset(data_dir: &Path) -> Result<BfclDataset, ToolSuiteError> {
     let sha256sums_verified = verify_sha256sums(
         data_dir,
         &[
-            (QUESTIONS_FILE, &questions_sha256),
-            (ANSWERS_FILE, &possible_answer_sha256),
+            (pin.questions_file, &questions_sha256),
+            (pin.answers_file, &possible_answer_sha256),
         ],
     )?;
     let revision = read_revision(data_dir)?;
-    let pin_verified = pinned_hashes(&questions_sha256, &possible_answer_sha256);
-    if pin_verified && !pin_revision_consistent(revision.as_deref()) {
+    let pin_verified = pinned_hashes(category, &questions_sha256, &possible_answer_sha256);
+    if pin_verified && !pin_revision_consistent(category, revision.as_deref()) {
         return Err(ToolSuiteError::PinnedRevisionMismatch {
             path: data_dir.to_path_buf(),
-            expected: PINNED_REVISION.to_string(),
+            category,
+            expected: pin.revision.to_string(),
             actual: revision.unwrap_or_default(),
         });
     }
 
+    let (minimum, maximum) = category.function_count_range();
     let mut order = Vec::new();
-    let mut questions: HashMap<String, (usize, ToolCase)> = HashMap::new();
-    for (index, line) in parse_lines::<QuestionLine>(&questions_path, &questions_text)? {
-        let parsed = line;
-        if parsed.function.len() != 1 {
+    let mut questions: HashMap<String, LoadedQuestion> = HashMap::new();
+    for (index, parsed) in parse_lines::<QuestionLine>(&questions_path, &questions_text)? {
+        if parsed.function.len() < minimum || parsed.function.len() > maximum {
             return Err(ToolSuiteError::QuestionFunctionCount {
                 path: questions_path.clone(),
                 line: index,
                 id: parsed.id,
                 count: parsed.function.len(),
+                minimum,
+                maximum,
             });
         }
         if questions.contains_key(&parsed.id) {
@@ -655,34 +770,12 @@ pub fn load_dataset(data_dir: &Path) -> Result<BfclDataset, ToolSuiteError> {
                 id: parsed.id,
             });
         }
-        let function = &parsed.function[0];
-        let (mut required, schema) = match function.parameters.as_ref() {
-            Some(parameters) => (
-                parameters.required.clone(),
-                parameters
-                    .properties
-                    .iter()
-                    .map(|(name, spec)| (name.clone(), ParameterSpec::from_schema(spec)))
-                    .collect::<BTreeMap<_, _>>(),
-            ),
-            None => (Vec::new(), BTreeMap::new()),
-        };
-        required.sort();
-        required.dedup();
         order.push(parsed.id.clone());
         questions.insert(
-            parsed.id.clone(),
-            (
-                index,
-                ToolCase {
-                    id: parsed.id,
-                    function_name: function.name.clone(),
-                    answer_function_name: function.name.clone(),
-                    schema,
-                    required,
-                    expected: BTreeMap::new(),
-                },
-            ),
+            parsed.id,
+            LoadedQuestion {
+                functions: parsed.function,
+            },
         );
     }
 
@@ -690,7 +783,7 @@ pub fn load_dataset(data_dir: &Path) -> Result<BfclDataset, ToolSuiteError> {
         return Err(ToolSuiteError::NoCases(questions_path));
     }
 
-    let mut answers: HashMap<String, BTreeMap<String, Vec<Value>>> = HashMap::new();
+    let mut answers: HashMap<String, ToolCase> = HashMap::new();
     for (index, parsed) in parse_lines::<AnswerLine>(&answers_path, &answers_text)? {
         if answers.contains_key(&parsed.id) {
             return Err(ToolSuiteError::DuplicateAnswerId {
@@ -699,40 +792,9 @@ pub fn load_dataset(data_dir: &Path) -> Result<BfclDataset, ToolSuiteError> {
                 id: parsed.id,
             });
         }
-        if parsed.ground_truth.len() != 1 {
-            return Err(ToolSuiteError::InvalidGroundTruth {
-                path: answers_path.clone(),
-                line: index,
-                id: parsed.id,
-                message: format!(
-                    "expected exactly one single-function object, found {}",
-                    parsed.ground_truth.len()
-                ),
-            });
-        }
-        let mut entry = parsed.ground_truth.into_iter().next().unwrap_or_default();
-        if entry.len() != 1 {
-            return Err(ToolSuiteError::InvalidGroundTruth {
-                path: answers_path.clone(),
-                line: index,
-                id: parsed.id,
-                message: format!(
-                    "expected exactly one function object entry, found {}",
-                    entry.len()
-                ),
-            });
-        }
-        let Some((answer_function, expected)) = entry.pop_first() else {
-            return Err(ToolSuiteError::InvalidGroundTruth {
-                path: answers_path.clone(),
-                line: index,
-                id: parsed.id,
-                message: "missing function object".to_string(),
-            });
-        };
-        let Some((_question_line, case)) = questions.get_mut(&parsed.id) else {
-            // An answer without a question is dataset drift; refuse it rather
-            // than silently evaluating a partial join.
+        // An answer without a question is dataset drift; refuse it rather than
+        // silently evaluating a partial join.
+        let Some(question) = questions.get(&parsed.id) else {
             return Err(ToolSuiteError::InvalidGroundTruth {
                 path: answers_path.clone(),
                 line: index,
@@ -740,67 +802,41 @@ pub fn load_dataset(data_dir: &Path) -> Result<BfclDataset, ToolSuiteError> {
                 message: "no matching question id".to_string(),
             });
         };
-        // BFCL occasionally drops a module prefix in possible_answer. Accept
-        // that exact suffix form; any other mismatch is dataset drift.
-        let module_prefixed = case
-            .function_name
-            .strip_suffix(answer_function.as_str())
-            .is_some_and(|prefix| prefix.ends_with('.'));
-        if answer_function != case.function_name && !module_prefixed {
-            return Err(ToolSuiteError::InvalidGroundTruth {
-                path: answers_path.clone(),
-                line: index,
-                id: parsed.id,
-                message: format!(
-                    "function `{answer_function}` does not match question function `{}`",
-                    case.function_name
-                ),
-            });
-        }
-        // Matching uses the question schema name; the possible_answer name is
-        // kept only for the literal round-trip oracle.
-        case.answer_function_name = answer_function;
-        for parameter in expected.keys() {
-            if !case.schema.contains_key(parameter) {
-                return Err(ToolSuiteError::InvalidGroundTruth {
-                    path: answers_path.clone(),
-                    line: index,
-                    id: parsed.id,
-                    message: format!(
-                        "ground_truth parameter `{parameter}` is not declared in the function schema"
-                    ),
-                });
+        let case = match category {
+            BfclCategory::Parallel => load_parallel_case(
+                &answers_path,
+                index,
+                &parsed.id,
+                question,
+                parsed.ground_truth,
+            )?,
+            BfclCategory::Simple | BfclCategory::LiveSimple | BfclCategory::Multiple => {
+                load_single_call_case(
+                    &answers_path,
+                    index,
+                    &parsed.id,
+                    question,
+                    category,
+                    parsed.ground_truth,
+                )?
             }
-        }
-        for parameter in &case.required {
-            if !expected.contains_key(parameter) {
-                return Err(ToolSuiteError::RequiredWithoutExpected {
-                    path: answers_path.clone(),
-                    line: index,
-                    id: parsed.id,
-                    parameter: parameter.clone(),
-                });
-            }
-        }
-        answers.insert(parsed.id, expected);
+        };
+        answers.insert(parsed.id, case);
     }
 
     let mut cases = Vec::with_capacity(order.len());
     for id in order {
-        let Some((_, mut case)) = questions.remove(&id) else {
-            continue;
-        };
-        let Some(expected) = answers.remove(&id) else {
+        let Some(case) = answers.remove(&id) else {
             return Err(ToolSuiteError::AnswerMissing {
                 path: answers_path.clone(),
                 id,
             });
         };
-        case.expected = expected;
         cases.push(case);
     }
 
     Ok(BfclDataset {
+        category,
         cases,
         revision,
         questions_sha256,
@@ -808,6 +844,244 @@ pub fn load_dataset(data_dir: &Path) -> Result<BfclDataset, ToolSuiteError> {
         sha256sums_verified,
         pin_verified,
     })
+}
+
+/// Extract the declared schema and sorted required list from one question
+/// function. Shared by the single-call and parallel loaders so schema parsing
+/// exists once.
+fn function_schema(
+    function: &FunctionDefinition,
+) -> (Vec<String>, BTreeMap<String, ParameterSpec>) {
+    let (mut required, schema) = match function.parameters.as_ref() {
+        Some(parameters) => (
+            parameters.required.clone(),
+            parameters
+                .properties
+                .iter()
+                .map(|(name, spec)| (name.clone(), ParameterSpec::from_schema(spec)))
+                .collect::<BTreeMap<_, _>>(),
+        ),
+        None => (Vec::new(), BTreeMap::new()),
+    };
+    required.sort();
+    required.dedup();
+    (required, schema)
+}
+
+/// Reject expected parameters that are absent from the schema and required
+/// parameters with no expected alternatives. Every expected call of a
+/// `parallel` case is validated independently.
+fn validate_expected_parameters(
+    path: &Path,
+    line: usize,
+    id: &str,
+    schema: &BTreeMap<String, ParameterSpec>,
+    required: &[String],
+    expected: &BTreeMap<String, Vec<Value>>,
+) -> Result<(), ToolSuiteError> {
+    for parameter in expected.keys() {
+        if !schema.contains_key(parameter) {
+            return Err(ToolSuiteError::InvalidGroundTruth {
+                path: path.to_path_buf(),
+                line,
+                id: id.to_string(),
+                message: format!(
+                    "ground_truth parameter `{parameter}` is not declared in the function schema"
+                ),
+            });
+        }
+    }
+    for parameter in required {
+        if !expected.contains_key(parameter) {
+            return Err(ToolSuiteError::RequiredWithoutExpected {
+                path: path.to_path_buf(),
+                line,
+                id: id.to_string(),
+                parameter: parameter.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Load one `simple`/`multiple`/`live-simple` answer line: exactly one
+/// single-function object and exactly one expected call.
+fn load_single_call_case(
+    path: &Path,
+    line: usize,
+    id: &str,
+    question: &LoadedQuestion,
+    category: BfclCategory,
+    ground_truth: Vec<BTreeMap<String, BTreeMap<String, Vec<Value>>>>,
+) -> Result<ToolCase, ToolSuiteError> {
+    if ground_truth.len() != 1 {
+        return Err(ToolSuiteError::InvalidGroundTruth {
+            path: path.to_path_buf(),
+            line,
+            id: id.to_string(),
+            message: format!(
+                "expected exactly one single-function object, found {}",
+                ground_truth.len()
+            ),
+        });
+    }
+    let mut entry = ground_truth.into_iter().next().unwrap_or_default();
+    if entry.len() != 1 {
+        return Err(ToolSuiteError::InvalidGroundTruth {
+            path: path.to_path_buf(),
+            line,
+            id: id.to_string(),
+            message: format!(
+                "expected exactly one function object entry, found {}",
+                entry.len()
+            ),
+        });
+    }
+    let Some((answer_function, expected)) = entry.pop_first() else {
+        return Err(ToolSuiteError::InvalidGroundTruth {
+            path: path.to_path_buf(),
+            line,
+            id: id.to_string(),
+            message: "missing function object".to_string(),
+        });
+    };
+    // `simple`/`live-simple` have exactly one question function and the
+    // official checker ignores the `possible_answer` dict key, so the loader
+    // ignores it too. For `multiple`, the answer name selects the expected
+    // function among the 2-4 question functions and must match a question
+    // schema name exactly (`find_description` equality); distractor functions
+    // stay out of matching.
+    let Some(function_index) =
+        select_expected_function(&question.functions, &answer_function, category)
+    else {
+        return Err(ToolSuiteError::InvalidGroundTruth {
+            path: path.to_path_buf(),
+            line,
+            id: id.to_string(),
+            message: format!(
+                "function `{answer_function}` does not exactly match a question function"
+            ),
+        });
+    };
+    let function = &question.functions[function_index];
+    let (required, schema) = function_schema(function);
+    validate_expected_parameters(path, line, id, &schema, &required, &expected)?;
+    Ok(ToolCase {
+        id: id.to_string(),
+        function_name: function.name.clone(),
+        answer_function_name: answer_function,
+        schema,
+        required,
+        expected,
+        expected_calls: None,
+    })
+}
+
+/// Load one `parallel` answer line: 2-8 single-function call objects, each
+/// naming the single question function exactly and carrying its own parameter
+/// alternatives. The official `parallel_function_checker_no_order` matches each
+/// possible answer against the candidate list, so per-call alternatives are
+/// preserved instead of being merged.
+fn load_parallel_case(
+    path: &Path,
+    line: usize,
+    id: &str,
+    question: &LoadedQuestion,
+    ground_truth: Vec<BTreeMap<String, BTreeMap<String, Vec<Value>>>>,
+) -> Result<ToolCase, ToolSuiteError> {
+    if !(2..=8).contains(&ground_truth.len()) {
+        return Err(ToolSuiteError::InvalidGroundTruth {
+            path: path.to_path_buf(),
+            line,
+            id: id.to_string(),
+            message: format!(
+                "expected 2..=8 parallel call objects, found {}",
+                ground_truth.len()
+            ),
+        });
+    }
+    let Some(function) = question.functions.first() else {
+        return Err(ToolSuiteError::InvalidGroundTruth {
+            path: path.to_path_buf(),
+            line,
+            id: id.to_string(),
+            message: "question declares no function".to_string(),
+        });
+    };
+    let (required, schema) = function_schema(function);
+    let mut expected_calls = Vec::with_capacity(ground_truth.len());
+    for entry in ground_truth {
+        if entry.len() != 1 {
+            return Err(ToolSuiteError::InvalidGroundTruth {
+                path: path.to_path_buf(),
+                line,
+                id: id.to_string(),
+                message: format!(
+                    "expected exactly one function object entry per parallel call, found {}",
+                    entry.len()
+                ),
+            });
+        }
+        let Some((answer_function, expected)) = entry.into_iter().next() else {
+            return Err(ToolSuiteError::InvalidGroundTruth {
+                path: path.to_path_buf(),
+                line,
+                id: id.to_string(),
+                message: "missing function object".to_string(),
+            });
+        };
+        // Official `find_description` equality: the possible-answer key must be
+        // the question function name itself, with no suffix relaxation.
+        if answer_function != function.name {
+            return Err(ToolSuiteError::InvalidGroundTruth {
+                path: path.to_path_buf(),
+                line,
+                id: id.to_string(),
+                message: format!(
+                    "function `{answer_function}` does not exactly match the question function `{}`",
+                    function.name
+                ),
+            });
+        }
+        validate_expected_parameters(path, line, id, &schema, &required, &expected)?;
+        expected_calls.push(expected);
+    }
+    Ok(ToolCase {
+        id: id.to_string(),
+        function_name: function.name.clone(),
+        answer_function_name: function.name.clone(),
+        schema,
+        required,
+        expected: BTreeMap::new(),
+        expected_calls: Some(expected_calls),
+    })
+}
+
+/// Select the question function to score. `simple`/`live-simple` questions have
+/// exactly one function and the official checker ignores the
+/// `possible_answer` dict key, so its name is not consulted. `multiple` uses
+/// the answer key as the expected function name and requires exact equality
+/// with one question schema name (official `find_description`); zero or several
+/// matches are dataset drift. `parallel` has its own loader and never selects a
+/// function here.
+fn select_expected_function(
+    functions: &[FunctionDefinition],
+    answer_function: &str,
+    category: BfclCategory,
+) -> Option<usize> {
+    match category {
+        BfclCategory::Simple | BfclCategory::LiveSimple => (functions.len() == 1).then_some(0),
+        BfclCategory::Multiple => {
+            let exact: Vec<usize> = functions
+                .iter()
+                .enumerate()
+                .filter(|(_, function)| function.name == answer_function)
+                .map(|(index, _)| index)
+                .collect();
+            (exact.len() == 1).then(|| exact[0])
+        }
+        BfclCategory::Parallel => None,
+    }
 }
 
 /// Read a predictions JSONL file. A missing id means zero calls. An empty file
@@ -875,8 +1149,18 @@ pub fn select_ids<'a>(
     Ok(ranked.into_iter().take(sample).map(|(_, id)| id).collect())
 }
 
-/// Match one case against candidate calls.
+/// Match one case against candidate calls. Single-call categories require
+/// exactly one call; `parallel` requires exactly as many calls as expected and
+/// consumes them in possible-answer order with the official no-order greedy
+/// rule.
 pub fn match_case(case: &ToolCase, calls: &[ToolCall]) -> MatchOutcome {
+    match &case.expected_calls {
+        Some(expected_calls) => match_parallel_case(case, expected_calls, calls),
+        None => match_single_call_case(case, calls),
+    }
+}
+
+fn match_single_call_case(case: &ToolCase, calls: &[ToolCall]) -> MatchOutcome {
     let mut outcome = MatchOutcome::default();
     if calls.len() != 1 {
         outcome.reasons.push(format!(
@@ -901,16 +1185,94 @@ pub fn match_case(case: &ToolCase, calls: &[ToolCall]) -> MatchOutcome {
                 .to_string(),
         );
     }
+    match_expected_arguments(case, &case.expected, call, &mut outcome);
+    outcome.passed = outcome.reasons.is_empty();
+    outcome
+}
 
+/// Official `parallel_function_checker_no_order` greedy semantics: the
+/// candidate count must equal the possible-answer count; expected calls are
+/// consumed in their own order, and each takes the first still-unmatched
+/// candidate (in prediction order) whose function name matches and whose
+/// arguments match. This is deliberately not a maximum bipartite matching:
+/// an earlier expected call may consume the only candidate that a later
+/// expected call could accept, and the official checker then fails.
+fn match_parallel_case(
+    case: &ToolCase,
+    expected_calls: &[BTreeMap<String, Vec<Value>>],
+    calls: &[ToolCall],
+) -> MatchOutcome {
+    let mut outcome = MatchOutcome::default();
+    if calls.len() != expected_calls.len() {
+        outcome.reasons.push(format!(
+            "expected {} candidate calls (one per expected call), found {}",
+            expected_calls.len(),
+            calls.len()
+        ));
+        return outcome;
+    }
+    let mut matched = vec![false; calls.len()];
+    for (expected_index, expected) in expected_calls.iter().enumerate() {
+        let mut chosen: Option<(usize, MatchOutcome)> = None;
+        for (candidate_index, call) in calls.iter().enumerate() {
+            if matched[candidate_index] {
+                continue;
+            }
+            if !function_name_matches(&call.name, &case.function_name) {
+                continue;
+            }
+            let mut candidate_outcome = MatchOutcome::default();
+            match_expected_arguments(case, expected, call, &mut candidate_outcome);
+            candidate_outcome.passed = candidate_outcome.reasons.is_empty();
+            if candidate_outcome.passed {
+                chosen = Some((candidate_index, candidate_outcome));
+                break;
+            }
+        }
+        match chosen {
+            Some((candidate_index, candidate_outcome)) => {
+                matched[candidate_index] = true;
+                if calls[candidate_index].name != case.function_name {
+                    outcome.deviations.push(format!(
+                        "expected call {}: function name matched by dotted-to-underscore normalization (official convert_func_name form)",
+                        expected_index + 1
+                    ));
+                }
+                outcome
+                    .deviations
+                    .extend(candidate_outcome.deviations.into_iter().map(|deviation| {
+                        format!("expected call {}: {deviation}", expected_index + 1)
+                    }));
+            }
+            None => outcome.reasons.push(format!(
+                "expected call {} of {} for function `{}` has no unmatched candidate with matching arguments",
+                expected_index + 1,
+                expected_calls.len(),
+                case.function_name
+            )),
+        }
+    }
+    outcome.passed = outcome.reasons.is_empty();
+    outcome
+}
+
+/// Apply the per-parameter rules of one expected call to one candidate call.
+/// Reasons never quote expected values; they name parameters only.
+fn match_expected_arguments(
+    case: &ToolCase,
+    expected: &BTreeMap<String, Vec<Value>>,
+    call: &ToolCall,
+    outcome: &mut MatchOutcome,
+) {
     for argument in call.arguments.keys() {
-        if !case.expected.contains_key(argument) {
+        if !expected.contains_key(argument) {
             outcome
                 .reasons
                 .push(format!("unexpected argument: `{argument}`"));
         }
     }
 
-    for (parameter, alternatives) in &case.expected {
+    for (parameter, alternatives) in expected {
         match call.arguments.get(parameter) {
             Some(value) => {
                 let spec = case.schema.get(parameter).copied();
@@ -939,9 +1301,6 @@ pub fn match_case(case: &ToolCase, calls: &[ToolCall]) -> MatchOutcome {
             }
         }
     }
-
-    outcome.passed = outcome.reasons.is_empty();
-    outcome
 }
 
 /// The official `convert_func_name` replaces dots with underscores for models
@@ -957,7 +1316,8 @@ fn underscore_function_name(expected: &str) -> String {
 }
 
 /// Evaluate the selected cases. `baseline` is the no-call prediction, so it
-/// fails every simple case (exactly one call is required).
+/// fails every case (single-call categories require one call; `parallel`
+/// requires a non-empty call list whose count equals the expected calls).
 pub fn run(
     dataset: &BfclDataset,
     predictions: &Predictions,
@@ -994,7 +1354,7 @@ pub fn run(
                 .get(id.as_str())
                 .copied()
                 .ok_or_else(|| ToolSuiteError::AnswerMissing {
-                    path: PathBuf::from(QUESTIONS_FILE),
+                    path: PathBuf::from(dataset.category.pin().questions_file),
                     id: id.clone(),
                 })?;
         let expressible = case_expressible(case);
@@ -1044,44 +1404,50 @@ pub fn run(
         .filter(|case| case_expressible(case))
         .count();
     let oracle = oracle_report(dataset);
-    let mut caveat_list = caveats();
+    let mut caveat_list = caveats(dataset.category);
     caveat_list.push(format!(
-        "derived-matcher reachability: {expressible_cases} of {available} dataset cases and {}/{} selected cases have a constructible schema-valid expected call; {} selected case(s) have no such call. This count is derived from possible_answer under this matcher's schema rules, not an official dataset ceiling, and an all-expressible dataset is not by itself evidence of matcher quality",
+        "derived-matcher reachability: {expressible_cases} of {available} dataset cases and {}/{} selected cases have constructible schema-valid expected call(s) (every expected call when a case carries several); {} selected case(s) have none. This count is derived from possible_answer under this matcher's schema rules, not an official dataset ceiling, and an all-expressible dataset is not by itself evidence of matcher quality",
         results.len() - inexpressible,
         ids.len(),
         inexpressible
     ));
     caveat_list.push(format!(
-        "derived oracle self-check over all {available} dataset cases: literal round-trip calls passed {}/{} and schema-valid derived calls passed {}/{}; {}/{} cases disagree between the two interpretations. This measures matcher self-consistency and possible-answer shape coverage, not model capability and not agreement with the official Python checker",
+        "derived oracle self-check over all {available} dataset cases ({} expected calls; single-call categories contribute one per case): literal round-trip candidates passed {}/{} expected calls and schema-valid derived candidates passed {}/{} expected calls; a case contributes its call count only when its whole candidate call list passes, so partial matches never count. {}/{} cases disagree between the two interpretations. This measures matcher self-consistency and possible-answer shape coverage, not model capability and not agreement with the official Python checker",
+        oracle.round_trip_total,
         oracle.round_trip_passed,
         oracle.round_trip_total,
         oracle.official_valid_passed,
         oracle.official_valid_total,
         oracle.semantic_mismatch_cases,
-        oracle.round_trip_total
+        available
     ));
+    let pin = dataset.category.pin();
     if dataset.pin_verified {
         caveat_list.push(format!(
-            "dataset bytes match the pinned BFCL v3 simple revision {PINNED_REVISION} (questions {PINNED_QUESTIONS_SHA256}, possible answers {PINNED_POSSIBLE_ANSWER_SHA256})"
+            "dataset bytes match the pinned BFCL v3 {} revision {} (questions {}, possible answers {})",
+            dataset.category, pin.revision, pin.questions_sha256, pin.answers_sha256
         ));
     } else {
         caveat_list.push(format!(
-            "dataset bytes do not match the pinned BFCL v3 simple revision {PINNED_REVISION} (pinned questions {PINNED_QUESTIONS_SHA256}, possible answers {PINNED_POSSIBLE_ANSWER_SHA256}); treat this as an unpinned copy, not the documented dataset"
+            "dataset bytes do not match the pinned BFCL v3 {} revision {} (pinned questions {}, possible answers {}); treat this as an unpinned copy, not the documented dataset",
+            dataset.category, pin.revision, pin.questions_sha256, pin.answers_sha256
         ));
     }
 
     Ok(ToolCallReport {
         schema_version: SCHEMA_VERSION.to_string(),
+        category: dataset.category,
+        matching_scope: dataset.category.matching_scope().to_string(),
         dataset: ToolDatasetReport {
-            name: DATASET_NAME.to_string(),
+            name: dataset.category.dataset_name().to_string(),
             revision: dataset.revision.clone(),
             questions_sha256: dataset.questions_sha256.clone(),
             possible_answer_sha256: dataset.possible_answer_sha256.clone(),
             sha256sums_verified: dataset.sha256sums_verified,
             pin_verified: dataset.pin_verified,
-            pinned_revision: PINNED_REVISION.to_string(),
-            pinned_questions_sha256: PINNED_QUESTIONS_SHA256.to_string(),
-            pinned_possible_answer_sha256: PINNED_POSSIBLE_ANSWER_SHA256.to_string(),
+            pinned_revision: pin.revision.to_string(),
+            pinned_questions_sha256: pin.questions_sha256.to_string(),
+            pinned_possible_answer_sha256: pin.answers_sha256.to_string(),
             expressible_cases,
         },
         sample: ToolSampleReport {
@@ -1113,25 +1479,29 @@ pub fn run(
 }
 
 /// Derived oracles over the whole dataset. `round_trip` feeds the literal
-/// possible-answer value and name back as a candidate; `official_valid` builds
-/// the schema-valid call (schema name and per-key allowed values). Neither
+/// possible-answer values and name back as the candidate call list;
+/// `official_valid` builds the schema-valid call list (schema name and per-key
+/// allowed values). A case contributes its expected-call count only when the
+/// whole list matches, so `parallel` partial success never counts. Neither
 /// oracle is the official checker.
 fn oracle_report(dataset: &BfclDataset) -> ToolOracleReport {
+    let expected_call_total: usize = dataset.cases.iter().map(expected_call_count).sum();
     let mut report = ToolOracleReport {
-        round_trip_total: dataset.cases.len(),
-        official_valid_total: dataset.cases.len(),
+        round_trip_total: expected_call_total,
+        official_valid_total: expected_call_total,
         ..ToolOracleReport::default()
     };
     for case in &dataset.cases {
-        let round_trip_passed = literal_call(case)
-            .is_some_and(|call| match_case(case, std::slice::from_ref(&call)).passed);
-        let official_valid_passed = canonical_official_call(case)
-            .is_some_and(|call| match_case(case, std::slice::from_ref(&call)).passed);
+        let call_count = expected_call_count(case);
+        let round_trip_passed =
+            literal_calls(case).is_some_and(|calls| match_case(case, &calls).passed);
+        let official_valid_passed =
+            canonical_official_calls(case).is_some_and(|calls| match_case(case, &calls).passed);
         if round_trip_passed {
-            report.round_trip_passed += 1;
+            report.round_trip_passed += call_count;
         }
         if official_valid_passed {
-            report.official_valid_passed += 1;
+            report.official_valid_passed += call_count;
         }
         if round_trip_passed != official_valid_passed {
             report.semantic_mismatch_cases += 1;
@@ -1140,14 +1510,26 @@ fn oracle_report(dataset: &BfclDataset) -> ToolOracleReport {
     report
 }
 
+/// Number of expected calls in a case: 1 for the single-call categories, the
+/// stored length for `parallel`.
+fn expected_call_count(case: &ToolCase) -> usize {
+    case.expected_calls
+        .as_ref()
+        .map_or(1, |expected_calls| expected_calls.len())
+}
+
 /// Fixed caveats that keep the claim inside C1 and out of BFCL/Agent/RSI
-/// territory. Dynamic caveats (dataset pin, derived-matcher reachability and
-/// the derived oracle self-check) are appended by [`run`].
-pub fn caveats() -> Vec<String> {
-    vec![
+/// territory. The category-specific matcher scope is stated explicitly.
+/// Dynamic caveats (dataset pin, derived-matcher reachability and the derived
+/// oracle self-check) are appended by [`run`].
+pub fn caveats(category: BfclCategory) -> Vec<String> {
+    let scope = category.matching_scope();
+    let mut caveats = vec![
         "gold lives outside the repository (gold_visibility=repo_external); the repo stores no BFCL question text or possible-answer values".to_string(),
         "verifier is derived_expected_call_match in the Rust parent process, not the official BFCL AST checker; the report is not BFCL accuracy and is not leaderboard comparable".to_string(),
-        "matcher scope: parsed JSON values, single-function simple cases only; official-semantics rules implemented include schema type checking (with int-to-float conversion for float parameters and the variable fallback), standardize_string, dict per-key allowed values, list-of-dicts per-key matching, and schema-name matching with the dotted-to-underscore convert_func_name form. Not implemented: Python/Java/JS call-text parsing, multiple/parallel function matching, per-model underscore_to_dot policy, recursive per-key matching inside nested dict values, and nested type checks deeper than the official one-level items.type check. Numeric-string coercion is not applied to standard BFCL schema types; it remains only in the fallback for non-standard/unknown schema types".to_string(),
+        format!(
+            "matcher scope: parsed JSON values with matching_scope={scope}; official-semantics rules implemented include schema type checking (with int-to-float conversion for float parameters and the official variable fallback keyed on possible-answer type versus schema type), standardize_string, dict per-key allowed values, list-of-dicts per-key matching, schema-name matching with the dotted-to-underscore convert_func_name form, exact possible_answer function-name selection for multiple, ignoring the possible_answer function key for simple/live-simple as the official simple checker does, and the official parallel_function_checker_no_order greedy (candidate-count equality plus possible-answer-order consumption of the first unmatched candidate). Not implemented: Python/Java/JS call-text parsing, per-model underscore_to_dot policy, recursive per-key matching inside nested dict values, and nested type checks deeper than the official one-level items.type check. Numeric-string coercion is not applied to standard BFCL schema types; it remains only in the fallback for non-standard/unknown schema types"
+        ),
         "false-accept directions: any schema name with dots also accepts the underscored form regardless of model policy; non-standard schema types (for example `object` or union type arrays) use the earlier permissive recursive matcher; missing optional parameters are excused by an empty-string alternative exactly as the official checker does, but predictions are already-parsed JSON rather than validated call text".to_string(),
         "false-reject directions: predictions that use the short possible_answer name instead of the question schema name are rejected, as the official checker rejects them; call text that the official parser would repair is not parsed; the official checker's per-model function-name policy is not modeled".to_string(),
         "single-turn tool-call smoke: anchor and transfer are NOT_RUN, so C2/C3 are unavailable by construction".to_string(),
@@ -1156,8 +1538,25 @@ pub fn caveats() -> Vec<String> {
         "the candidate author had same-UID read access to the external gold, and the deterministic sampling ids are computable from the dataset, so a saved or hand-written candidate could target the selected ids; the score is not contamination-resistant".to_string(),
         "the dataset is public with no sealed split (contamination_status=public_no_sealed)".to_string(),
         "BFCL's Hugging Face dataset card declares Apache-2.0, but redistribution and legal review remain an open gap; keep the data outside the repo".to_string(),
-        "sampling is deterministic by sha256(id + 0x00 + decimal seed): the id bytes, one zero byte, then the seed rendered as a decimal string; it is not stratified by difficulty, so do not extrapolate the subset match rate to the 400-case simple set or the full BFCL leaderboard".to_string(),
-    ]
+        format!(
+            "sampling is deterministic by sha256(id + 0x00 + decimal seed): the id bytes, one zero byte, then the seed rendered as a decimal string; it is not stratified by difficulty, so do not extrapolate the subset match rate to the full BFCL v3 {category} set or the full BFCL leaderboard"
+        ),
+    ];
+    match category {
+        BfclCategory::Simple => caveats.push(
+            "matching_scope=single_function: simple questions declare exactly one function and exactly one expected call; the possible_answer function key is ignored, as in the official simple checker".to_string(),
+        ),
+        BfclCategory::Multiple => caveats.push(
+            "matching_scope=expected_function_only: official BFCL v3 multiple carries exactly one expected call and requires exactly one model call; the matcher selects the question function whose schema name exactly equals the possible_answer key, ignores distractor functions, and still requires exactly one candidate call. This is the official multiple selection behavior, not a full BFCL leaderboard score".to_string(),
+        ),
+        BfclCategory::LiveSimple => caveats.push(
+            "matching_scope=single_function_live: live-simple questions use the same single-function, one-call structure as simple, ignore the possible_answer function key as the official simple checker does, and are later user-contributed public data rather than a sealed split".to_string(),
+        ),
+        BfclCategory::Parallel => caveats.push(
+            "matching_scope=parallel_no_order_greedy: this is a derived implementation of the official BFCL parallel_function_checker_no_order semantics (candidate count equality, possible-answer-order greedy consumption of the first unmatched candidate whose function name and arguments match), not the official AST checker, not a BFCL leaderboard score, and not Agent/model capability or RSI evidence. The BFCL v3 parallel dataset itself carries 2-8 expected calls per case and the loader rejects cases outside that range; the official checker code only requires the candidate count to equal the possible-answer count and does not enforce 2-8. Every expected call key must exactly equal the single question function name; a candidate may still use the dotted-to-underscore convert_func_name form. This greedy order is intentional: a maximum bipartite matching would accept call lists the official checker rejects".to_string(),
+        ),
+    }
+    caveats
 }
 
 /// Match one candidate argument using the official checker semantics for
@@ -1255,7 +1654,7 @@ impl MatchNotes {
         }
         if self.variable {
             deviations.push(format!(
-                "argument `{parameter}`: matched as a variable (candidate type equals possible-answer type, not schema type)"
+                "argument `{parameter}`: matched as a variable (possible-answer type differs from the schema type; special string/dict/list checkers skipped)"
             ));
         }
         deviations
@@ -1272,17 +1671,31 @@ fn official_parameter_matches(
     let expected_kind = spec.kind.expected_kind()?;
     let candidate_kind = JsonKind::of(candidate);
     let possible_kind = possible_answer_kind(alternatives);
-    let mut notes = MatchNotes::default();
+    // Official `type_checker`: a parameter is a variable whenever the first
+    // non-empty possible-answer type differs from the schema type, regardless
+    // of the candidate type. Variable parameters skip the special
+    // string/dict/list checkers and only compare against allowed values.
+    let is_variable = possible_kind.is_some_and(|kind| kind != expected_kind);
+    let mut notes = MatchNotes {
+        variable: is_variable,
+        ..MatchNotes::default()
+    };
     if candidate_kind == expected_kind {
         // Exact type match; nested checks run below.
     } else if spec.kind == SchemaType::Float && candidate_kind == JsonKind::Integer {
         // The official checker converts int to float for float parameters.
         notes.int_as_float = true;
     } else if possible_kind == Some(candidate_kind) {
-        // The official checker treats a candidate whose type matches the
-        // possible answer (but not the schema) as a variable.
+        // The candidate matches the possible-answer type instead of the schema.
         notes.variable = true;
     } else {
+        return None;
+    }
+
+    if matches!(spec.kind, SchemaType::Array | SchemaType::Tuple)
+        && candidate_kind == expected_kind
+        && !nested_type_ok(candidate, alternatives, spec.item_kind)
+    {
         return None;
     }
 
@@ -1296,12 +1709,7 @@ fn official_parameter_matches(
         SchemaType::Array | SchemaType::Tuple if spec.item_kind == Some(SchemaType::Dict) => {
             list_dict_matches(candidate, alternatives)
         }
-        SchemaType::Array | SchemaType::Tuple => {
-            if !nested_type_ok(candidate, alternatives, spec.item_kind) {
-                return None;
-            }
-            list_matches(candidate, alternatives)
-        }
+        SchemaType::Array | SchemaType::Tuple => list_matches(candidate, alternatives),
         SchemaType::Integer | SchemaType::Float | SchemaType::Boolean => {
             value_in_alternatives(candidate, alternatives).then_some(MatchNotes::default())
         }
@@ -1338,8 +1746,10 @@ fn nested_type_ok(
         return false;
     };
     for alternative in alternatives {
-        let Value::Array(expected_items) = alternative else {
-            continue;
+        let expected_items: &[Value] = match alternative {
+            Value::Array(expected_items) => expected_items,
+            Value::String(text) if text.is_empty() => &[],
+            _ => continue,
         };
         let possible_item_kind = possible_answer_kind(expected_items);
         if items.iter().all(|item| {
@@ -1503,13 +1913,17 @@ fn dict_value_matches(value: &Value, allowed: &[Value]) -> Option<MatchNotes> {
 }
 
 /// Official `list_dict_checker`: same length and per-element dict semantics.
+/// An empty-string alternative is iterated as an empty list by the official
+/// checker (`range(len(""))` is empty), so it matches a candidate `[]`.
 fn list_dict_matches(candidate: &Value, alternatives: &[Value]) -> Option<MatchNotes> {
     let Value::Array(items) = candidate else {
         return None;
     };
     for alternative in alternatives {
-        let Value::Array(expected_items) = alternative else {
-            continue;
+        let expected_items: &[Value] = match alternative {
+            Value::Array(expected_items) => expected_items,
+            Value::String(text) if text.is_empty() => &[],
+            _ => continue,
         };
         if items.len() != expected_items.len() {
             continue;
@@ -1539,13 +1953,18 @@ fn list_dict_matches(candidate: &Value, alternatives: &[Value]) -> Option<MatchN
 
 /// Official `list_checker`: compare the whole list, standardizing string
 /// elements on both sides. Nested containers compare with Python equality.
+/// An empty-string alternative is iterated as an empty list by the official
+/// checker (`range(len(""))` is empty), so it matches a candidate `[]`; this is
+/// how the pinned parallel data encodes an optional array with no value.
 fn list_matches(candidate: &Value, alternatives: &[Value]) -> Option<MatchNotes> {
     let Value::Array(items) = candidate else {
         return None;
     };
     for alternative in alternatives {
-        let Value::Array(expected) = alternative else {
-            continue;
+        let expected: &[Value] = match alternative {
+            Value::Array(expected) => expected,
+            Value::String(text) if text.is_empty() => &[],
+            _ => continue,
         };
         if items.len() != expected.len() {
             continue;
@@ -1726,12 +2145,33 @@ fn is_empty_string(value: &Value) -> bool {
     matches!(value, Value::String(text) if text.is_empty())
 }
 
-/// Literal round-trip oracle: the possible-answer function name and the first
+/// Literal round-trip oracle for the whole case: one candidate call per
+/// expected call, using the possible-answer function name and the first
 /// non-empty alternative for every parameter. This is the shape a reader gets
 /// by copying `possible_answer` verbatim; it is not necessarily schema-valid.
-fn literal_call(case: &ToolCase) -> Option<ToolCall> {
+fn literal_calls(case: &ToolCase) -> Option<Vec<ToolCall>> {
+    match &case.expected_calls {
+        Some(expected_calls) => expected_calls
+            .iter()
+            .map(|expected| {
+                literal_call(expected, &case.required, case.answer_function_name.as_str())
+            })
+            .collect(),
+        None => Some(vec![literal_call(
+            &case.expected,
+            &case.required,
+            case.answer_function_name.as_str(),
+        )?]),
+    }
+}
+
+fn literal_call(
+    expected: &BTreeMap<String, Vec<Value>>,
+    required: &[String],
+    function_name: &str,
+) -> Option<ToolCall> {
     let mut arguments = BTreeMap::new();
-    for (parameter, alternatives) in &case.expected {
+    for (parameter, alternatives) in expected {
         match alternatives
             .iter()
             .find(|alternative| !is_empty_string(alternative))
@@ -1740,7 +2180,7 @@ fn literal_call(case: &ToolCase) -> Option<ToolCall> {
                 arguments.insert(parameter.clone(), value.clone());
             }
             None => {
-                if case.required.contains(parameter) {
+                if required.contains(parameter) {
                     // A required parameter whose only alternative is the empty
                     // string is still expressible for a string-like schema: the
                     // empty string is a value, not only an omission marker.
@@ -1753,17 +2193,31 @@ fn literal_call(case: &ToolCase) -> Option<ToolCall> {
         }
     }
     Some(ToolCall {
-        name: case.answer_function_name.clone(),
+        name: function_name.to_string(),
         arguments,
     })
 }
 
-/// Schema-valid derived oracle: the question schema name and, for dict and
+/// Schema-valid derived oracle for the whole case: one candidate call per
+/// expected call, using the question schema name and, for dict and
 /// list-of-dicts parameters, one scalar value per allowed key instead of the
 /// per-key allowed-value lists themselves.
-fn canonical_official_call(case: &ToolCase) -> Option<ToolCall> {
+fn canonical_official_calls(case: &ToolCase) -> Option<Vec<ToolCall>> {
+    match &case.expected_calls {
+        Some(expected_calls) => expected_calls
+            .iter()
+            .map(|expected| canonical_official_call(case, expected))
+            .collect(),
+        None => Some(vec![canonical_official_call(case, &case.expected)?]),
+    }
+}
+
+fn canonical_official_call(
+    case: &ToolCase,
+    expected: &BTreeMap<String, Vec<Value>>,
+) -> Option<ToolCall> {
     let mut arguments = BTreeMap::new();
-    for (parameter, alternatives) in &case.expected {
+    for (parameter, alternatives) in expected {
         let spec = case.schema.get(parameter).copied().unwrap_or_default();
         match canonical_value(spec, alternatives) {
             Some(value) => {
@@ -1819,9 +2273,9 @@ fn canonical_value(spec: ParameterSpec, alternatives: &[Value]) -> Option<Value>
     if preferred.is_some() {
         return preferred;
     }
-    // Scalars and plain arrays may fall back to a variable-shaped value: a
-    // candidate whose type equals the possible-answer type passes the official
-    // type checker. Dict-shaped values must be constructible per key.
+    // Scalars and plain arrays may fall back to a variable-shaped value: when the
+    // first non-empty possible-answer type differs from the schema type, the
+    // official checker skips the special checkers and compares allowed values.
     if spec.kind == SchemaType::Dict
         || (matches!(spec.kind, SchemaType::Array | SchemaType::Tuple)
             && spec.item_kind == Some(SchemaType::Dict))
@@ -1878,11 +2332,11 @@ fn canonical_list_of_dicts(value: &Value) -> Option<Value> {
     Some(Value::Array(items))
 }
 
-/// Whether a schema-valid expected call can be constructed from the
-/// alternatives. This is derived-matcher reachability, not an official dataset
-/// ceiling.
+/// Whether a schema-valid candidate call list can be constructed from the
+/// alternatives: for `parallel`, every expected call must be constructible.
+/// This is derived-matcher reachability, not an official dataset ceiling.
 fn case_expressible(case: &ToolCase) -> bool {
-    canonical_official_call(case).is_some()
+    canonical_official_calls(case).is_some()
 }
 
 fn ensure_gold_outside_repo(data_dir: &Path) -> Result<(), ToolSuiteError> {
@@ -1897,6 +2351,61 @@ fn ensure_gold_outside_repo(data_dir: &Path) -> Result<(), ToolSuiteError> {
         });
     }
     Ok(())
+}
+
+/// A data directory outside the repository can still reach gold through a
+/// child symlink. Resolve every file the loader will read, reject paths that
+/// land in a repository, and reject a symlinked `possible_answer` directory
+/// (the fetch path already forbids one).
+fn ensure_data_children_outside_repo(
+    data_dir: &Path,
+    questions_path: &Path,
+    answers_path: &Path,
+) -> Result<(), ToolSuiteError> {
+    if let Some(parent) = answers_path.parent()
+        && parent != data_dir
+    {
+        match fs::symlink_metadata(parent) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(ToolSuiteError::GoldPathSymlink {
+                    path: parent.to_path_buf(),
+                });
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(source) => {
+                return Err(ToolSuiteError::Io {
+                    path: parent.to_path_buf(),
+                    source,
+                });
+            }
+        }
+    }
+    ensure_path_outside_repo(questions_path)?;
+    ensure_path_outside_repo(answers_path)?;
+    for name in [SHA256SUMS_FILE, REVISION_SIDECARS[0], REVISION_SIDECARS[1]] {
+        ensure_path_outside_repo(&data_dir.join(name))?;
+    }
+    Ok(())
+}
+
+fn ensure_path_outside_repo(path: &Path) -> Result<(), ToolSuiteError> {
+    match fs::canonicalize(path) {
+        Ok(resolved) => {
+            if let Some(repo_root) = crate::repo_guard::containing_repository(&resolved) {
+                return Err(ToolSuiteError::GoldInsideRepository {
+                    path: resolved,
+                    repo_root,
+                });
+            }
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(ToolSuiteError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
 }
 
 /// Verify an optional `SHA256SUMS` sidecar against the bytes just read. A
@@ -2043,15 +2552,19 @@ fn sha256_hex(bytes: &[u8]) -> String {
     hex_digest(&digest)
 }
 
-fn pinned_hashes(questions_sha256: &str, possible_answer_sha256: &str) -> bool {
-    questions_sha256 == PINNED_QUESTIONS_SHA256
-        && possible_answer_sha256 == PINNED_POSSIBLE_ANSWER_SHA256
+fn pinned_hashes(
+    category: BfclCategory,
+    questions_sha256: &str,
+    possible_answer_sha256: &str,
+) -> bool {
+    let pin = category.pin();
+    questions_sha256 == pin.questions_sha256 && possible_answer_sha256 == pin.answers_sha256
 }
 
 /// A missing revision sidecar is allowed even when the bytes match the pin;
-/// any supplied revision must equal the documented revision.
-fn pin_revision_consistent(revision: Option<&str>) -> bool {
-    revision.is_none_or(|revision| revision == PINNED_REVISION)
+/// any supplied revision must equal that category's documented revision.
+fn pin_revision_consistent(category: BfclCategory, revision: Option<&str>) -> bool {
+    revision.is_none_or(|revision| revision == category.pin().revision)
 }
 
 fn hex_digest(digest: &[u8]) -> String {
@@ -2063,16 +2576,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pinned_hashes_and_revision_are_enforced() {
-        assert!(pinned_hashes(
+    fn pinned_hashes_and_revision_are_enforced_per_category() {
+        for category in [
+            BfclCategory::Simple,
+            BfclCategory::Multiple,
+            BfclCategory::LiveSimple,
+            BfclCategory::Parallel,
+        ] {
+            let pin = category.pin();
+            assert!(pinned_hashes(
+                category,
+                pin.questions_sha256,
+                pin.answers_sha256
+            ));
+            let zeros = "0".repeat(64);
+            assert!(!pinned_hashes(category, &zeros, pin.answers_sha256));
+            assert!(!pinned_hashes(category, pin.questions_sha256, &zeros));
+            assert!(pin_revision_consistent(category, None));
+            assert!(pin_revision_consistent(category, Some(pin.revision)));
+            assert!(!pin_revision_consistent(category, Some("another-revision")));
+        }
+        // The simple hash never verifies another category's pin.
+        assert!(!pinned_hashes(
+            BfclCategory::Multiple,
             PINNED_QUESTIONS_SHA256,
             PINNED_POSSIBLE_ANSWER_SHA256
         ));
-        let zeros = "0".repeat(64);
-        assert!(!pinned_hashes(&zeros, PINNED_POSSIBLE_ANSWER_SHA256));
-        assert!(!pinned_hashes(PINNED_QUESTIONS_SHA256, &zeros));
-        assert!(pin_revision_consistent(None));
-        assert!(pin_revision_consistent(Some(PINNED_REVISION)));
-        assert!(!pin_revision_consistent(Some("another-revision")));
+        assert!(!pinned_hashes(
+            BfclCategory::Parallel,
+            PINNED_QUESTIONS_SHA256,
+            PINNED_POSSIBLE_ANSWER_SHA256
+        ));
     }
 }

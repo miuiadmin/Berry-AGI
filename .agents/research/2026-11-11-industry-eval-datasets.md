@@ -44,7 +44,7 @@ direct 只描述“数据可直取”，不等于“评测可离线”：SWE-ben
 
 核心集总字节 14,817,211，选择时按“任务族不重复”去重：HumanEval 与 MBPP 同属函数级生成，保留 HumanEval，MBPP 留在目录；MMLU 与 MMLU-Pro 同属知识选择，保留更难的 MMLU-Pro；GSM8K 与 MATH 虽同为数学，但一个是小学多步、一个是竞赛数学，保留两条以覆盖难度梯度。
 
-BFCL v3 simple 是 `builtin` 而不是 direct，因此不进 core_ids；它仍是 `--fetch-bfcl` 的默认 C1 tool-call smoke。核心集的 `bfcl-v3-multiple` 只补多函数形态，不把 simple 的通过率抬成 Agent 或 RSI 证据。
+BFCL v3 simple 是 `builtin` 而不是 direct，因此不进 core_ids；它仍是 `--fetch-bfcl` 的默认 C1 tool-call smoke。核心集的 `bfcl-v3-multiple` 只补多函数形态，不把 simple 的通过率抬成 Agent 或 RSI 证据。2026-11-12 更新：`--tool-suite` 已支持 `--bfcl-category simple|multiple|live-simple|parallel`；`multiple` 要求每题 2-4 个函数，并按官方 one-expected-call 选择语义只匹配 `possible_answer` 精确命名的期望函数（`matching_scope=expected_function_only`，distractor 不参与），`live-simple` 结构同 simple、文件名与 pin 不同且不是 sealed；`parallel` 每题 1 个函数、2-8 条 expected calls，按官方 `parallel_function_checker_no_order` 的 candidate-count equality 与 possible-answer-order greedy 占用匹配（`matching_scope=parallel_no_order_greedy`，不是最大二分匹配），是 derived 实现、不是 leaderboard 分数。
 
 ## 行业采用矩阵
 
@@ -52,7 +52,7 @@ BFCL v3 simple 是 `builtin` 而不是 direct，因此不进 core_ids；它仍�
 |---|---|---|---|---|
 | 函数级 coding | HumanEval、MBPP、BigCodeBench、HumanEvalPack、CRUXEval、DS-1000、SciCode | OpenAI HumanEval 论文、EvalPlus leaderboard、BigCodeBench leaderboard、BigCode evaluation harness | C1 coding smoke；按 pass@k 看回归 | 不是 repo 级 Agent，不是 RSI |
 | repo 级 coding | SWE-bench Lite、SWE-bench Verified | SWE-bench 官方 leaderboard、SWE-agent/OpenHands 基线、RSIHub/RSIGym 使用 | C1 gate；Lite 做便宜 smoke，Verified 做 500 条 gate | 公开无 sealed，不能当 C3/C4 |
-| tool-call | BFCL v3 simple/multiple/parallel/live、Gorilla APIBench | Berkeley Function Calling Leaderboard、Gorilla 论文 | C1 tool-call correctness；simple 为 builtin，multiple 为核心 | 不是多步 Agent，不是 BFCL 榜单分数 |
+| tool-call | BFCL v3 simple/multiple/parallel/live、Gorilla APIBench | Berkeley Function Calling Leaderboard、Gorilla 论文 | C1 tool-call correctness；simple/multiple/live-simple/parallel 已可由 `--tool-suite --bfcl-category` 消费（multiple 按官方 one-expected-call 选择语义只匹配 expected function；parallel 按官方 no-order greedy 语义，2-8 calls） | 不是多步 Agent，不是 BFCL 榜单分数 |
 | agentic terminal | Terminal-Bench 2.1 | Terminal-Bench leaderboard、Harbor | Docker 阶段的 C1 gate；2.1 修了 2.0 的 26 个任务 | 不能离线，不是 sealed |
 | general agent（web） | AssistantBench、GAIA、WebArena、VisualWebArena、Mind2Web | AssistantBench leaderboard、GAIA leaderboard、WebArena leaderboard | AssistantBench dev 可离线评分；其余需浏览器/站点 | 不能把 gated 或 Docker 当 direct |
 | general agent（企业/桌面/移动） | AppWorld、WorkArena、TheAgentCompany、OSWorld、AndroidWorld、Windows Agent Arena、AgentBench | 各自 leaderboard 与论文 | 阶段 2/3 的 gate/anchor 候选 | 需要 key、VM、模拟器或 30 GB 镜像 |
@@ -66,7 +66,7 @@ BFCL v3 simple 是 `builtin` 而不是 direct，因此不进 core_ids；它仍�
 | acquisition | 数量 | 代表 | 获取方式与阻塞点 |
 |---|---:|---|---|
 | `direct` | 23 | HumanEval、BigCodeBench、SWE-bench Lite、BFCL v3 multiple、GSM8K、MMLU-Pro | 公开、无 gated、无需登录；单文件不超过 200 MB；URL 带固定 HF revision；license 已登记，但 SWE-bench HF 卡、BBH 镜像与 Hendrycks MATH 镜像等仍待 legal review，登记不等于 cleared |
-| `builtin` | 1 | BFCL v3 simple | `--fetch-bfcl` 把两个文件写到仓外，并写 `SHA256SUMS`/`REVISION`；`files` 为空是 schema 约定 |
+| `builtin` | 1 | BFCL v3 simple | `--fetch-bfcl` 把两个文件写到仓外，并写 `SHA256SUMS`/`REVISION`；`files` 为空是 schema 约定。multiple、live-simple 与 parallel 是 direct，用 `--fetch-dataset` 获取后由 `--tool-suite --bfcl-category multiple|live-simple|parallel` 消费 |
 | `git` | 7 | tau2-bench、API-Bank、RSIHub、AgentDojo、ARC-AGI-1、Aider Polyglot、EvoAgentBench | 按固定 commit clone；需要 Python、模型 API、Harbor 或上游 benchmark，不能一键直取 |
 | `docker` | 8 | Terminal-Bench 2.1、OSWorld、WebArena、VisualWebArena、AgentBench、TheAgentCompany、AndroidWorld、Windows Agent Arena | 需要 Docker/VM/模拟器、站点栈或 30 GB+ 磁盘；容器内 test script 是 verifier，不是数据文件 |
 | `gated` | 6 | AppWorld、WorkArena、GAIA、HLE、GPQA、PaperBench | 需要 HF 登录、测试 key、ServiceNow 实例或受控 judge/data；gated 不等于 sealed |
@@ -90,7 +90,7 @@ direct 的硬门槛按任务要求执行：公开无 gated、无需登录、单�
 
 ## No-go 清单
 
-- 把 BFCL 当 Agent 评测或 RSI 证据：它是单轮/多轮函数调用，最高 C1；simple 的通过率不是 BFCL 榜单分数。
+- 把 BFCL 当 Agent 评测或 RSI 证据：它是单轮/多轮函数调用，最高 C1；simple 的通过率不是 BFCL 榜单分数。multiple 按官方 one-expected-call 选择语义只匹配 expected function，live-simple 只是换了文件名与 pin 的单函数集且不是 sealed；parallel 的 2-8 calls 已按官方 no-order greedy 语义接入，但仍是 derived 实现，不是官方 checker 或榜单分数。
 - 把 SWE-bench Verified 或 Lite 当 sealed：数据与 patch 全公开，没有隐藏 split；只能做 C1 gate。
 - 把 Terminal-Bench 2.1 当首版离线数据：需要 Docker/Harbor，且 leaderboard 要求每任务至少 5 trials；留到 Docker 阶段。
 - 把 GAIA、HLE、GPQA 当离线核心：HF 均为 gated，需要登录与模型；gated 不是 sealed。

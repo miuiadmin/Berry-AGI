@@ -391,7 +391,9 @@ fn tool_suite_row(tool: Option<ToolRun<'_>>) -> Result<SuiteSummary, RunAllError
         selected_ids: Some(selected_ids),
         candidates: None,
         caveats: vec![format!(
-            "tool C1/C0 is single-turn tool-call correctness only (verifier {}, derived expected-call match, not the official BFCL AST checker or BFCL accuracy); anchor/transfer NOT_RUN; gold_visibility={}, contamination_status={}, dataset pin_verified={}; not Agent/model capability or RSI evidence.",
+            "tool C1/C0 is single-turn tool-call correctness only (category {}, matching_scope {}, verifier {}, derived expected-call match, not the official BFCL AST checker or BFCL accuracy); anchor/transfer NOT_RUN; gold_visibility={}, contamination_status={}, dataset pin_verified={}; not Agent/model capability or RSI evidence.",
+            report.category,
+            report.matching_scope,
             report.verifier,
             report.gold_visibility,
             report.contamination_status,

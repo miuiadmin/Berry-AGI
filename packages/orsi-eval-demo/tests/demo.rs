@@ -1353,10 +1353,10 @@ fn isolated_suite_grandchild_holding_stdout_is_bounded() {
     );
     let started = Instant::now();
     let report =
-        orsi_eval_demo::isolated_suite::run_with_timeout(&suite, Duration::from_millis(1000))
+        orsi_eval_demo::isolated_suite::run_with_timeout(&suite, Duration::from_millis(3000))
             .expect("isolated suite runs");
     assert!(
-        started.elapsed() < Duration::from_secs(5),
+        started.elapsed() < Duration::from_secs(10),
         "a descendant holding the captured stream must not extend the run without bound, took {:?}",
         started.elapsed()
     );

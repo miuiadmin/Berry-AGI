@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use orsi_eval_demo::bfcl_pins::BfclCategory;
 use orsi_eval_demo::dataset_catalog::{
     self, Catalog, CatalogEntry, DatasetFetchAllReport, DatasetManifest, DatasetVerifyReport,
     FetchError, FetchSource, MAX_MANIFEST_BYTES, VerifyError,
@@ -371,6 +372,67 @@ fn builtin_bfcl_present_and_points_to_fetch_bfcl() {
 }
 
 #[test]
+fn catalog_bfcl_entries_match_bfcl_pins() {
+    let catalog = Catalog::bundled().expect("bundled catalog");
+    for category in [
+        BfclCategory::Simple,
+        BfclCategory::Multiple,
+        BfclCategory::LiveSimple,
+        BfclCategory::Parallel,
+    ] {
+        let entry = catalog
+            .entry(category.catalog_id())
+            .unwrap_or_else(|| panic!("{} must exist in the catalog", category.catalog_id()));
+        let pin = category.pin();
+        assert_eq!(
+            entry.revision, pin.revision,
+            "{} revision must equal the bfcl_pins revision",
+            entry.id
+        );
+        if category == BfclCategory::Simple {
+            // The builtin simple acquirer writes the files and sidecars; the
+            // catalog entry intentionally has no file list.
+            assert_eq!(entry.acquisition, "builtin");
+            assert!(entry.files.is_empty(), "builtin files are empty by design");
+            continue;
+        }
+        assert_eq!(entry.acquisition, "direct");
+        let expected = [
+            (pin.questions_file, pin.questions_sha256),
+            (pin.answers_file, pin.answers_sha256),
+        ];
+        assert_eq!(
+            entry.files.len(),
+            2,
+            "{} must list exactly the questions and answers files",
+            entry.id
+        );
+        for (path, sha256) in expected {
+            let file = entry
+                .files
+                .iter()
+                .find(|file| file.path == path)
+                .unwrap_or_else(|| panic!("{} must list {path}", entry.id));
+            assert_eq!(
+                file.sha256, sha256,
+                "{} {path} sha256 must equal the bfcl_pins value",
+                entry.id
+            );
+        }
+        let paths: BTreeSet<&str> = entry.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            expected
+                .iter()
+                .map(|(path, _)| *path)
+                .collect::<BTreeSet<_>>(),
+            "{} must not list extra files",
+            entry.id
+        );
+    }
+}
+
+#[test]
 fn list_report_json_shape() {
     let catalog = Catalog::bundled().expect("bundled catalog");
     let report = catalog.list_report();
@@ -517,6 +579,11 @@ fn fetch_synthetic_local_source_succeeds() {
             .all(|path| !path.to_string_lossy().ends_with(".part")),
         "a successful fetch leaves no .part files"
     );
+    assert!(
+        !fixture.target().join("SHA256SUMS").exists()
+            && !fixture.target().join("REVISION").exists(),
+        "non-BFCL entries do not publish tool-suite sidecars"
+    );
 
     let manifest: DatasetManifest = serde_json::from_str(
         &fs::read_to_string(fixture.target().join(MANIFEST)).expect("manifest"),
@@ -539,6 +606,147 @@ fn fetch_synthetic_local_source_succeeds() {
     assert_eq!(manifest.fetched_at.len(), 20);
     assert!(manifest.fetched_at.contains('T'));
     assert!(manifest.fetched_at.ends_with('Z'));
+}
+
+#[test]
+fn bfcl_category_fetch_writes_tool_suite_sidecars() {
+    let questions = "{\"id\":\"q0\"}\n";
+    let answers = "{\"id\":\"q0\",\"ground_truth\":[]}\n";
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "bfcl-v3-multiple",
+            vec![
+                pinned_file("BFCL_v3_multiple.json", questions),
+                pinned_file("possible_answer/BFCL_v3_multiple.json", answers),
+            ],
+        )],
+        &[
+            ("BFCL_v3_multiple.json", questions),
+            ("possible_answer/BFCL_v3_multiple.json", answers),
+        ],
+    );
+    let entry = fixture
+        .catalog
+        .entry("bfcl-v3-multiple")
+        .expect("synthetic BFCL entry");
+    let report = dataset_catalog::fetch_dataset(
+        entry,
+        &fixture.dataset_dir,
+        FetchSource::Local(fixture.source.clone()),
+        false,
+    )
+    .expect("BFCL category fetch");
+    let target = fixture.dataset_dir.join("bfcl-v3-multiple");
+    assert_eq!(report.revision, "bfcl-v3-multiple-revision");
+    assert_eq!(
+        fs::read_to_string(target.join("SHA256SUMS")).expect("SHA256SUMS sidecar"),
+        format!(
+            "{}  BFCL_v3_multiple.json\n{}  possible_answer/BFCL_v3_multiple.json\n",
+            sha256_hex(questions.as_bytes()),
+            sha256_hex(answers.as_bytes())
+        )
+    );
+    assert_eq!(
+        fs::read_to_string(target.join("REVISION")).expect("REVISION sidecar"),
+        "bfcl-v3-multiple-revision\n"
+    );
+    assert!(target.join(MANIFEST).is_file(), "manifest remains last");
+}
+
+#[test]
+fn parallel_category_fetch_writes_tool_suite_sidecars() {
+    let questions = "{\"id\":\"q0\"}\n";
+    let answers = "{\"id\":\"q0\",\"ground_truth\":[]}\n";
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "bfcl-v3-parallel",
+            vec![
+                pinned_file("BFCL_v3_parallel.json", questions),
+                pinned_file("possible_answer/BFCL_v3_parallel.json", answers),
+            ],
+        )],
+        &[
+            ("BFCL_v3_parallel.json", questions),
+            ("possible_answer/BFCL_v3_parallel.json", answers),
+        ],
+    );
+    let entry = fixture
+        .catalog
+        .entry("bfcl-v3-parallel")
+        .expect("synthetic BFCL parallel entry");
+    let report = dataset_catalog::fetch_dataset(
+        entry,
+        &fixture.dataset_dir,
+        FetchSource::Local(fixture.source.clone()),
+        false,
+    )
+    .expect("BFCL parallel category fetch");
+    let target = fixture.dataset_dir.join("bfcl-v3-parallel");
+    assert_eq!(report.revision, "bfcl-v3-parallel-revision");
+    assert_eq!(
+        fs::read_to_string(target.join("SHA256SUMS")).expect("SHA256SUMS sidecar"),
+        format!(
+            "{}  BFCL_v3_parallel.json\n{}  possible_answer/BFCL_v3_parallel.json\n",
+            sha256_hex(questions.as_bytes()),
+            sha256_hex(answers.as_bytes())
+        )
+    );
+    assert_eq!(
+        fs::read_to_string(target.join("REVISION")).expect("REVISION sidecar"),
+        "bfcl-v3-parallel-revision\n"
+    );
+    assert!(target.join(MANIFEST).is_file(), "manifest remains last");
+}
+
+#[test]
+fn bfcl_fetch_preflights_sidecar_destinations_before_publishing_data() {
+    let questions = "{\"id\":\"q0\"}\n";
+    let answers = "{\"id\":\"q0\",\"ground_truth\":[]}\n";
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "bfcl-v3-parallel",
+            vec![
+                pinned_file("BFCL_v3_parallel.json", questions),
+                pinned_file("possible_answer/BFCL_v3_parallel.json", answers),
+            ],
+        )],
+        &[
+            ("BFCL_v3_parallel.json", questions),
+            ("possible_answer/BFCL_v3_parallel.json", answers),
+        ],
+    );
+    let target = fixture.dataset_dir.join("bfcl-v3-parallel");
+    fs::create_dir_all(target.join("SHA256SUMS")).expect("sidecar directory");
+
+    let entry = fixture
+        .catalog
+        .entry("bfcl-v3-parallel")
+        .expect("synthetic BFCL parallel entry");
+    let error = dataset_catalog::fetch_dataset(
+        entry,
+        &fixture.dataset_dir,
+        FetchSource::Local(fixture.source.clone()),
+        false,
+    )
+    .expect_err("a directory at the sidecar path must fail before any download");
+    assert!(
+        matches!(&error, FetchError::DestinationNotFile(path) if path == &target.join("SHA256SUMS")),
+        "unexpected error: {error}"
+    );
+    assert!(
+        !target.join("BFCL_v3_parallel.json").exists(),
+        "the preflight must run before data files are published"
+    );
+    assert!(
+        !target
+            .join("possible_answer/BFCL_v3_parallel.json")
+            .exists(),
+        "the preflight must run before data files are published"
+    );
+    assert!(
+        !target.join("REVISION").exists(),
+        "a failed fetch writes neither sidecar"
+    );
 }
 
 #[test]

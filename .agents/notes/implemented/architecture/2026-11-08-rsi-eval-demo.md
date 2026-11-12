@@ -4,6 +4,8 @@ Status: implemented — 玩具 evaluator 跑通 C0/C1/C2/C3/Reject/UNSCORED；�
 
 2026-11-11 后续：BFCL tool suite 已并入 `--run-all`，summary 升为 `res0-demo-summary-2`，ledger 升为 `res0-ledger-4` 并新增 `measurement_id`，`--compare` 改按 `measurement_id` 比较，`--tool-suite --ledger` 已合法；tool measurement 覆盖 dataset revision、questions/possible_answer 文件字节、predictions、执行器版本与 selected ids。本笔记中关于 summary v1、ledger v2、五条记录、旧可比性 key 与 `--tool-suite`/`--ledger` 冲突的描述以 [BFCL tool suite 并入 run-all、ledger 与 compare](2026-11-11-bfcl-run-all-ledger-v3.md) 为准。
 
+2026-11-12 后续：`--tool-suite` 已扩到 `--bfcl-category simple|multiple|live-simple|parallel`，报告升为 `res0-tool-call-3` 并带 `category`/`matching_scope`；multiple 为官方 one-expected-call 选择语义，parallel 为官方 no-order greedy 的 derived 实现，live-simple 为单函数，parallel 不再是 adapter gap。本笔记中「multiple/parallel function 仍未实现」「报告为 res0-tool-call-2」「candidate calls 必须恰好一个」等描述以 [BFCL tool suite 扩到 multiple、live-simple 与 parallel 类别](2026-11-12-bfcl-category-expansion.md) 为准；simple 的 C1 定位与单 call 行为不变。
+
 ## Problem
 
 RSI 领域有 benchmark 和协议，但没有一套可比的评测合同：任务集、预算、验证器、split 与报告字段各不相同，单一分数会把选择偏差、污染和 judge 噪声藏起来。ORSI 的 M2 EvalContract 与 M3 Gate 已经能表达一次评测，但没有回答「这次改动能声称到哪一级」；M3 的 fixture 与单条真实任务也容易被误读成 RSI 证据。

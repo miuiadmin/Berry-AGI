@@ -6,11 +6,11 @@
 //! attestation. `run_id` is derived from the report bytes and the write
 //! timestamp, never a random value, and `report_sha256` is a local integrity
 //! label for the same JSON payload. `measurement_id` names the measurement
-//! inputs (suite/case set/fixture version for demo suites; dataset file bytes,
-//! predictions bytes, selected ids and executor labels for the tool suite), not
-//! the result: it deliberately excludes grade and decision so one measurement
-//! can be compared before and after a result change. It is a local identity,
-//! not a signature.
+//! inputs (suite/case set/fixture version for demo suites; BFCL category,
+//! dataset file bytes, predictions bytes, selected ids and executor labels for
+//! the tool suite), not the result: it deliberately excludes grade and
+//! decision so one measurement can be compared before and after a result
+//! change. It is a local identity, not a signature.
 //! Anyone who can write the file can append to or edit it; append-only here
 //! means the writer never rewrites the file, not that the content is
 //! tamper-proof.
@@ -26,6 +26,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::bfcl_pins::BfclCategory;
 use crate::provenance::Provenance;
 
 pub const SCHEMA_VERSION: &str = "res0-ledger-4";
@@ -46,6 +47,12 @@ pub struct LedgerRecord {
     pub run_id: String,
     pub created_at_unix: u64,
     pub suite: String,
+    /// Tool records carry the BFCL category (`simple`, `multiple`,
+    /// `live-simple` or `parallel`). Records written before this field existed
+    /// omit it and are treated as `simple` by [`LedgerRecord::tool_category`];
+    /// demo-suite records leave it `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<BfclCategory>,
     pub case_count: usize,
     pub claim_grade: String,
     pub decision: String,
@@ -95,6 +102,16 @@ pub struct LedgerRecord {
     pub report_sha256: String,
 }
 
+impl LedgerRecord {
+    /// Category of a tool record. Older records omit the field and therefore
+    /// default to `simple`; the stored `measurement_id` of such a record was
+    /// derived without the category piece, so `--compare` still treats it as a
+    /// different measurement instead of silently mixing it with a new run.
+    pub fn tool_category(&self) -> BfclCategory {
+        self.category.unwrap_or(BfclCategory::Simple)
+    }
+}
+
 /// Inputs for one ledger record. `measurement_id: None` derives the demo-suite
 /// measurement from suite, case count, candidate ids and provenance;
 /// `Some(..)` is used for tool records whose measurement key covers the dataset
@@ -109,6 +126,8 @@ pub struct RecordSpec<'a> {
     pub evidence_level: &'a str,
     pub candidates: Vec<LedgerCandidate>,
     pub measurement_id: Option<String>,
+    /// Tool-only BFCL category; demo suites pass `None`.
+    pub category: Option<BfclCategory>,
     pub dataset_revision: Option<String>,
     pub questions_sha256: Option<String>,
     pub possible_answer_sha256: Option<String>,
@@ -187,16 +206,20 @@ pub fn suite_measurement_id(
 /// Derive the tool-suite measurement id.
 ///
 /// Canonical encoding matches [`suite_measurement_id`]. Pieces are, in order:
-/// the literal `tool`, the dataset revision (empty string when absent), the
+/// the literal `tool`, the BFCL category (`simple`, `multiple`,
+/// `live-simple` or `parallel`), the dataset revision (empty string when absent), the
 /// questions file SHA-256, the possible-answer file SHA-256, the predictions
 /// SHA-256, the tool report schema version, the verifier label, the claim
 /// scope, the evidence level, the provenance `orsi_version`, then each
 /// sorted-and-deduplicated selected id. Grade and decision are deliberately
-/// absent. The two file digests make dataset content part of the measurement
-/// even when no `REVISION` sidecar exists or its text is wrong; the verifier,
-/// schema, scope, evidence and crate-version labels make an executor change
-/// visible even when the data and predictions bytes are unchanged.
+/// absent. The category makes different BFCL semantics incomparable even when
+/// two categories happened to share file bytes; the two file digests make
+/// dataset content part of the measurement even when no `REVISION` sidecar
+/// exists or its text is wrong; the verifier, schema, scope, evidence and
+/// crate-version labels make an executor change visible even when the data and
+/// predictions bytes are unchanged.
 pub fn tool_measurement_id(
+    category: BfclCategory,
     dataset_revision: Option<&str>,
     questions_sha256: &str,
     possible_answer_sha256: &str,
@@ -207,6 +230,7 @@ pub fn tool_measurement_id(
     let ids: BTreeSet<&str> = selected_ids.iter().map(String::as_str).collect();
     let mut pieces = vec![
         "tool".to_string(),
+        category.as_str().to_string(),
         dataset_revision.unwrap_or("").to_string(),
         questions_sha256.to_string(),
         possible_answer_sha256.to_string(),
@@ -383,6 +407,7 @@ where
         run_id: format!("run-{}", &run_hash[..16]),
         created_at_unix,
         suite: spec.suite.to_string(),
+        category: spec.category,
         case_count: spec.case_count,
         claim_grade: spec.claim_grade.to_string(),
         decision: spec.decision.to_string(),

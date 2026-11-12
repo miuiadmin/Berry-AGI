@@ -4,6 +4,7 @@ use std::fs;
 use std::process::{Command, Output};
 use std::sync::Mutex;
 
+use orsi_eval_demo::bfcl_pins::BfclCategory;
 use orsi_eval_demo::ledger::{self, LedgerCandidate, LedgerError, LedgerRecord, SCHEMA_VERSION};
 use orsi_eval_demo::provenance::Provenance;
 
@@ -39,6 +40,7 @@ fn sample_record(suite: &str, created_at_unix: u64) -> LedgerRecord {
                 decision: "ACCEPT".to_string(),
             }],
             measurement_id: None,
+            category: None,
             dataset_revision: None,
             questions_sha256: None,
             possible_answer_sha256: None,
@@ -605,6 +607,7 @@ fn empty_spec(suite: &str) -> ledger::RecordSpec<'_> {
         evidence_level: ledger::evidence_level_for_suite(suite),
         candidates: Vec::new(),
         measurement_id: None,
+        category: None,
         dataset_revision: None,
         questions_sha256: None,
         possible_answer_sha256: None,
@@ -895,6 +898,7 @@ fn tool_measurement_id_covers_dataset_executor_and_selected_ids() {
     let answers = "p".repeat(64);
     let ids = vec!["simple_1".to_string(), "simple_0".to_string()];
     let base = ledger::tool_measurement_id(
+        BfclCategory::Simple,
         Some("rev-a"),
         &questions,
         &answers,
@@ -906,6 +910,7 @@ fn tool_measurement_id_covers_dataset_executor_and_selected_ids() {
     assert_eq!(
         base,
         ledger::tool_measurement_id(
+            BfclCategory::Simple,
             Some("rev-a"),
             &questions,
             &answers,
@@ -918,6 +923,7 @@ fn tool_measurement_id_covers_dataset_executor_and_selected_ids() {
     assert_ne!(
         base,
         ledger::tool_measurement_id(
+            BfclCategory::Simple,
             Some("rev-b"),
             &questions,
             &answers,
@@ -929,6 +935,7 @@ fn tool_measurement_id_covers_dataset_executor_and_selected_ids() {
     assert_ne!(
         base,
         ledger::tool_measurement_id(
+            BfclCategory::Simple,
             None,
             &questions,
             &answers,
@@ -940,6 +947,7 @@ fn tool_measurement_id_covers_dataset_executor_and_selected_ids() {
     assert_ne!(
         base,
         ledger::tool_measurement_id(
+            BfclCategory::Simple,
             Some("rev-a"),
             &"r".repeat(64),
             &answers,
@@ -952,6 +960,7 @@ fn tool_measurement_id_covers_dataset_executor_and_selected_ids() {
     assert_ne!(
         base,
         ledger::tool_measurement_id(
+            BfclCategory::Simple,
             Some("rev-a"),
             &questions,
             &"s".repeat(64),
@@ -964,6 +973,7 @@ fn tool_measurement_id_covers_dataset_executor_and_selected_ids() {
     assert_ne!(
         base,
         ledger::tool_measurement_id(
+            BfclCategory::Simple,
             Some("rev-a"),
             &questions,
             &answers,
@@ -975,6 +985,7 @@ fn tool_measurement_id_covers_dataset_executor_and_selected_ids() {
     assert_ne!(
         base,
         ledger::tool_measurement_id(
+            BfclCategory::Simple,
             Some("rev-a"),
             &questions,
             &answers,
@@ -988,6 +999,7 @@ fn tool_measurement_id_covers_dataset_executor_and_selected_ids() {
     assert_ne!(
         base,
         ledger::tool_measurement_id(
+            BfclCategory::Simple,
             Some("rev-a"),
             &questions,
             &answers,
@@ -1086,4 +1098,83 @@ fn python3_available() -> bool {
         .output()
         .map(|output| output.status.success())
         .unwrap_or(false)
+}
+
+#[test]
+fn tool_measurement_id_includes_bfcl_category() {
+    let provenance = Provenance::collect();
+    let questions = "q".repeat(64);
+    let answers = "p".repeat(64);
+    let predictions = "a".repeat(64);
+    let ids = vec!["tool_0".to_string()];
+    let simple = ledger::tool_measurement_id(
+        BfclCategory::Simple,
+        Some("rev-a"),
+        &questions,
+        &answers,
+        &predictions,
+        &ids,
+        &provenance,
+    );
+    let multiple = ledger::tool_measurement_id(
+        BfclCategory::Multiple,
+        Some("rev-a"),
+        &questions,
+        &answers,
+        &predictions,
+        &ids,
+        &provenance,
+    );
+    let live = ledger::tool_measurement_id(
+        BfclCategory::LiveSimple,
+        Some("rev-a"),
+        &questions,
+        &answers,
+        &predictions,
+        &ids,
+        &provenance,
+    );
+    assert_ne!(simple, multiple);
+    assert_ne!(simple, live);
+    assert_ne!(multiple, live);
+}
+
+#[test]
+fn old_tool_record_without_category_defaults_to_simple() {
+    let provenance = Provenance::collect();
+    let ids = vec!["tool_0".to_string()];
+    let mut spec = empty_spec("tool");
+    spec.measurement_id = Some(ledger::tool_measurement_id(
+        BfclCategory::Simple,
+        Some("rev-a"),
+        &"q".repeat(64),
+        &"p".repeat(64),
+        &"a".repeat(64),
+        &ids,
+        &provenance,
+    ));
+    spec.selected_ids = ids;
+    // `category: None` is what a record written before the field existed
+    // serializes to: the key is omitted entirely.
+    let record = ledger::build_record(
+        spec,
+        &serde_json::json!({"legacy": true}),
+        1,
+        "nonce",
+        &provenance,
+    )
+    .expect("build legacy record");
+    let line = serde_json::to_string(&record).expect("serialize legacy record");
+    assert!(
+        !line.contains("\"category\""),
+        "legacy record must not carry a category key: {line}"
+    );
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("legacy-tool.jsonl");
+    fs::write(&path, format!("{line}\n")).expect("write legacy ledger");
+    let records = ledger::read_records(&path).expect("legacy record parses");
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].category, None);
+    assert_eq!(records[0].tool_category(), BfclCategory::Simple);
 }

@@ -10,6 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use orsi_eval_demo::bfcl_pins::BfclCategory;
 use orsi_eval_demo::ledger;
 use orsi_eval_demo::tool_suite::{
     self, ParameterSpec, Predictions, SchemaType, ToolCall, ToolCase, ToolSuiteOptions, match_case,
@@ -128,16 +129,158 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn write_sha256sums(dir: &Path) {
-    let questions = fs::read(dir.join(tool_suite::QUESTIONS_FILE)).expect("read questions");
-    let answers = fs::read(dir.join(tool_suite::ANSWERS_FILE)).expect("read answers");
+    write_sha256sums_for(dir, BfclCategory::Simple);
+}
+
+fn write_sha256sums_for(dir: &Path, category: BfclCategory) {
+    let pin = category.pin();
+    let questions = fs::read(dir.join(pin.questions_file)).expect("read questions");
+    let answers = fs::read(dir.join(pin.answers_file)).expect("read answers");
     let text = format!(
         "{}  {}\n{}  {}\n",
         sha256_hex(&questions),
-        tool_suite::QUESTIONS_FILE,
+        pin.questions_file,
         sha256_hex(&answers),
-        tool_suite::ANSWERS_FILE
+        pin.answers_file
     );
     fs::write(dir.join(tool_suite::SHA256SUMS_FILE), text).expect("write checksums");
+}
+
+struct QuestionFunction {
+    name: &'static str,
+    properties: Value,
+    required: Vec<&'static str>,
+}
+
+struct CategoryCase {
+    id: &'static str,
+    functions: Vec<QuestionFunction>,
+    answer_function: &'static str,
+    expected: Value,
+}
+
+fn write_category_dataset(dir: &Path, category: BfclCategory, cases: &[CategoryCase]) {
+    let pin = category.pin();
+    fs::create_dir_all(dir.join("possible_answer")).expect("create dataset dirs");
+    let mut questions = String::new();
+    let mut answers = String::new();
+    for case in cases {
+        let functions: Vec<Value> = case
+            .functions
+            .iter()
+            .map(|function| {
+                json!({
+                    "name": function.name,
+                    "description": "synthesized BFCL fixture",
+                    "parameters": {
+                        "type": "dict",
+                        "properties": function.properties,
+                        "required": function.required
+                    }
+                })
+            })
+            .collect();
+        let question = json!({
+            "id": case.id,
+            "question": [[{"role": "user", "content": "synthesized BFCL fixture"}]],
+            "function": functions
+        });
+        questions.push_str(&serde_json::to_string(&question).expect("question JSON"));
+        questions.push('\n');
+
+        let mut ground_truth = serde_json::Map::new();
+        ground_truth.insert(case.answer_function.to_string(), case.expected.clone());
+        let answer = json!({
+            "id": case.id,
+            "ground_truth": [Value::Object(ground_truth)]
+        });
+        answers.push_str(&serde_json::to_string(&answer).expect("answer JSON"));
+        answers.push('\n');
+    }
+    fs::write(dir.join(pin.questions_file), questions).expect("write questions");
+    fs::write(dir.join(pin.answers_file), answers).expect("write answers");
+}
+
+struct ParallelCase {
+    id: &'static str,
+    function: QuestionFunction,
+    /// One object per expected call: `{function_name: {parameter: [alternatives]}}`.
+    expected_calls: Vec<Value>,
+}
+
+fn expected_call(function: &str, parameters: &[(&str, Vec<Value>)]) -> Value {
+    let mut parameter_object = serde_json::Map::new();
+    for (parameter, alternatives) in parameters {
+        parameter_object.insert((*parameter).to_string(), Value::Array(alternatives.clone()));
+    }
+    let mut call = serde_json::Map::new();
+    call.insert(function.to_string(), Value::Object(parameter_object));
+    Value::Object(call)
+}
+
+fn write_parallel_dataset(dir: &Path, cases: &[ParallelCase]) {
+    let pin = BfclCategory::Parallel.pin();
+    fs::create_dir_all(dir.join("possible_answer")).expect("create dataset dirs");
+    let mut questions = String::new();
+    let mut answers = String::new();
+    for case in cases {
+        let question = json!({
+            "id": case.id,
+            "question": [[{"role": "user", "content": "synthesized BFCL parallel fixture"}]],
+            "function": [{
+                "name": case.function.name,
+                "description": "synthesized BFCL fixture",
+                "parameters": {
+                    "type": "dict",
+                    "properties": case.function.properties,
+                    "required": case.function.required
+                }
+            }]
+        });
+        questions.push_str(&serde_json::to_string(&question).expect("question JSON"));
+        questions.push('\n');
+
+        let answer = json!({
+            "id": case.id,
+            "ground_truth": case.expected_calls
+        });
+        answers.push_str(&serde_json::to_string(&answer).expect("answer JSON"));
+        answers.push('\n');
+    }
+    fs::write(dir.join(pin.questions_file), questions).expect("write questions");
+    fs::write(dir.join(pin.answers_file), answers).expect("write answers");
+}
+
+fn parallel_tool_case(
+    function: &str,
+    schema: &[(&str, ParameterSpec)],
+    required: &[&str],
+    calls: &[&[(&str, Vec<Value>)]],
+) -> ToolCase {
+    ToolCase {
+        id: "parallel_case".to_string(),
+        function_name: function.to_string(),
+        answer_function_name: function.to_string(),
+        schema: schema
+            .iter()
+            .map(|(parameter, spec)| (parameter.to_string(), *spec))
+            .collect(),
+        required: required.iter().map(|value| value.to_string()).collect(),
+        expected: BTreeMap::new(),
+        expected_calls: Some(
+            calls
+                .iter()
+                .map(|parameters| {
+                    parameters
+                        .iter()
+                        .map(|(parameter, alternatives)| {
+                            (parameter.to_string(), alternatives.clone())
+                        })
+                        .collect::<BTreeMap<_, _>>()
+                })
+                .collect(),
+        ),
+    }
 }
 
 fn correct_demo_0() -> Value {
@@ -216,6 +359,7 @@ fn matcher_case_with_schema(
             .iter()
             .map(|(parameter, alternatives)| (parameter.to_string(), alternatives.clone()))
             .collect(),
+        expected_calls: None,
     }
 }
 
@@ -910,6 +1054,47 @@ fn matcher_rejects_empty_string_for_non_string_schema() {
 }
 
 #[test]
+fn matcher_accepts_empty_array_for_empty_string_array_alternative() {
+    for alternatives in [vec![json!(["Parking"]), json!("")], vec![json!("")]] {
+        let case = matcher_case_with_schema(
+            "demo_optional_list",
+            &[("amenities", spec(SchemaType::Array))],
+            &[],
+            &[("amenities", alternatives)],
+        );
+        let outcome = match_case(
+            &case,
+            &[call("demo_optional_list", &[("amenities", json!([]))])],
+        );
+        assert!(outcome.passed, "reasons: {:?}", outcome.reasons);
+        assert!(outcome.deviations.is_empty());
+    }
+}
+
+#[test]
+fn matcher_accepts_empty_array_for_empty_string_list_dict_alternative() {
+    let case = matcher_case_with_schema(
+        "demo_optional_records",
+        &[("records", spec_items(SchemaType::Array, SchemaType::Dict))],
+        &[],
+        &[("records", vec![json!([{"name": ["A"]}]), json!("")])],
+    );
+    let outcome = match_case(
+        &case,
+        &[call("demo_optional_records", &[("records", json!([]))])],
+    );
+    assert!(outcome.passed, "reasons: {:?}", outcome.reasons);
+    assert!(
+        outcome
+            .deviations
+            .iter()
+            .any(|deviation| deviation.contains("list_dict")),
+        "deviations: {:?}",
+        outcome.deviations
+    );
+}
+
+#[test]
 fn matcher_accepts_empty_string_for_string_schema() {
     let case = matcher_case_with_schema(
         "demo_empty_string",
@@ -1012,6 +1197,41 @@ fn matcher_uses_schema_name_and_accepts_underscore_form() {
     assert!(
         !short_answer_name.passed,
         "the possible_answer short name must not replace the schema name"
+    );
+}
+
+#[test]
+fn variable_fallback_uses_possible_answer_type_not_candidate_type() {
+    // BFCL v3 simple_307 shape: the schema declares a string, but the
+    // possible answer is `["", true]`, so the official checker marks the
+    // parameter a variable and skips standardize_string. A whitespace-only
+    // candidate therefore fails even though it would standardize to "".
+    let case = matcher_case_with_schema(
+        "simple_307_like",
+        &[("venue", spec(SchemaType::String))],
+        &["venue"],
+        &[("venue", vec![json!(""), json!(true)])],
+    );
+    let whitespace = match_case(&case, &[call("simple_307_like", &[("venue", json!("  "))])]);
+    assert!(
+        !whitespace.passed,
+        "a whitespace string must not pass a variable whose allowed values are [\"\", true]"
+    );
+    let empty = match_case(&case, &[call("simple_307_like", &[("venue", json!(""))])]);
+    assert!(empty.passed, "reasons: {:?}", empty.reasons);
+    assert!(
+        empty
+            .deviations
+            .iter()
+            .any(|deviation| deviation.contains("matched as a variable")),
+        "deviations: {:?}",
+        empty.deviations
+    );
+    let boolean = match_case(&case, &[call("simple_307_like", &[("venue", json!(true))])]);
+    assert!(
+        boolean.passed,
+        "the candidate may use the possible-answer type: {:?}",
+        boolean.reasons
     );
 }
 
@@ -1167,7 +1387,7 @@ fn report_c1_when_candidate_gain_is_positive() {
     let output = run_tool(&dataset, &predictions, &["--json"]);
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let report = parse_stdout(&output);
-    assert_eq!(report["schema_version"], "res0-tool-call-2");
+    assert_eq!(report["schema_version"], "res0-tool-call-3");
     assert_eq!(report["baseline"]["passed"], 0);
     assert_eq!(report["baseline"]["total"], 5);
     assert_eq!(report["candidate"]["passed"], 1);
@@ -1213,6 +1433,8 @@ fn report_json_shape_and_defaults() {
     let output = run_tool(&dataset, &predictions, &["--json"]);
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let report = parse_stdout(&output);
+    assert_eq!(report["category"], "simple");
+    assert_eq!(report["matching_scope"], "single_function");
     assert_eq!(report["dataset"]["name"], "BFCL v3 simple");
     assert_eq!(report["dataset"]["revision"], Value::Null);
     assert_eq!(report["dataset"]["sha256sums_verified"], Value::Null);
@@ -1336,6 +1558,80 @@ fn gold_data_directory_inside_repository_is_rejected() {
     assert!(
         stderr(&output).contains("resolves inside the repository"),
         "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn gold_questions_symlink_into_repository_is_rejected() {
+    use std::os::unix::fs::symlink;
+
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_dataset(&dataset, &fixture_cases());
+    let repo = temp.path().join("repo");
+    fs::create_dir_all(repo.join(".git")).expect("create fake git dir");
+    let repo_questions = repo.join("BFCL_v3_simple.json");
+    fs::rename(dataset.join("BFCL_v3_simple.json"), &repo_questions).expect("move questions");
+    symlink(&repo_questions, dataset.join("BFCL_v3_simple.json")).expect("symlink questions");
+    let predictions = temp.path().join("predictions.jsonl");
+    fs::write(&predictions, "").expect("write empty predictions");
+    let output = run_tool(&dataset, &predictions, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("resolves inside the repository"),
+        "a data dir outside the repo must not read questions through a repo symlink: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn gold_sha256sums_symlink_into_repository_is_rejected() {
+    use std::os::unix::fs::symlink;
+
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_dataset(&dataset, &fixture_cases());
+    write_sha256sums(&dataset);
+    let repo = temp.path().join("repo");
+    fs::create_dir_all(repo.join(".git")).expect("create fake git dir");
+    let repo_sums = repo.join("SHA256SUMS");
+    fs::rename(dataset.join(tool_suite::SHA256SUMS_FILE), &repo_sums).expect("move sums");
+    symlink(&repo_sums, dataset.join(tool_suite::SHA256SUMS_FILE)).expect("symlink sums");
+    let predictions = temp.path().join("predictions.jsonl");
+    fs::write(&predictions, "").expect("write empty predictions");
+    let output = run_tool(&dataset, &predictions, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("resolves inside the repository"),
+        "a sidecar symlink into the repo must be rejected: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn symlinked_possible_answer_directory_is_rejected() {
+    use std::os::unix::fs::symlink;
+
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_dataset(&dataset, &fixture_cases());
+    let outside = temp.path().join("outside-answers");
+    fs::create_dir_all(&outside).expect("create outside answers");
+    fs::rename(
+        dataset.join("possible_answer/BFCL_v3_simple.json"),
+        outside.join("BFCL_v3_simple.json"),
+    )
+    .expect("move answers");
+    fs::remove_dir(dataset.join("possible_answer")).expect("remove real answers dir");
+    symlink(&outside, dataset.join("possible_answer")).expect("symlink answers dir");
+    let predictions = temp.path().join("predictions.jsonl");
+    fs::write(&predictions, "").expect("write empty predictions");
+    let output = run_tool(&dataset, &predictions, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("is a symlink"),
+        "a symlinked possible_answer directory must be rejected even outside the repo: {}",
         stderr(&output)
     );
 }
@@ -1551,7 +1847,7 @@ fn out_is_atomic_and_matches_json_stdout() {
         "--json and --out must be byte-identical"
     );
     let report: Value = serde_json::from_slice(&file).expect("out JSON");
-    assert_eq!(report["schema_version"], "res0-tool-call-2");
+    assert_eq!(report["schema_version"], "res0-tool-call-3");
     let leftovers: Vec<PathBuf> = fs::read_dir(temp.path())
         .expect("read tempdir")
         .filter_map(|entry| entry.ok())
@@ -1591,44 +1887,74 @@ fn tool_flags_require_tool_suite_or_run_all() {
 }
 
 #[test]
-fn loader_accepts_answer_name_without_module_prefix() {
+fn simple_loader_ignores_possible_answer_function_key() {
     let temp = TempDir::new().expect("tempdir");
     let dataset = temp.path().join("bfcl");
     fs::create_dir_all(dataset.join("possible_answer")).expect("create dataset dirs");
-    let question = json!({
-        "id": "demo_module_prefix",
-        "question": [[{"role": "user", "content": "synthesized BFCL fixture"}]],
-        "function": [{
-            "name": "demo_tools.lookup",
-            "description": "synthesized BFCL fixture",
-            "parameters": {
-                "type": "dict",
-                "properties": {
-                    "query": {"type": "string"},
-                    "locale": {"type": "string"}
-                },
-                "required": ["query", "locale"]
-            }
-        }]
-    });
-    let answer = json!({
-        "id": "demo_module_prefix",
-        "ground_truth": [{"lookup": {"query": ["synthetic"], "locale": ["nb"]}}]
-    });
-    fs::write(
-        dataset.join("BFCL_v3_simple.json"),
-        format!("{}\n", serde_json::to_string(&question).unwrap()),
-    )
-    .expect("write questions");
+    let questions = [
+        json!({
+            "id": "demo_module_prefix",
+            "question": [[{"role": "user", "content": "synthesized BFCL fixture"}]],
+            "function": [{
+                "name": "demo_tools.lookup",
+                "description": "synthesized BFCL fixture",
+                "parameters": {
+                    "type": "dict",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "locale": {"type": "string"}
+                    },
+                    "required": ["query", "locale"]
+                }
+            }]
+        }),
+        json!({
+            "id": "demo_ignored_answer_key",
+            "question": [[{"role": "user", "content": "synthesized BFCL fixture"}]],
+            "function": [{
+                "name": "demo_tools.lookup_two",
+                "description": "synthesized BFCL fixture",
+                "parameters": {
+                    "type": "dict",
+                    "properties": {"query": {"type": "string"}},
+                    "required": ["query"]
+                }
+            }]
+        }),
+    ];
+    let answers = [
+        json!({
+            "id": "demo_module_prefix",
+            "ground_truth": [{"lookup": {"query": ["synthetic"], "locale": ["nb"]}}]
+        }),
+        // The official simple checker takes the single value of the
+        // possible_answer object and never compares its key with the schema
+        // name; the loader must do the same.
+        json!({
+            "id": "demo_ignored_answer_key",
+            "ground_truth": [{"not_the_name": {"query": ["synthetic"]}}]
+        }),
+    ];
+    let questions_text: String = questions
+        .iter()
+        .map(|question| format!("{}\n", serde_json::to_string(question).unwrap()))
+        .collect();
+    let answers_text: String = answers
+        .iter()
+        .map(|answer| format!("{}\n", serde_json::to_string(answer).unwrap()))
+        .collect();
+    fs::write(dataset.join("BFCL_v3_simple.json"), questions_text).expect("write questions");
     fs::write(
         dataset.join("possible_answer/BFCL_v3_simple.json"),
-        format!("{}\n", serde_json::to_string(&answer).unwrap()),
+        answers_text,
     )
     .expect("write answers");
     let loaded = tool_suite::load_dataset(&dataset).expect("load dataset");
     assert_eq!(loaded.cases[0].function_name, "demo_tools.lookup");
     assert_eq!(loaded.cases[0].answer_function_name, "lookup");
     assert_eq!(loaded.cases[0].schema["query"].kind, SchemaType::String);
+    assert_eq!(loaded.cases[1].function_name, "demo_tools.lookup_two");
+    assert_eq!(loaded.cases[1].answer_function_name, "not_the_name");
 }
 
 #[test]
@@ -1827,6 +2153,7 @@ fn tool_suite_with_ledger_writes_measurement_record() {
     assert_eq!(records.len(), 1);
     let record = &records[0];
     assert_eq!(record.suite, "tool");
+    assert_eq!(record.category, Some(BfclCategory::Simple));
     assert_eq!(record.case_count, 5);
     assert_eq!(record.claim_grade, "C1");
     assert_eq!(record.decision, "ACCEPT");
@@ -1864,6 +2191,7 @@ fn tool_suite_with_ledger_writes_measurement_record() {
     assert_eq!(
         record.measurement_id,
         ledger::tool_measurement_id(
+            BfclCategory::Simple,
             record.dataset_revision.as_deref(),
             record
                 .questions_sha256
@@ -1920,4 +2248,1167 @@ fn tool_suite_rejects_run_all_and_run_all_tool_flags() {
             stderr(&output)
         );
     }
+}
+
+fn multiple_cases() -> Vec<CategoryCase> {
+    vec![
+        CategoryCase {
+            id: "synth_multiple_0",
+            functions: vec![
+                QuestionFunction {
+                    name: "distractor.alpha",
+                    properties: json!({"x": {"type": "integer"}}),
+                    required: vec!["x"],
+                },
+                QuestionFunction {
+                    name: "expected.beta",
+                    properties: json!({
+                        "alpha": {"type": "integer"},
+                        "beta": {"type": "string"}
+                    }),
+                    required: vec!["alpha"],
+                },
+                QuestionFunction {
+                    name: "distractor.gamma",
+                    properties: json!({"z": {"type": "string"}}),
+                    required: vec!["z"],
+                },
+            ],
+            answer_function: "expected.beta",
+            expected: json!({"alpha": [7], "beta": ["ok", ""]}),
+        },
+        CategoryCase {
+            id: "synth_multiple_1",
+            functions: vec![
+                QuestionFunction {
+                    name: "first.choice",
+                    properties: json!({"v": {"type": "integer"}}),
+                    required: vec!["v"],
+                },
+                QuestionFunction {
+                    name: "second.choice",
+                    properties: json!({"w": {"type": "boolean"}}),
+                    required: vec!["w"],
+                },
+            ],
+            answer_function: "second.choice",
+            expected: json!({"w": [true]}),
+        },
+    ]
+}
+
+fn multiple_predictions() -> Vec<Value> {
+    vec![
+        json!({
+            "id": "synth_multiple_0",
+            "calls": [{
+                "name": "expected.beta",
+                "arguments": {"alpha": 7, "beta": "ok"}
+            }]
+        }),
+        json!({
+            "id": "synth_multiple_1",
+            "calls": [{
+                "name": "second.choice",
+                "arguments": {"w": true}
+            }]
+        }),
+    ]
+}
+
+#[test]
+fn multiple_category_accepts_expected_function_among_distractors() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_category_dataset(&dataset, BfclCategory::Multiple, &multiple_cases());
+    let predictions = temp.path().join("predictions.jsonl");
+    write_predictions(&predictions, &multiple_predictions());
+    let output = run_tool(
+        &dataset,
+        &predictions,
+        &["--json", "--bfcl-category", "multiple", "--sample", "10"],
+    );
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let report = parse_stdout(&output);
+    assert_eq!(report["schema_version"], "res0-tool-call-3");
+    assert_eq!(report["category"], "multiple");
+    assert_eq!(report["matching_scope"], "expected_function_only");
+    assert_eq!(report["dataset"]["name"], "BFCL v3 multiple");
+    assert_eq!(
+        report["dataset"]["pinned_questions_sha256"],
+        BfclCategory::Multiple.pin().questions_sha256
+    );
+    assert_eq!(
+        report["dataset"]["pinned_possible_answer_sha256"],
+        BfclCategory::Multiple.pin().answers_sha256
+    );
+    assert_eq!(report["candidate"]["passed"], 2);
+    assert_eq!(report["candidate"]["total"], 2);
+    assert_eq!(report["claim_grade"], "C1");
+    let caveats = report["caveats"].as_array().expect("caveats");
+    assert!(
+        caveats.iter().any(|caveat| caveat
+            .as_str()
+            .is_some_and(|text| text.contains("matching_scope=expected_function_only"))),
+        "multiple must caveat expected-function-only matching: {caveats:?}"
+    );
+    let results = report["results"].as_array().expect("results");
+    assert!(
+        results
+            .iter()
+            .all(|result| result["function"] == "expected.beta"
+                || result["function"] == "second.choice"),
+        "report records the expected function, not a distractor: {results:?}"
+    );
+}
+
+#[test]
+fn multiple_category_rejects_distractor_function() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_category_dataset(&dataset, BfclCategory::Multiple, &multiple_cases());
+    let predictions = temp.path().join("predictions.jsonl");
+    write_predictions(
+        &predictions,
+        &[json!({
+            "id": "synth_multiple_0",
+            "calls": [{
+                "name": "distractor.alpha",
+                "arguments": {"x": 1}
+            }]
+        })],
+    );
+    let output = run_tool(
+        &dataset,
+        &predictions,
+        &["--json", "--bfcl-category", "multiple"],
+    );
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let report = parse_stdout(&output);
+    assert_eq!(report["candidate"]["passed"], 0);
+    let result = report["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .find(|result| result["id"] == "synth_multiple_0")
+        .expect("case result");
+    assert_eq!(result["passed"], false);
+    assert!(
+        result["reasons"]
+            .as_array()
+            .expect("reasons")
+            .iter()
+            .any(|reason| reason
+                .as_str()
+                .is_some_and(|text| text.contains("function name mismatch"))),
+        "distractor call must fail on the function name: {result:?}"
+    );
+}
+
+#[test]
+fn multiple_category_rejects_zero_and_two_calls() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_category_dataset(&dataset, BfclCategory::Multiple, &multiple_cases());
+
+    let empty = temp.path().join("empty.jsonl");
+    fs::write(&empty, "").expect("write empty predictions");
+    let output = run_tool(
+        &dataset,
+        &empty,
+        &[
+            "--json",
+            "--bfcl-category",
+            "multiple",
+            "--sample",
+            "1",
+            "--seed",
+            "1",
+        ],
+    );
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let report = parse_stdout(&output);
+    assert_eq!(report["candidate"]["passed"], 0);
+    assert!(
+        report["results"]
+            .as_array()
+            .expect("results")
+            .iter()
+            .any(|result| result["calls"] == 0
+                && result["reasons"]
+                    .as_array()
+                    .expect("reasons")
+                    .iter()
+                    .any(|reason| reason.as_str().is_some_and(|text| text.contains("found 0")))),
+        "zero calls must fail: {report}"
+    );
+
+    let two = temp.path().join("two.jsonl");
+    write_predictions(
+        &two,
+        &[json!({
+            "id": "synth_multiple_0",
+            "calls": [
+                {"name": "expected.beta", "arguments": {"alpha": 7}},
+                {"name": "distractor.alpha", "arguments": {"x": 1}}
+            ]
+        })],
+    );
+    let output = run_tool(&dataset, &two, &["--json", "--bfcl-category", "multiple"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let report = parse_stdout(&output);
+    assert_eq!(report["candidate"]["passed"], 0);
+    let result = report["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .find(|result| result["id"] == "synth_multiple_0")
+        .expect("case result");
+    assert_eq!(result["calls"], 2);
+    assert!(
+        result["reasons"]
+            .as_array()
+            .expect("reasons")
+            .iter()
+            .any(|reason| reason.as_str().is_some_and(|text| text.contains("found 2"))),
+        "two calls must fail: {result:?}"
+    );
+}
+
+#[test]
+fn parallel_category_accepts_two_calls_and_is_order_independent() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_parallel_dataset(
+        &dataset,
+        &[ParallelCase {
+            id: "synth_parallel_0",
+            function: QuestionFunction {
+                name: "parallel.tool",
+                properties: json!({"x": {"type": "integer"}}),
+                required: vec!["x"],
+            },
+            expected_calls: vec![
+                expected_call("parallel.tool", &[("x", vec![json!(1)])]),
+                expected_call("parallel.tool", &[("x", vec![json!(2)])]),
+            ],
+        }],
+    );
+    write_sha256sums_for(&dataset, BfclCategory::Parallel);
+    // If the loader ignored the category it would look for the simple file
+    // names, which are deliberately absent from this directory.
+    assert!(!dataset.join(tool_suite::QUESTIONS_FILE).exists());
+    let predictions = temp.path().join("predictions.jsonl");
+    write_predictions(
+        &predictions,
+        &[json!({
+            "id": "synth_parallel_0",
+            "calls": [
+                {"name": "parallel.tool", "arguments": {"x": 2}},
+                {"name": "parallel.tool", "arguments": {"x": 1}}
+            ]
+        })],
+    );
+    let output = run_tool(
+        &dataset,
+        &predictions,
+        &["--json", "--bfcl-category", "parallel", "--sample", "10"],
+    );
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let report = parse_stdout(&output);
+    assert_eq!(report["schema_version"], "res0-tool-call-3");
+    assert_eq!(report["category"], "parallel");
+    assert_eq!(report["matching_scope"], "parallel_no_order_greedy");
+    assert_eq!(report["dataset"]["name"], "BFCL v3 parallel");
+    assert_eq!(
+        report["dataset"]["pinned_questions_sha256"],
+        BfclCategory::Parallel.pin().questions_sha256
+    );
+    assert_eq!(
+        report["dataset"]["pinned_possible_answer_sha256"],
+        BfclCategory::Parallel.pin().answers_sha256
+    );
+    assert_eq!(report["dataset"]["sha256sums_verified"], true);
+    assert_eq!(report["dataset"]["pin_verified"], false);
+    assert_eq!(report["candidate"]["passed"], 1);
+    assert_eq!(report["candidate"]["total"], 1);
+    assert_eq!(report["claim_grade"], "C1");
+    assert_eq!(report["decision"], "ACCEPT");
+    let caveats = report["caveats"].as_array().expect("caveats");
+    assert!(
+        caveats.iter().any(|caveat| caveat
+            .as_str()
+            .is_some_and(|text| text.contains("matching_scope=parallel_no_order_greedy"))),
+        "parallel must caveat the no-order greedy scope: {caveats:?}"
+    );
+}
+
+#[test]
+fn parallel_matcher_accepts_eight_calls() {
+    let case = parallel_tool_case(
+        "parallel.tool",
+        &[("x", spec(SchemaType::Integer))],
+        &["x"],
+        &[
+            &[("x", vec![json!(1)])],
+            &[("x", vec![json!(2)])],
+            &[("x", vec![json!(3)])],
+            &[("x", vec![json!(4)])],
+            &[("x", vec![json!(5)])],
+            &[("x", vec![json!(6)])],
+            &[("x", vec![json!(7)])],
+            &[("x", vec![json!(8)])],
+        ],
+    );
+    let candidates: Vec<ToolCall> = (1..=8)
+        .rev()
+        .map(|value| call("parallel.tool", &[("x", json!(value))]))
+        .collect();
+    let outcome = match_case(&case, &candidates);
+    assert!(outcome.passed, "reasons: {:?}", outcome.reasons);
+}
+
+#[test]
+fn parallel_matcher_rejects_zero_one_and_nine_candidate_calls() {
+    let case = parallel_tool_case(
+        "parallel.tool",
+        &[("x", spec(SchemaType::Integer))],
+        &["x"],
+        &[&[("x", vec![json!(1)])], &[("x", vec![json!(2)])]],
+    );
+    let candidates: Vec<(usize, Vec<ToolCall>)> = vec![
+        (0, Vec::new()),
+        (1, vec![call("parallel.tool", &[("x", json!(1))])]),
+        (
+            9,
+            (0..9)
+                .map(|value| call("parallel.tool", &[("x", json!(value))]))
+                .collect(),
+        ),
+    ];
+    for (count, calls) in candidates {
+        let outcome = match_case(&case, &calls);
+        assert!(!outcome.passed, "{count} candidate calls must fail");
+        assert!(
+            outcome
+                .reasons
+                .iter()
+                .any(|reason| reason.contains(&format!("found {count}"))),
+            "{count} candidate calls must report the wrong count: {:?}",
+            outcome.reasons
+        );
+    }
+}
+
+#[test]
+fn parallel_matcher_matches_repeated_function_by_arguments() {
+    let case = parallel_tool_case(
+        "parallel.tool",
+        &[("x", spec(SchemaType::Integer))],
+        &["x"],
+        &[&[("x", vec![json!(1)])], &[("x", vec![json!(2)])]],
+    );
+    let reordered = match_case(
+        &case,
+        &[
+            call("parallel.tool", &[("x", json!(2))]),
+            call("parallel.tool", &[("x", json!(1))]),
+        ],
+    );
+    assert!(reordered.passed, "reasons: {:?}", reordered.reasons);
+
+    let duplicated = match_case(
+        &case,
+        &[
+            call("parallel.tool", &[("x", json!(1))]),
+            call("parallel.tool", &[("x", json!(1))]),
+        ],
+    );
+    assert!(!duplicated.passed, "a reused argument value must fail");
+    assert!(
+        duplicated
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("expected call 2 of 2")),
+        "the second expected call must be the one that fails: {:?}",
+        duplicated.reasons
+    );
+}
+
+#[test]
+fn parallel_matcher_uses_official_greedy_order_not_maximum_matching() {
+    // Expected call 1 accepts x=1 or x=2; expected call 2 accepts only x=2.
+    // Candidates are [x=2, x=1], prediction order. Official
+    // parallel_function_checker_no_order consumes expected call 1 greedily
+    // with the first candidate (x=2), leaving no x=2 for expected call 2, so
+    // the case fails. A maximum bipartite matching would instead assign
+    // expected 1 -> x=1 and expected 2 -> x=2 and wrongly pass.
+    let case = parallel_tool_case(
+        "parallel.tool",
+        &[("x", spec(SchemaType::Integer))],
+        &["x"],
+        &[&[("x", vec![json!(1), json!(2)])], &[("x", vec![json!(2)])]],
+    );
+    let outcome = match_case(
+        &case,
+        &[
+            call("parallel.tool", &[("x", json!(2))]),
+            call("parallel.tool", &[("x", json!(1))]),
+        ],
+    );
+    assert!(
+        !outcome.passed,
+        "greedy order must reject a combination a maximum matching would accept"
+    );
+    assert!(
+        outcome
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("expected call 2 of 2")),
+        "reasons: {:?}",
+        outcome.reasons
+    );
+}
+
+#[test]
+fn parallel_matcher_rejects_bad_arguments_missing_required_and_extra_arguments() {
+    let case = parallel_tool_case(
+        "parallel.tool",
+        &[
+            ("x", spec(SchemaType::Integer)),
+            ("y", spec(SchemaType::String)),
+        ],
+        &["x", "y"],
+        &[
+            &[("x", vec![json!(1)]), ("y", vec![json!("ok")])],
+            &[("x", vec![json!(2)]), ("y", vec![json!("no")])],
+        ],
+    );
+
+    let wrong_value = match_case(
+        &case,
+        &[
+            call("parallel.tool", &[("x", json!(9)), ("y", json!("ok"))]),
+            call("parallel.tool", &[("x", json!(2)), ("y", json!("no"))]),
+        ],
+    );
+    assert!(!wrong_value.passed);
+    assert!(
+        wrong_value
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("has no unmatched candidate with matching arguments")),
+        "reasons: {:?}",
+        wrong_value.reasons
+    );
+
+    let missing_required = match_case(
+        &case,
+        &[
+            call("parallel.tool", &[("x", json!(1))]),
+            call("parallel.tool", &[("x", json!(2)), ("y", json!("no"))]),
+        ],
+    );
+    assert!(!missing_required.passed);
+    assert!(
+        missing_required
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("has no unmatched candidate with matching arguments")),
+        "reasons: {:?}",
+        missing_required.reasons
+    );
+
+    let extra_argument = match_case(
+        &case,
+        &[
+            call(
+                "parallel.tool",
+                &[("x", json!(1)), ("y", json!("ok")), ("z", json!(3))],
+            ),
+            call("parallel.tool", &[("x", json!(2)), ("y", json!("no"))]),
+        ],
+    );
+    assert!(!extra_argument.passed);
+    assert!(
+        extra_argument
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("has no unmatched candidate with matching arguments")),
+        "reasons: {:?}",
+        extra_argument.reasons
+    );
+}
+
+#[test]
+fn parallel_category_rejects_non_exact_answer_function_name() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_parallel_dataset(
+        &dataset,
+        &[ParallelCase {
+            id: "synth_parallel_suffix",
+            function: QuestionFunction {
+                name: "parallel.tool",
+                properties: json!({"x": {"type": "integer"}}),
+                required: vec!["x"],
+            },
+            // The official find_description comparison is exact; dropping the
+            // module prefix is not a documented form for parallel.
+            expected_calls: vec![
+                expected_call("tool", &[("x", vec![json!(1)])]),
+                expected_call("tool", &[("x", vec![json!(2)])]),
+            ],
+        }],
+    );
+    let error = tool_suite::load_dataset_for_category(&dataset, BfclCategory::Parallel)
+        .expect_err("a short possible_answer name must be rejected for parallel");
+    let message = error.to_string();
+    assert!(
+        message.contains("does not exactly match the question function"),
+        "{message}"
+    );
+}
+
+#[test]
+fn parallel_category_rejects_one_or_nine_expected_calls() {
+    for count in [1usize, 9] {
+        let temp = TempDir::new().expect("tempdir");
+        let dataset = temp.path().join("bfcl");
+        write_parallel_dataset(
+            &dataset,
+            &[ParallelCase {
+                id: "synth_parallel_count",
+                function: QuestionFunction {
+                    name: "parallel.tool",
+                    properties: json!({"x": {"type": "integer"}}),
+                    required: vec!["x"],
+                },
+                expected_calls: (0..count)
+                    .map(|value| expected_call("parallel.tool", &[("x", vec![json!(value)])]))
+                    .collect(),
+            }],
+        );
+        let error = tool_suite::load_dataset_for_category(&dataset, BfclCategory::Parallel)
+            .expect_err("parallel ground_truth must carry 2..=8 calls");
+        let message = error.to_string();
+        assert!(message.contains("2..=8"), "{message}");
+        assert!(message.contains(&format!("found {count}")), "{message}");
+    }
+}
+
+#[test]
+fn parallel_category_validates_expected_parameters() {
+    let temp = TempDir::new().expect("tempdir");
+    let unknown_parameter_dataset = temp.path().join("unknown");
+    write_parallel_dataset(
+        &unknown_parameter_dataset,
+        &[ParallelCase {
+            id: "synth_parallel_unknown",
+            function: QuestionFunction {
+                name: "parallel.tool",
+                properties: json!({"x": {"type": "integer"}}),
+                required: vec!["x"],
+            },
+            expected_calls: vec![
+                expected_call("parallel.tool", &[("x", vec![json!(1)])]),
+                expected_call(
+                    "parallel.tool",
+                    &[("x", vec![json!(2)]), ("z", vec![json!(3)])],
+                ),
+            ],
+        }],
+    );
+    let error =
+        tool_suite::load_dataset_for_category(&unknown_parameter_dataset, BfclCategory::Parallel)
+            .expect_err("an undeclared parameter must be rejected");
+    assert!(
+        error
+            .to_string()
+            .contains("not declared in the function schema"),
+        "{error}"
+    );
+
+    let missing_required_dataset = temp.path().join("required");
+    write_parallel_dataset(
+        &missing_required_dataset,
+        &[ParallelCase {
+            id: "synth_parallel_required",
+            function: QuestionFunction {
+                name: "parallel.tool",
+                properties: json!({"x": {"type": "integer"}}),
+                required: vec!["x"],
+            },
+            expected_calls: vec![
+                expected_call("parallel.tool", &[("x", vec![json!(1)])]),
+                expected_call("parallel.tool", &[]),
+            ],
+        }],
+    );
+    let error =
+        tool_suite::load_dataset_for_category(&missing_required_dataset, BfclCategory::Parallel)
+            .expect_err("a missing required parameter must be rejected");
+    assert!(
+        error.to_string().contains("required parameter `x`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn parallel_oracle_expressible_and_reachable_count_every_expected_call() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_parallel_dataset(
+        &dataset,
+        &[
+            ParallelCase {
+                id: "synth_parallel_ok",
+                function: QuestionFunction {
+                    name: "parallel.ok",
+                    properties: json!({"x": {"type": "integer"}}),
+                    required: vec!["x"],
+                },
+                expected_calls: vec![
+                    expected_call("parallel.ok", &[("x", vec![json!(1)])]),
+                    expected_call("parallel.ok", &[("x", vec![json!(2)])]),
+                ],
+            },
+            ParallelCase {
+                id: "synth_parallel_inexpressible",
+                function: QuestionFunction {
+                    name: "parallel.bad",
+                    // A required integer whose only alternative is the empty
+                    // string cannot be turned into a schema-valid call.
+                    properties: json!({"y": {"type": "integer"}}),
+                    required: vec!["y"],
+                },
+                expected_calls: vec![
+                    expected_call("parallel.bad", &[("y", vec![json!("")])]),
+                    expected_call("parallel.bad", &[("y", vec![json!("")])]),
+                ],
+            },
+        ],
+    );
+    let predictions = temp.path().join("predictions.jsonl");
+    fs::write(&predictions, "").expect("write empty predictions");
+    let output = run_tool(
+        &dataset,
+        &predictions,
+        &["--json", "--bfcl-category", "parallel", "--sample", "10"],
+    );
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let report = parse_stdout(&output);
+    assert_eq!(report["sample"]["selected"], 2);
+    assert_eq!(report["sample"]["inexpressible"], 1);
+    assert_eq!(report["sample"]["reachable"], 1);
+    assert_eq!(report["dataset"]["expressible_cases"], 1);
+    assert_eq!(report["oracle"]["round_trip_total"], 4);
+    assert_eq!(report["oracle"]["official_valid_total"], 4);
+    assert_eq!(report["oracle"]["round_trip_passed"], 2);
+    assert_eq!(report["oracle"]["official_valid_passed"], 2);
+    assert_eq!(report["oracle"]["semantic_mismatch_cases"], 0);
+    assert_eq!(report["candidate"]["passed"], 0);
+    assert_eq!(report["claim_grade"], "C0");
+    assert_eq!(report["decision"], "REJECT");
+}
+
+#[test]
+fn parallel_tool_ledger_records_category_and_measurement() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_parallel_dataset(
+        &dataset,
+        &[ParallelCase {
+            id: "synth_parallel_ledger",
+            function: QuestionFunction {
+                name: "parallel.tool",
+                properties: json!({"x": {"type": "integer"}}),
+                required: vec!["x"],
+            },
+            expected_calls: vec![
+                expected_call("parallel.tool", &[("x", vec![json!(1)])]),
+                expected_call("parallel.tool", &[("x", vec![json!(2)])]),
+            ],
+        }],
+    );
+    let predictions = temp.path().join("predictions.jsonl");
+    write_predictions(
+        &predictions,
+        &[json!({
+            "id": "synth_parallel_ledger",
+            "calls": [
+                {"name": "parallel.tool", "arguments": {"x": 1}},
+                {"name": "parallel.tool", "arguments": {"x": 2}}
+            ]
+        })],
+    );
+    let ledger_path = temp.path().join("ledger.jsonl");
+    let output = run_tool(
+        &dataset,
+        &predictions,
+        &[
+            "--json",
+            "--bfcl-category",
+            "parallel",
+            "--ledger",
+            ledger_path.to_str().expect("path"),
+        ],
+    );
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let records = ledger::read_records(&ledger_path).expect("ledger parses");
+    assert_eq!(records.len(), 1);
+    let record = &records[0];
+    assert_eq!(record.category, Some(BfclCategory::Parallel));
+    assert_eq!(record.tool_category(), BfclCategory::Parallel);
+    assert_eq!(
+        record.measurement_id,
+        ledger::tool_measurement_id(
+            BfclCategory::Parallel,
+            record.dataset_revision.as_deref(),
+            record
+                .questions_sha256
+                .as_deref()
+                .expect("questions digest"),
+            record
+                .possible_answer_sha256
+                .as_deref()
+                .expect("possible-answer digest"),
+            record.predictions_sha256.as_deref().expect("digest"),
+            &record.selected_ids,
+            &record.provenance,
+        )
+    );
+    let simple_measurement = ledger::tool_measurement_id(
+        BfclCategory::Simple,
+        record.dataset_revision.as_deref(),
+        record
+            .questions_sha256
+            .as_deref()
+            .expect("questions digest"),
+        record
+            .possible_answer_sha256
+            .as_deref()
+            .expect("possible-answer digest"),
+        record.predictions_sha256.as_deref().expect("digest"),
+        &record.selected_ids,
+        &record.provenance,
+    );
+    assert_ne!(
+        record.measurement_id, simple_measurement,
+        "category must be part of the measurement id"
+    );
+}
+
+#[test]
+fn cli_run_all_rejects_parallel_category() {
+    let output = Command::new(BIN)
+        .args([
+            "--run-all",
+            "--bfcl-data",
+            "/tmp/nowhere",
+            "--bfcl-category",
+            "parallel",
+        ])
+        .output()
+        .expect("run binary");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("--run-all does not accept --bfcl-category"),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+fn function_count_case(count: usize) -> CategoryCase {
+    const NAMES: [&str; 5] = ["f0", "f1", "f2", "f3", "f4"];
+    CategoryCase {
+        id: "function_count_case",
+        functions: (0..count)
+            .map(|index| QuestionFunction {
+                name: NAMES[index],
+                properties: json!({"value": {"type": "integer"}}),
+                required: vec!["value"],
+            })
+            .collect(),
+        answer_function: "f0",
+        expected: json!({"value": [1]}),
+    }
+}
+
+#[test]
+fn multiple_category_rejects_one_function_question() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_category_dataset(&dataset, BfclCategory::Multiple, &[function_count_case(1)]);
+    let predictions = temp.path().join("predictions.jsonl");
+    fs::write(&predictions, "").expect("write empty predictions");
+    let output = run_tool(
+        &dataset,
+        &predictions,
+        &["--json", "--bfcl-category", "multiple"],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = stderr(&output);
+    assert!(stderr.contains("2..=4"), "stderr: {stderr}");
+    assert!(stderr.contains("found 1"), "stderr: {stderr}");
+}
+
+#[test]
+fn multiple_category_rejects_five_function_question() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_category_dataset(&dataset, BfclCategory::Multiple, &[function_count_case(5)]);
+    let predictions = temp.path().join("predictions.jsonl");
+    fs::write(&predictions, "").expect("write empty predictions");
+    let output = run_tool(
+        &dataset,
+        &predictions,
+        &["--json", "--bfcl-category", "multiple"],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = stderr(&output);
+    assert!(stderr.contains("2..=4"), "stderr: {stderr}");
+    assert!(stderr.contains("found 5"), "stderr: {stderr}");
+}
+
+#[test]
+fn multiple_category_requires_exact_possible_answer_function_name() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_category_dataset(
+        &dataset,
+        BfclCategory::Multiple,
+        &[CategoryCase {
+            id: "synth_multiple_suffix",
+            functions: vec![
+                QuestionFunction {
+                    name: "distractor.alpha",
+                    properties: json!({"x": {"type": "integer"}}),
+                    required: vec!["x"],
+                },
+                QuestionFunction {
+                    name: "expected.beta",
+                    properties: json!({"alpha": {"type": "integer"}}),
+                    required: vec!["alpha"],
+                },
+            ],
+            // Official find_description compares the possible_answer key with
+            // the schema name exactly; the dropped module prefix is not a
+            // documented form for multiple.
+            answer_function: "beta",
+            expected: json!({"alpha": [7]}),
+        }],
+    );
+    let error = tool_suite::load_dataset_for_category(&dataset, BfclCategory::Multiple)
+        .expect_err("a short possible_answer name must be rejected for multiple");
+    let message = error.to_string();
+    assert!(
+        message.contains("does not exactly match a question function"),
+        "{message}"
+    );
+}
+
+#[test]
+fn live_simple_category_uses_live_file_names_and_pins() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_category_dataset(
+        &dataset,
+        BfclCategory::LiveSimple,
+        &[CategoryCase {
+            id: "synth_live_0",
+            functions: vec![QuestionFunction {
+                name: "live.tool",
+                properties: json!({"text": {"type": "string"}}),
+                required: vec!["text"],
+            }],
+            answer_function: "live.tool",
+            expected: json!({"text": ["hello"]}),
+        }],
+    );
+    write_sha256sums_for(&dataset, BfclCategory::LiveSimple);
+    // If the loader ignored the category it would look for the simple file
+    // names, which are deliberately absent from this directory.
+    assert!(!dataset.join(tool_suite::QUESTIONS_FILE).exists());
+    let predictions = temp.path().join("predictions.jsonl");
+    write_predictions(
+        &predictions,
+        &[json!({
+            "id": "synth_live_0",
+            "calls": [{"name": "live.tool", "arguments": {"text": "hello"}}]
+        })],
+    );
+    let output = run_tool(
+        &dataset,
+        &predictions,
+        &["--json", "--bfcl-category", "live-simple"],
+    );
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let report = parse_stdout(&output);
+    assert_eq!(report["category"], "live-simple");
+    assert_eq!(report["matching_scope"], "single_function_live");
+    assert_eq!(report["dataset"]["name"], "BFCL v3 live simple");
+    assert_eq!(
+        report["dataset"]["pinned_questions_sha256"],
+        BfclCategory::LiveSimple.pin().questions_sha256
+    );
+    assert_eq!(
+        report["dataset"]["pinned_possible_answer_sha256"],
+        BfclCategory::LiveSimple.pin().answers_sha256
+    );
+    assert_eq!(report["dataset"]["sha256sums_verified"], true);
+    assert_eq!(report["dataset"]["pin_verified"], false);
+    assert_eq!(report["candidate"]["passed"], 1);
+}
+
+#[test]
+fn report_v3_has_category_and_matching_scope_for_every_category() {
+    for (category, scope, name) in [
+        (BfclCategory::Simple, "single_function", "BFCL v3 simple"),
+        (
+            BfclCategory::Multiple,
+            "expected_function_only",
+            "BFCL v3 multiple",
+        ),
+        (
+            BfclCategory::LiveSimple,
+            "single_function_live",
+            "BFCL v3 live simple",
+        ),
+        (
+            BfclCategory::Parallel,
+            "parallel_no_order_greedy",
+            "BFCL v3 parallel",
+        ),
+    ] {
+        let temp = TempDir::new().expect("tempdir");
+        let dataset = temp.path().join("bfcl");
+        let function = QuestionFunction {
+            name: "report.tool",
+            properties: json!({"value": {"type": "string"}}),
+            required: vec!["value"],
+        };
+        if category == BfclCategory::Parallel {
+            write_parallel_dataset(
+                &dataset,
+                &[ParallelCase {
+                    id: "synth_report_0",
+                    function,
+                    expected_calls: vec![
+                        expected_call("report.tool", &[("value", vec![json!("ok")])]),
+                        expected_call("report.tool", &[("value", vec![json!("fine")])]),
+                    ],
+                }],
+            );
+        } else {
+            let cases = [CategoryCase {
+                id: "synth_report_0",
+                functions: {
+                    let mut functions = vec![function];
+                    if category == BfclCategory::Multiple {
+                        functions.push(QuestionFunction {
+                            name: "report.distractor",
+                            properties: json!({"other": {"type": "integer"}}),
+                            required: vec!["other"],
+                        });
+                    }
+                    functions
+                },
+                answer_function: "report.tool",
+                expected: json!({"value": ["ok"]}),
+            }];
+            write_category_dataset(&dataset, category, &cases);
+        }
+        let predictions = temp.path().join("predictions.jsonl");
+        fs::write(&predictions, "").expect("write empty predictions");
+        let mut extra = vec!["--json", "--bfcl-category", category.as_str()];
+        if category == BfclCategory::Simple {
+            extra = vec!["--json"];
+        }
+        let output = run_tool(&dataset, &predictions, &extra);
+        assert!(
+            output.status.success(),
+            "category {category}: stderr: {}",
+            stderr(&output)
+        );
+        let report = parse_stdout(&output);
+        assert_eq!(report["schema_version"], "res0-tool-call-3");
+        assert_eq!(report["category"], category.as_str());
+        assert_eq!(report["matching_scope"], scope);
+        assert_eq!(report["dataset"]["name"], name);
+        assert_eq!(report["dataset"]["pin_verified"], false);
+    }
+}
+
+#[test]
+fn cli_bfcl_category_missing_value_exits_two() {
+    let output = run_tool(
+        Path::new("/tmp/nowhere"),
+        Path::new("/tmp/predictions.jsonl"),
+        &["--bfcl-category"],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("--bfcl-category requires a value"),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn cli_bfcl_category_invalid_value_exits_two() {
+    let output = run_tool(
+        Path::new("/tmp/nowhere"),
+        Path::new("/tmp/predictions.jsonl"),
+        &["--bfcl-category", "Simple"],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("invalid --bfcl-category"),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn cli_bfcl_category_requires_tool_suite_and_rejects_run_all() {
+    let output = Command::new(BIN)
+        .args(["--bfcl-category", "simple"])
+        .output()
+        .expect("run binary");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("--bfcl-category requires --tool-suite"),
+        "stderr: {}",
+        stderr(&output)
+    );
+
+    let output = Command::new(BIN)
+        .args([
+            "--run-all",
+            "--bfcl-data",
+            "/tmp/nowhere",
+            "--bfcl-category",
+            "simple",
+        ])
+        .output()
+        .expect("run binary");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("--run-all does not accept --bfcl-category"),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn cli_bfcl_category_rejected_by_fetch_modes() {
+    for args in [
+        vec!["--fetch-bfcl", "/tmp/nowhere", "--bfcl-category", "simple"],
+        vec![
+            "--fetch-dataset",
+            "bfcl-v3-multiple",
+            "--dataset-dir",
+            "/tmp/nowhere",
+            "--bfcl-category",
+            "simple",
+        ],
+        vec![
+            "--fetch-all-datasets",
+            "--dataset-dir",
+            "/tmp/nowhere",
+            "--bfcl-category",
+            "simple",
+        ],
+        vec![
+            "--verify-datasets",
+            "--dataset-dir",
+            "/tmp/nowhere",
+            "--bfcl-category",
+            "simple",
+        ],
+    ] {
+        let output = Command::new(BIN).args(&args).output().expect("run binary");
+        assert_eq!(output.status.code(), Some(2), "args: {args:?}");
+        assert!(
+            stderr(&output).contains("--bfcl-category"),
+            "args: {args:?}; stderr: {}",
+            stderr(&output)
+        );
+    }
+}
+
+#[test]
+fn multiple_tool_ledger_records_category_and_measurement() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    write_category_dataset(&dataset, BfclCategory::Multiple, &multiple_cases());
+    let predictions = temp.path().join("predictions.jsonl");
+    write_predictions(&predictions, &multiple_predictions());
+    let ledger_path = temp.path().join("ledger.jsonl");
+    let output = run_tool(
+        &dataset,
+        &predictions,
+        &[
+            "--json",
+            "--bfcl-category",
+            "multiple",
+            "--ledger",
+            ledger_path.to_str().expect("path"),
+        ],
+    );
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let records = ledger::read_records(&ledger_path).expect("ledger parses");
+    assert_eq!(records.len(), 1);
+    let record = &records[0];
+    assert_eq!(record.category, Some(BfclCategory::Multiple));
+    assert_eq!(record.tool_category(), BfclCategory::Multiple);
+    assert_eq!(
+        record.measurement_id,
+        ledger::tool_measurement_id(
+            BfclCategory::Multiple,
+            record.dataset_revision.as_deref(),
+            record
+                .questions_sha256
+                .as_deref()
+                .expect("questions digest"),
+            record
+                .possible_answer_sha256
+                .as_deref()
+                .expect("possible-answer digest"),
+            record.predictions_sha256.as_deref().expect("digest"),
+            &record.selected_ids,
+            &record.provenance,
+        )
+    );
+    let simple_measurement = ledger::tool_measurement_id(
+        BfclCategory::Simple,
+        record.dataset_revision.as_deref(),
+        record
+            .questions_sha256
+            .as_deref()
+            .expect("questions digest"),
+        record
+            .possible_answer_sha256
+            .as_deref()
+            .expect("possible-answer digest"),
+        record.predictions_sha256.as_deref().expect("digest"),
+        &record.selected_ids,
+        &record.provenance,
+    );
+    assert_ne!(
+        record.measurement_id, simple_measurement,
+        "category must be part of the measurement id"
+    );
+
+    let history = Command::new(BIN)
+        .args(["--history", ledger_path.to_str().expect("path")])
+        .output()
+        .expect("run history");
+    assert!(history.status.success(), "stderr: {}", stderr(&history));
+    let stdout = String::from_utf8_lossy(&history.stdout);
+    assert!(
+        stdout.contains("tool:multiple"),
+        "history distinguishes category: {stdout}"
+    );
 }

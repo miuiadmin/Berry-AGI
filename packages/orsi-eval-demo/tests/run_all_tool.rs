@@ -7,6 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+use orsi_eval_demo::bfcl_pins::BfclCategory;
 use orsi_eval_demo::ledger;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -257,6 +258,7 @@ fn run_all_with_tool_records_tool_row_and_six_records() {
         ["toy", "real", "shared", "isolated", "selection", "tool"]
     );
     let record = records.last().expect("tool record");
+    assert_eq!(record.category, Some(BfclCategory::Simple));
     assert_eq!(record.claim_grade, "C1");
     assert_eq!(record.decision, "ACCEPT");
     assert_eq!(record.claim_scope, "tool_call_correctness_only");
@@ -283,6 +285,7 @@ fn run_all_with_tool_records_tool_row_and_six_records() {
     assert_eq!(
         record.measurement_id,
         ledger::tool_measurement_id(
+            BfclCategory::Simple,
             record.dataset_revision.as_deref(),
             record
                 .questions_sha256

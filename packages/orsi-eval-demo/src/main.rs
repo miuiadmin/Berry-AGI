@@ -10,6 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use orsi_eval_demo::bfcl_fetch;
+use orsi_eval_demo::bfcl_pins::BfclCategory;
+use orsi_eval_demo::claim_audit;
 use orsi_eval_demo::compare;
 use orsi_eval_demo::dataset_catalog;
 use orsi_eval_demo::evaluator;
@@ -83,6 +85,13 @@ fn main() {
         }
     };
     let fail_on_regression = args.iter().any(|arg| arg == "--fail-on-regression");
+    let audit_report = match path_flag(&args, "--audit-report") {
+        Ok(audit_report) => audit_report,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
     let fetch_target = match directory_flag(&args, "--fetch-bfcl") {
         Ok(fetch_target) => fetch_target,
         Err(message) => {
@@ -111,6 +120,17 @@ fn main() {
     let fail_fast = args.iter().any(|arg| arg == "--fail-fast");
     let out = out.as_deref();
     let ledger = ledger.as_deref();
+
+    if let Some(audit_path) = audit_report.as_deref() {
+        if let Some(conflict) = audit_conflict(&args) {
+            eprintln!(
+                "--audit-report cannot be combined with {conflict}; it only reads one local JSON report"
+            );
+            std::process::exit(2);
+        }
+        run_audit_report(audit_path, json);
+        return;
+    }
 
     if fetch_all_datasets && verify_datasets {
         eprintln!(
@@ -266,6 +286,19 @@ fn main() {
             "--out and --ledger must point to different files; --out rewrites its target while --ledger appends to it"
         );
         std::process::exit(2);
+    }
+
+    if args.iter().any(|arg| arg == "--bfcl-category") {
+        if args.iter().any(|arg| arg == "--run-all") {
+            eprintln!(
+                "--run-all does not accept --bfcl-category; it always runs the simple tool suite"
+            );
+            std::process::exit(2);
+        }
+        if !args.iter().any(|arg| arg == "--tool-suite") {
+            eprintln!("--bfcl-category requires --tool-suite");
+            std::process::exit(2);
+        }
     }
 
     if args.iter().any(|arg| arg == "--tool-suite") {
@@ -713,6 +746,22 @@ fn run_tool_suite(args: &[String], json: bool, out: Option<&Path>, ledger: Optio
             std::process::exit(2);
         }
     };
+    let category = match value_flag(args, "--bfcl-category") {
+        Ok(Some(value)) => match BfclCategory::parse(&value) {
+            Some(category) => category,
+            None => {
+                eprintln!(
+                    "invalid --bfcl-category `{value}`; expected simple, multiple, live-simple or parallel"
+                );
+                std::process::exit(2);
+            }
+        },
+        Ok(None) => BfclCategory::Simple,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
     let predictions_path = match required_path_flag(args, "--predictions", "tool suite") {
         Ok(path) => path,
         Err(message) => {
@@ -754,7 +803,7 @@ fn run_tool_suite(args: &[String], json: bool, out: Option<&Path>, ledger: Optio
         }
     };
 
-    let dataset = match tool_suite::load_dataset(&data_dir) {
+    let dataset = match tool_suite::load_dataset_for_category(&data_dir, category) {
         Ok(dataset) => dataset,
         Err(error) => {
             eprintln!("tool suite failed to load {}: {error}", data_dir.display());
@@ -795,8 +844,10 @@ fn run_tool_suite(args: &[String], json: bool, out: Option<&Path>, ledger: Optio
     }
 
     println!(
-        "RES-0 tool-call smoke: {} ({})",
+        "RES-0 tool-call smoke: {} (category {}, matching_scope {}, {})",
         report.dataset.name,
+        report.category,
+        report.matching_scope,
         report
             .dataset
             .revision
@@ -820,13 +871,13 @@ fn run_tool_suite(args: &[String], json: bool, out: Option<&Path>, ledger: Optio
         report.sample.available
     );
     println!(
-        "derived oracle self-check: round-trip {}/{}, schema-valid {}/{}, semantic mismatches {}/{}",
+        "derived oracle self-check: round-trip {}/{} expected calls, schema-valid {}/{} expected calls, semantic mismatches {}/{} cases",
         report.oracle.round_trip_passed,
         report.oracle.round_trip_total,
         report.oracle.official_valid_passed,
         report.oracle.official_valid_total,
         report.oracle.semantic_mismatch_cases,
-        report.oracle.round_trip_total
+        report.sample.available
     );
     println!(
         "dataset integrity: SHA256SUMS verified: {}; pinned revision verified: {} ({})",
@@ -1599,6 +1650,7 @@ fn reject_run_all_filters(args: &[String]) -> Result<(), String> {
         }
     }
     for flag in [
+        "--bfcl-category",
         "--predictions",
         "--sample",
         "--seed",
@@ -1618,6 +1670,8 @@ fn reject_run_all_filters(args: &[String]) -> Result<(), String> {
 /// form are usage errors: silently falling through to the default toy run
 /// makes a typo look like a successful command.
 const KNOWN_FLAGS: &[&str] = &[
+    "--audit-report",
+    "--bfcl-category",
     "--bfcl-data",
     "--candidate",
     "--candidate-authoring",
@@ -1802,7 +1856,7 @@ fn resolved_target(path: &Path) -> Option<PathBuf> {
 /// Flags that select or filter a suite run. `--history` and `--compare` are
 /// read-only, so any of these together with them is a usage error instead of
 /// silently running a suite and ignoring the existing ledger.
-const SUITE_FLAGS: [&str; 18] = [
+const SUITE_FLAGS: [&str; 19] = [
     "--run-all",
     "--isolated-suite",
     "--selection-suite",
@@ -1812,6 +1866,7 @@ const SUITE_FLAGS: [&str; 18] = [
     "--candidate",
     "--selection-candidate",
     "--tool-suite",
+    "--bfcl-category",
     "--bfcl-data",
     "--predictions",
     "--sample",
@@ -1860,6 +1915,7 @@ fn fetch_conflict(args: &[String]) -> Option<&'static str> {
         "--candidate",
         "--selection-candidate",
         "--tool-suite",
+        "--bfcl-category",
         "--bfcl-data",
         "--predictions",
         "--sample",
@@ -1900,6 +1956,7 @@ fn list_conflict(args: &[String]) -> Option<&'static str> {
         "--candidate",
         "--selection-candidate",
         "--tool-suite",
+        "--bfcl-category",
         "--bfcl-data",
         "--predictions",
         "--sample",
@@ -1938,6 +1995,7 @@ fn dataset_fetch_conflict(args: &[String]) -> Option<&'static str> {
         "--candidate",
         "--selection-candidate",
         "--tool-suite",
+        "--bfcl-category",
         "--bfcl-data",
         "--predictions",
         "--sample",
@@ -1977,6 +2035,7 @@ fn fetch_all_conflict(args: &[String]) -> Option<&'static str> {
         "--candidate",
         "--selection-candidate",
         "--tool-suite",
+        "--bfcl-category",
         "--bfcl-data",
         "--predictions",
         "--sample",
@@ -2016,6 +2075,7 @@ fn verify_conflict(args: &[String]) -> Option<&'static str> {
         "--candidate",
         "--selection-candidate",
         "--tool-suite",
+        "--bfcl-category",
         "--bfcl-data",
         "--predictions",
         "--sample",
@@ -2046,6 +2106,103 @@ fn history_conflict(args: &[String]) -> Option<&'static str> {
     SUITE_FLAGS
         .into_iter()
         .find(|&flag| args.iter().any(|arg| arg == flag))
+}
+
+/// `--audit-report` is a standalone read-only command. Every flag that would
+/// run a suite, fetch data, or write a file is a usage error (exit 2) instead
+/// of being silently ignored.
+const AUDIT_CONFLICT_FLAGS: &[&str] = &[
+    "--run-all",
+    "--isolated-suite",
+    "--selection-suite",
+    "--shared-suite",
+    "--real-suite",
+    "--real",
+    "--candidate",
+    "--selection-candidate",
+    "--tool-suite",
+    "--bfcl-category",
+    "--bfcl-data",
+    "--predictions",
+    "--sample",
+    "--seed",
+    "--candidate-authoring",
+    "--candidate-id",
+    "--tool-predictions",
+    "--tool-sample",
+    "--tool-seed",
+    "--ledger",
+    "--compare",
+    "--history",
+    "--out",
+    "--suite",
+    "--from",
+    "--to",
+    "--fail-on-regression",
+    "--fetch-bfcl",
+    "--fetch-dataset",
+    "--fetch-all-datasets",
+    "--dataset-dir",
+    "--list-datasets",
+    "--verify-datasets",
+    "--force",
+    "--fail-fast",
+];
+
+fn audit_conflict(args: &[String]) -> Option<&'static str> {
+    AUDIT_CONFLICT_FLAGS
+        .iter()
+        .copied()
+        .find(|flag| args.iter().any(|arg| arg == flag))
+}
+
+fn run_audit_report(path: &Path, json: bool) {
+    let report = match claim_audit::audit_path(path) {
+        Ok(report) => report,
+        Err(error) => {
+            eprintln!("claim audit failed: {error}");
+            std::process::exit(1);
+        }
+    };
+    if json {
+        print_json(&report);
+    } else {
+        print_claim_audit(&report);
+    }
+    if report.has_violation() {
+        std::process::exit(1);
+    }
+}
+
+fn print_claim_audit(report: &claim_audit::AuditReport) {
+    println!(
+        "RES-0 claim audit: {} ({})",
+        report.source, report.report_schema
+    );
+    println!(
+        "entries: {}, clean {}, mechanism_only {}, insufficient {}, violation {}",
+        report.counts.total,
+        report.counts.clean,
+        report.counts.mechanism_only,
+        report.counts.insufficient,
+        report.counts.violation
+    );
+    println!();
+    println!("{:<12} {:<6} {:<16} reasons", "suite", "grade", "status");
+    for entry in &report.entries {
+        let first = entry.reasons.first().map(String::as_str).unwrap_or("-");
+        println!(
+            "{:<12} {:<6} {:<16} {}",
+            entry.suite, entry.claim_grade, entry.status, first
+        );
+        for reason in entry.reasons.iter().skip(1) {
+            println!("{:<36}{}", "", reason);
+        }
+    }
+    println!();
+    for caveat in &report.caveats {
+        println!("caveat: {caveat}");
+    }
 }
 
 /// `--compare` reads an existing ledger only; suite runs, `--ledger`,
@@ -2195,7 +2352,7 @@ fn run_history(path: &Path, json: bool) {
         return;
     }
     println!(
-        "{:<14} {:>12} {:<10} {:>5} {:>6} {:>8} {:>12} {:>4}  candidates",
+        "{:<14} {:>12} {:<18} {:>5} {:>6} {:>8} {:>12} {:>4}  candidates",
         "run_id", "time", "suite", "cases", "grade", "decision", "measurement", "prov"
     );
     let mut provenances: Vec<&Provenance> = Vec::new();
@@ -2215,10 +2372,10 @@ fn run_history(path: &Path, json: bool) {
     }
     for (record, provenance_index) in records.iter().zip(&provenance_indices) {
         println!(
-            "{:<14} {:>12} {:<10} {:>5} {:>6} {:>8} {:>12} {:>4}  {}",
+            "{:<14} {:>12} {:<18} {:>5} {:>6} {:>8} {:>12} {:>4}  {}",
             short_run_id(&record.run_id),
             record.created_at_unix,
-            record.suite,
+            suite_label(record),
             record.case_count,
             record.claim_grade,
             record.decision,
@@ -2229,6 +2386,17 @@ fn run_history(path: &Path, json: bool) {
     }
     for (index, provenance) in provenances.iter().enumerate() {
         println!("provenance[{index}]: {}", provenance.summary_line());
+    }
+}
+
+/// Display form only: `tool:simple`/`tool:multiple`/`tool:live-simple`/
+/// `tool:parallel` keeps tool ledger rows distinguishable by BFCL category;
+/// other suites print their plain name.
+fn suite_label(record: &ledger::LedgerRecord) -> String {
+    if record.suite == "tool" {
+        format!("tool:{}", record.tool_category())
+    } else {
+        record.suite.clone()
     }
 }
 
@@ -2272,6 +2440,7 @@ fn suite_record_spec<'a>(
         evidence_level: ledger::evidence_level_for_suite(suite),
         candidates,
         measurement_id: None,
+        category: None,
         dataset_revision: None,
         questions_sha256: None,
         possible_answer_sha256: None,
@@ -2283,9 +2452,9 @@ fn suite_record_spec<'a>(
 }
 
 /// Build the ledger inputs for a `--tool-suite` report. The measurement id
-/// covers dataset revision, both dataset file digests, predictions bytes,
-/// sorted selected ids, and the tool executor labels plus crate version; it
-/// does not cover grade or decision.
+/// covers BFCL category, dataset revision, both dataset file digests,
+/// predictions bytes, sorted selected ids, and the tool executor labels plus
+/// crate version; it does not cover grade or decision.
 fn tool_record_spec<'a>(
     report: &'a tool_suite::ToolCallReport,
     provenance: &Provenance,
@@ -2293,6 +2462,7 @@ fn tool_record_spec<'a>(
     let mut selected_ids = report.sample.ids.clone();
     selected_ids.sort();
     let measurement_id = ledger::tool_measurement_id(
+        report.category,
         report.dataset.revision.as_deref(),
         &report.dataset.questions_sha256,
         &report.dataset.possible_answer_sha256,
@@ -2309,6 +2479,7 @@ fn tool_record_spec<'a>(
         evidence_level: tool_suite::EVIDENCE_LEVEL,
         candidates: Vec::new(),
         measurement_id: Some(measurement_id),
+        category: Some(report.category),
         dataset_revision: report.dataset.revision.clone(),
         questions_sha256: Some(report.dataset.questions_sha256.clone()),
         possible_answer_sha256: Some(report.dataset.possible_answer_sha256.clone()),
@@ -2412,7 +2583,10 @@ fn write_ledger_summary(path: Option<&Path>, summary: &summary::DemoSummary) {
             .collect();
         let selected_ids = suite.selected_ids.clone().unwrap_or_default();
         let measurement_id = if suite.name == "tool" {
+            // `--run-all` always uses the default simple category (no
+            // category selector is accepted there).
             Some(ledger::tool_measurement_id(
+                BfclCategory::Simple,
                 suite.dataset_revision.as_deref(),
                 suite.questions_sha256.as_deref().unwrap_or_default(),
                 suite.possible_answer_sha256.as_deref().unwrap_or_default(),
@@ -2438,6 +2612,11 @@ fn write_ledger_summary(path: Option<&Path>, summary: &summary::DemoSummary) {
                 .unwrap_or_else(|| ledger::evidence_level_for_suite(&suite.name)),
             candidates,
             measurement_id,
+            category: if suite.name == "tool" {
+                Some(BfclCategory::Simple)
+            } else {
+                None
+            },
             dataset_revision: suite.dataset_revision.clone(),
             questions_sha256: suite.questions_sha256.clone(),
             possible_answer_sha256: suite.possible_answer_sha256.clone(),

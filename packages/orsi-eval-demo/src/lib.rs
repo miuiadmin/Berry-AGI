@@ -6,6 +6,7 @@
 
 pub mod bfcl_fetch;
 pub mod bfcl_pins;
+pub mod claim_audit;
 pub mod compare;
 pub mod dataset_catalog;
 pub mod evaluator;

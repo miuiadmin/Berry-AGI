@@ -83,6 +83,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::bfcl_pins::{REVISION_FILE, SHA256SUMS_FILE};
+
 /// Schema of the bundled catalog document.
 pub const CATALOG_SCHEMA_VERSION: &str = "res0-dataset-catalog-1";
 /// Schema of the `--list-datasets --json` report.
@@ -1062,6 +1064,7 @@ fn fetch_dataset_internal(
     check_target_path(dataset_dir, &target)?;
     let manifest_path = target.join(MANIFEST_FILE);
     check_manifest_destination(&manifest_path)?;
+    preflight_bfcl_sidecar_destinations(&target, entry)?;
     if let FetchSource::Local(root) = &source {
         validate_local_source(root, &entry.files)?;
     }
@@ -1155,6 +1158,9 @@ fn fetch_dataset_internal(
     } else {
         now_utc()
     };
+    if let Some(category) = crate::bfcl_pins::BfclCategory::from_catalog_id(&entry.id) {
+        write_bfcl_sidecars(&target, category, &fetched, &entry.revision)?;
+    }
     let manifest = DatasetManifest {
         schema_version: MANIFEST_SCHEMA_VERSION.to_string(),
         catalog_schema_version: CATALOG_SCHEMA_VERSION.to_string(),
@@ -1204,6 +1210,105 @@ fn fetch_dataset_internal(
         },
         totals,
     ))
+}
+
+/// BFCL category entries additionally publish the `SHA256SUMS` and `REVISION`
+/// sidecars that `--tool-suite` reads, so a clean `--fetch-dataset` reproduces
+/// the `sha256sums_verified=true` and pinned-revision outcome instead of
+/// requiring hand-written sidecars. Sidecars are command-owned outputs and are
+/// rebuilt on every successful acquisition.
+///
+/// Preflight the sidecar requirements and destinations before any download or
+/// rename: a pre-existing directory or symlink at `SHA256SUMS`/`REVISION`, a
+/// missing pinned data file, or an empty revision must fail while the target
+/// still holds its previous state, not after new data files were published.
+fn preflight_bfcl_sidecar_destinations(
+    target: &Path,
+    entry: &CatalogEntry,
+) -> Result<(), FetchError> {
+    let Some(category) = crate::bfcl_pins::BfclCategory::from_catalog_id(&entry.id) else {
+        return Ok(());
+    };
+    let pin = category.pin();
+    for expected in [pin.questions_file, pin.answers_file] {
+        if !entry.files.iter().any(|file| file.path == expected) {
+            return Err(FetchError::InvalidEntry(format!(
+                "BFCL category `{}` requires catalog file `{expected}`",
+                category.as_str()
+            )));
+        }
+    }
+    if entry.revision.is_empty() {
+        return Err(FetchError::InvalidEntry(format!(
+            "BFCL category `{}` requires a catalog revision for its REVISION sidecar",
+            category.as_str()
+        )));
+    }
+    for name in [SHA256SUMS_FILE, REVISION_FILE] {
+        check_sidecar_destination(&target.join(name))?;
+    }
+    Ok(())
+}
+
+fn write_bfcl_sidecars(
+    target: &Path,
+    category: crate::bfcl_pins::BfclCategory,
+    fetched: &[FetchedFile],
+    revision: &str,
+) -> Result<(), FetchError> {
+    let pin = category.pin();
+    let mut sums = String::new();
+    for expected in [pin.questions_file, pin.answers_file] {
+        let file = fetched
+            .iter()
+            .find(|file| file.path == expected)
+            .ok_or_else(|| {
+                FetchError::InvalidEntry(format!(
+                    "BFCL category `{}` requires catalog file `{expected}`",
+                    category.as_str()
+                ))
+            })?;
+        sums.push_str(&format!("{}  {}\n", file.sha256, file.path));
+    }
+    if revision.is_empty() {
+        return Err(FetchError::InvalidEntry(format!(
+            "BFCL category `{}` requires a catalog revision for its REVISION sidecar",
+            category.as_str()
+        )));
+    }
+    write_sidecar(&target.join(SHA256SUMS_FILE), &sums)?;
+    write_sidecar(&target.join(REVISION_FILE), &format!("{revision}\n"))
+}
+
+fn write_sidecar(path: &Path, contents: &str) -> Result<(), FetchError> {
+    check_sidecar_destination(path)?;
+    fs::write(path, contents).map_err(|source| FetchError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    sync_file_best_effort(path);
+    Ok(())
+}
+
+/// Sidecars are command-owned outputs but must remain regular-file
+/// destinations: writing through a symlink or replacing a directory would
+/// either escape the target or fail midway. `symlink_metadata` keeps a symlink
+/// visible instead of resolving it.
+fn check_sidecar_destination(path: &Path) -> Result<(), FetchError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            Err(FetchError::DestinationSymlink(path.to_path_buf()))
+        }
+        Ok(metadata) if !metadata.is_file() => {
+            Err(FetchError::DestinationNotFile(path.to_path_buf()))
+        }
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(FetchError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
 }
 
 /// Preserve the first-acquisition timestamp when a successful run keeps every

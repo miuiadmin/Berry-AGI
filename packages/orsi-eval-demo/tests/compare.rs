@@ -2,6 +2,7 @@
 
 use std::process::{Command, Output};
 
+use orsi_eval_demo::bfcl_pins::BfclCategory;
 use orsi_eval_demo::compare::{
     self, CandidateStatus, CompareError, DeltaDirection, MIN_PREFIX_LEN, SCHEMA_VERSION,
 };
@@ -396,6 +397,7 @@ fn record(
         claim_scope: ledger::claim_scope_for_suite(suite).to_string(),
         evidence_level: ledger::evidence_level_for_suite(suite).to_string(),
         measurement_id,
+        category: None,
         dataset_revision: None,
         questions_sha256: None,
         possible_answer_sha256: None,
@@ -425,6 +427,7 @@ fn tool_record(
     let possible_answer_sha256 = "p".repeat(64);
     let provenance = provenance();
     let measurement_id = ledger::tool_measurement_id(
+        BfclCategory::Simple,
         dataset_revision,
         &questions_sha256,
         &possible_answer_sha256,
@@ -443,6 +446,7 @@ fn tool_record(
         claim_scope: "tool_call_correctness_only".to_string(),
         evidence_level: "real_public_harness_smoke".to_string(),
         measurement_id,
+        category: Some(BfclCategory::Simple),
         dataset_revision: dataset_revision.map(str::to_string),
         questions_sha256: Some(questions_sha256),
         possible_answer_sha256: Some(possible_answer_sha256),
@@ -464,6 +468,7 @@ fn with_tool_dataset(
     record.questions_sha256 = Some(questions_sha256.to_string());
     record.possible_answer_sha256 = Some(possible_answer_sha256.to_string());
     record.measurement_id = ledger::tool_measurement_id(
+        record.tool_category(),
         record.dataset_revision.as_deref(),
         questions_sha256,
         possible_answer_sha256,
@@ -476,6 +481,7 @@ fn with_tool_dataset(
 
 fn with_tool_provenance(mut record: LedgerRecord, provenance: Provenance) -> LedgerRecord {
     record.measurement_id = ledger::tool_measurement_id(
+        record.tool_category(),
         record.dataset_revision.as_deref(),
         record.questions_sha256.as_deref().unwrap_or_default(),
         record.possible_answer_sha256.as_deref().unwrap_or_default(),
@@ -1868,4 +1874,96 @@ fn compare_usage_errors_precede_ledger_read_errors() {
         Err(CompareError::PrefixTooShort { flag, .. }) => assert_eq!(flag, "--from"),
         other => panic!("expected PrefixTooShort before ledger read, got {other:?}"),
     }
+}
+
+#[test]
+fn tool_records_with_parallel_category_are_not_comparable_to_simple() {
+    let predictions = "a".repeat(64);
+    let from = tool_record(
+        "run-aaaa1111",
+        100,
+        2,
+        "C1",
+        "ACCEPT",
+        Some("rev-a"),
+        &predictions,
+        &["tool_0", "tool_1"],
+    );
+    let mut to = tool_record(
+        "run-bbbb2222",
+        200,
+        2,
+        "C1",
+        "ACCEPT",
+        Some("rev-a"),
+        &predictions,
+        &["tool_0", "tool_1"],
+    );
+    to.category = Some(BfclCategory::Parallel);
+    to.measurement_id = ledger::tool_measurement_id(
+        BfclCategory::Parallel,
+        to.dataset_revision.as_deref(),
+        &"q".repeat(64),
+        &"p".repeat(64),
+        &predictions,
+        &to.selected_ids,
+        &to.provenance,
+    );
+    assert_ne!(from.measurement_id, to.measurement_id);
+    let comparison = compare::compare_records(&from, &to).expect("tool records compare");
+    assert!(!comparison.comparable);
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("bfcl category differs (simple -> parallel)")),
+        "parallel category difference must be named: {:?}",
+        comparison.not_comparable
+    );
+}
+
+#[test]
+fn tool_records_with_different_bfcl_categories_are_not_comparable() {
+    let predictions = "a".repeat(64);
+    let from = tool_record(
+        "run-aaaa1111",
+        100,
+        2,
+        "C1",
+        "ACCEPT",
+        Some("rev-a"),
+        &predictions,
+        &["tool_0", "tool_1"],
+    );
+    let mut to = tool_record(
+        "run-bbbb2222",
+        200,
+        2,
+        "C1",
+        "ACCEPT",
+        Some("rev-a"),
+        &predictions,
+        &["tool_0", "tool_1"],
+    );
+    to.category = Some(BfclCategory::Multiple);
+    to.measurement_id = ledger::tool_measurement_id(
+        BfclCategory::Multiple,
+        to.dataset_revision.as_deref(),
+        &"q".repeat(64),
+        &"p".repeat(64),
+        &predictions,
+        &to.selected_ids,
+        &to.provenance,
+    );
+    assert_ne!(from.measurement_id, to.measurement_id);
+    let comparison = compare::compare_records(&from, &to).expect("tool records compare");
+    assert!(!comparison.comparable);
+    assert!(
+        comparison
+            .not_comparable
+            .iter()
+            .any(|reason| reason.contains("bfcl category differs (simple -> multiple)")),
+        "category difference must be named: {:?}",
+        comparison.not_comparable
+    );
 }
