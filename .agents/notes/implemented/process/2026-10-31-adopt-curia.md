@@ -10,7 +10,7 @@ Status: implemented
 
 采用 Curia 2.2 管理本仓文档。用 `create-curia` 生成两根布局 `.agents/` 与 `docs/`、三条桥（`CLAUDE.md`、`.claude/skills`、`.codex/skills`）与自检脚本 `check-docs.mjs`。
 
-迁移原则：pre-Curia 的四篇内部文档迁入 `.agents/plans/`，按 9 类文档补充 3 行头块与对应骨架；术语表并入 [GLOSSARY](../../../GLOSSARY.md)，旧文件移入 [archive](../../../archive/2026-10-31-orsi-glossary-pre-curia.md)；`参考项目/` 是只读参考实现，登记在 [AGENTS.md](../../../../AGENTS.md)，不纳入 Curia 受管面。
+迁移原则：pre-Curia 的四篇内部文档迁入 `.agents/plans/`，按 9 类文档补充 3 行头块与对应骨架；术语表并入 [GLOSSARY](../../../GLOSSARY.md)，旧文件移入 [archive](../../../archive/2026-10-31-orsi-glossary-pre-curia.md)；`参考项目/` 是只读参考实现，不纳入 Curia 受管面，目录契约现由 [charter 设计文档](../../../plans/orsi-rsi-layer-charter/design.md) 承载。
 
 ## Alternatives considered
 

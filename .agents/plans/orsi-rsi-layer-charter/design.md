@@ -15,13 +15,13 @@ ORSI 是给现有编码 Agent 加自我改进层（RSI）的项目，范围是�
 
 分层与术语的来由见 [架构 v1](../../notes/implemented/architecture/2026-11-01-architecture-v1.md) 与 [范围决策](../../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md) 两份决策笔记；那两份笔记解释为什么，本设计是这些层级与术语的现行承载点。
 
-工作区制度（受管面、写作规则、链接与检索、状态解析）由总规格管辖，本设计只在需要处引用，不重写：[总规格](../../README.md)、[术语表](../../GLOSSARY.md)。
+工作区制度（受管面、写作规则、链接与检索、状态解析）由总规格管辖，本设计只在需要处引用，不重写：[总规格](../../README.md)。总规格的制度术语仍由 [术语表](../../GLOSSARY.md) 承载，本设计的「术语」节只承载 ORSI 产品层级这一层的专名，两份术语表各管一层，不互为替代。
 
 ## 范围
 
 本设计管辖四件事：产品层级与各层职责；这一层级的术语，按 ORSI ⊃ RSI ⊃ Harness ⊃ Adapter × N 分级；`packages/` 与 `参考项目/` 两条产品契约；本仓 Git 提交门禁。
 
-本设计不管辖：各模块的对象与状态机（见各模块自己的 `plans/<模块>/design.md`）；里程碑排期（见 [路线图](../../plans/2026-10-31-orsi-roadmap.md)）；评测合同（见 RES-0 的独立规格）；受管面的登记、桥与写作规则（见总规格）。
+本设计不管辖：各模块的对象与状态机（见各模块自己的 `plans/<模块>/design.md`）；里程碑排期（见 [路线图](../../plans/2026-10-31-orsi-roadmap.md)）；RES-0 评测合同的条款与实现（本设计只定 RES-0、claim grade 与 anchor set 三个名字，口径以 RES-0 自己的规格为准）；受管面的登记、桥与写作规则（见总规格）。
 
 ## 契约
 
@@ -58,7 +58,13 @@ ORSI 是给现有编码 Agent 加自我改进层（RSI）的项目，范围是�
 
 **TraceEvent（轨迹事件）**：归一化后的轨迹事件，屏蔽各 Agent 的私有格式；适配器的输出与 Core 的输入。_Avoid_: 原始日志
 
-**Eval（评测）**：对资产变更的离线或在线评测，包括任务集、指标与回归门禁；是判断变好了的唯一裁判，评测口径见 [RES-0（RSI 评测标准 v0）](../../notes/implemented/architecture/2026-11-08-rsi-eval-demo.md)。_Avoid_: 测试、跑分
+**Eval（评测）**：对资产变更的离线或在线评测，包括任务集、指标与回归门禁；是判断变好了的唯一裁判，评测口径见下一组评测专名。_Avoid_: 测试、跑分
+
+**RES-0（RSI Evaluation Standard v0）**：ORSI 的 RSI 评测合同草案——固定 baseline/candidate、dev/gate/anchor/transfer 四 split、五轴报告与 C0-C4 claim grade；实现现状见 [RES-0 玩具评测器](../../../packages/orsi-eval-demo/README.md)。_Avoid_: 排行榜、通用 benchmark
+
+**claim grade（声明等级）**：RES-0 对系统级改进声明的分级——C0 单例、C1 单轮增益、C2 匹配预算加保留、C3 迁移加独立验证、C4 复利保留；与诊断 EvidenceRef E0-E4 不同名不同义。_Avoid_: 单一分数、E0-E4
+
+**anchor set（锚集）**：冻结、不参与 proposal/diagnosis/selection、只用于验收的任务集；RES-0 复用 sealed/confirmation，不新建第二池。_Avoid_: gate、普通测试集
 
 **Gate（门禁）**：变更上线前的审批与检查，按风险等级执行 L0 到 L3。_Avoid_: 审批流
 
@@ -76,7 +82,8 @@ ORSI 是给现有编码 Agent 加自我改进层（RSI）的项目，范围是�
 2. 代码住 `packages/`，是 Rust workspace，当前四个 crate：orsi-core（事件链、SQLite 投影、CAS、Task/Run/Step/Proposal 状态机、Adapter 客户端）、orsi-cli（init/version/doctor 与实验性生命周期命令）、orsi-adapter-fixture（握手 conformance 夹具）、orsi-eval-demo（RES-0 评测标准的玩具评测器）。本文只管「代码住哪」，模块设计的落点与 `docs/` 标准的用法以[总规格](../../README.md)为准；四个模块的设计文档现已齐全。
 3. `参考项目/` 是对上游安装包的打包镜像，只读：钉版目录按「项目名-版本号」钉住，含嵌套 Git 仓；只读参考，不修改、不提交；它不在受管扫描面内，扫描面本身以[总规格](../../README.md)为准。
 4. `参考项目/` 的来源与版本登记在其自己的 [SOURCES.md](../../../参考项目/SOURCES.md)。
-5. 受管面的登记、桥、写作规则与状态解析归总规格管辖，本设计不重复：确需纳入新根时按 [总规格](../../README.md) 的做法，先改工作区规则再执行。
+5. `参考项目/` 与 `packages/` 都不在受管扫描面内；默认扫描面只有 `.agents/` 与 `docs/` 两根，据此排除哪些目录以[总规格](../../README.md)的「存量树只读纳管」为准。
+6. 受管面的登记、桥、写作规则与状态解析归总规格管辖，本设计不重复：确需纳入新根时按 [总规格](../../README.md) 的做法，先改工作区规则再执行。
 
 ### 4. 工程约束（Git 门禁）
 
