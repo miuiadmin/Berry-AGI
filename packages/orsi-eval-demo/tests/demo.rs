@@ -43,6 +43,9 @@ fn good_candidate_reaches_c3() {
     assert_eq!(report.transfer_gain, 2);
     assert_eq!(report.claim_grade, ClaimGrade::C3);
     assert_eq!(report.decision, Decision::Accept);
+    assert_eq!(report.claim_scope, "toy_rule_engine_demo");
+    assert_eq!(report.evidence_level, "synthetic_mechanism_demo");
+    assert!(report.anchor_direction_only);
 }
 
 #[test]
@@ -288,7 +291,26 @@ fn shared_suite_is_c1_mechanism_demo_with_untrusted_verifier_process() {
         report
             .c3_blockers
             .iter()
-            .any(|blocker| blocker.contains("no external attestation"))
+            .all(|blocker| !blocker.contains("external attestation")),
+        "RES-0 local mechanism C3 does not require external attestation: {:?}",
+        report.c3_blockers
+    );
+    assert!(
+        report
+            .c3_blockers
+            .iter()
+            .all(|blocker| !blocker.contains("synthetic fixture")
+                && !blocker.contains("direction-only")),
+        "a synthetic direction-only anchor is a C3 qualifier, not a blocker: {:?}",
+        report.c3_blockers
+    );
+    assert!(
+        report
+            .c3_qualifiers
+            .iter()
+            .any(|qualifier| qualifier.contains("direction-only")),
+        "the direction-only anchor is recorded as a C3 qualifier: {:?}",
+        report.c3_qualifiers
     );
     assert!(report.measurement_failures.is_empty());
     assert_eq!(
@@ -325,6 +347,41 @@ fn shared_suite_is_c1_mechanism_demo_with_untrusted_verifier_process() {
     assert!(report.scope.contains("families [scaling]"));
     assert!(!report.scope.contains("anchor NOT measured"));
     assert_eq!(report.fixture_notes, suite.notes);
+    assert_eq!(report.claim_grade, ClaimGrade::C1);
+    assert_eq!(report.decision, Decision::Accept);
+}
+
+#[test]
+fn shared_suite_c3_blockers_do_not_require_external_attestation() {
+    if !python3_available() {
+        eprintln!("python3 not available; skipping shared suite");
+        return;
+    }
+    let report =
+        orsi_eval_demo::shared_suite::run(&fixtures::shared_suite()).expect("shared suite runs");
+    // The same-process verifier remains a blocker and caps the claim at C1.
+    assert!(
+        report
+            .c3_blockers
+            .iter()
+            .any(|blocker| blocker.contains("same process, same UID"))
+    );
+    assert!(
+        report
+            .c3_blockers
+            .iter()
+            .all(|blocker| !blocker.contains("external attestation")),
+        "missing external attestation is a local caveat, not a C3 blocker: {:?}",
+        report.c3_blockers
+    );
+    // It is still stated as a boundary in the non-blocker fields.
+    assert!(
+        report
+            .attribution
+            .confounders
+            .iter()
+            .any(|confounder| confounder.contains("external attestation"))
+    );
     assert_eq!(report.claim_grade, ClaimGrade::C1);
     assert_eq!(report.decision, Decision::Accept);
 }

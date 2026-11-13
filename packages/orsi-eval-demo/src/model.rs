@@ -144,6 +144,17 @@ pub struct EvalReport {
     pub schema_version: String,
     pub candidate_id: String,
     pub candidate_description: String,
+    /// Scope of this toy report's claim. `toy_rule_engine_demo` means the
+    /// grade is a synthetic rule-engine demonstration, not production
+    /// retention/transfer evidence.
+    pub claim_scope: String,
+    /// Evidence tier of this toy report. Always `synthetic_mechanism_demo`:
+    /// `--audit-report` reports toy C2/C3 as `mechanism_only`.
+    pub evidence_level: String,
+    /// True when the anchor split is a synthetic direction-only set (not a
+    /// frozen hold-out, or fewer than five cases). The toy fixture's four-case
+    /// anchor is always direction-only.
+    pub anchor_direction_only: bool,
     pub splits: Vec<SplitSummary>,
     pub gate_gain: i32,
     pub anchor_regressions: Vec<String>,

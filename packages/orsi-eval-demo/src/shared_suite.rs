@@ -278,6 +278,9 @@ pub struct SharedSuiteReport {
     pub security_events: Vec<String>,
     /// Machine-readable reasons the run did not earn C2/C3.
     pub c3_blockers: Vec<String>,
+    /// Machine-readable qualifiers that remain true even when C3 is earned
+    /// (for example a synthetic direction-only anchor set).
+    pub c3_qualifiers: Vec<String>,
     pub splits: Vec<SplitSummary>,
     pub gate_gain: i32,
     /// Null for deterministic runs: there is no sampling distribution to
@@ -528,19 +531,52 @@ fn run_in_dir(
     let verifier_execution_isolated = false;
 
     let mut c3_blockers = Vec::new();
+    if gate_gain <= 0 {
+        c3_blockers.push("gate gain is not positive".to_string());
+    }
+    // The candidate module is imported by the verifier interpreter, so
+    // assertions and the result summary are candidate-writable. Keep this
+    // blocker until candidate code runs in an isolated runner whose result
+    // channel the verifier alone can write.
     if !verifier_execution_isolated {
         c3_blockers.push(
             "candidate code executes in the verifier interpreter (same process, same UID); unittest assertions and the result summary are candidate-writable"
                 .to_string(),
         );
     }
-    c3_blockers
-        .push("no external attestation for verifier independence and provenance flags".to_string());
-    if !anchor_frozen {
-        c3_blockers.push("anchor is a synthetic fixture set, not a frozen hold-out".to_string());
+    if anchor_declared == 0 {
+        c3_blockers.push("anchor split is missing".to_string());
+    } else if !anchor_measured {
+        c3_blockers.push(
+            "anchor retention was not measured: lock pins missing or stale, anchor case missing, same-code baseline, or a baseline failure"
+                .to_string(),
+        );
     }
-    if anchor_direction_only {
-        c3_blockers.push("anchor retention is direction-only".to_string());
+    if !anchor_regressions.is_empty() {
+        c3_blockers.push(format!(
+            "anchor regressions: {}",
+            anchor_regressions.join(", ")
+        ));
+    }
+    if !transfer_measured {
+        c3_blockers.push("transfer split is missing".to_string());
+    } else if transfer_gain <= 0 {
+        c3_blockers.push("transfer gain is not positive".to_string());
+    }
+    if transfer_measured && !transfer_family_disjoint {
+        c3_blockers.push(format!(
+            "transfer families overlap gate families: {}",
+            transfer_families.join(", ")
+        ));
+    }
+    if !shared_change {
+        c3_blockers.push("candidate change is not shared across splits".to_string());
+    }
+    if same_source {
+        c3_blockers.push("verifier and candidate share a source".to_string());
+    }
+    if !independent_verifier {
+        c3_blockers.push("verifier is not declared independent".to_string());
     }
     if !verifier_readonly_guard {
         c3_blockers.push("verifier read-only guard did not hold".to_string());
@@ -548,6 +584,34 @@ fn run_in_dir(
     if !pins_verified {
         c3_blockers.push("lock-file pins are missing or stale".to_string());
     }
+    if !measurement_failures.is_empty() {
+        c3_blockers.push(format!(
+            "{} measurement failure(s): {}",
+            measurement_failures.len(),
+            measurement_failures.join(", ")
+        ));
+    }
+    if !security_events.is_empty() {
+        c3_blockers.push(format!(
+            "{} security event(s) recorded during the run",
+            security_events.len()
+        ));
+    }
+    // RES-0 allows a mechanism C3 to use a synthetic, unfrozen or fewer than
+    // five-case anchor when the report states that retention is direction-only.
+    // That is a qualifier, not a blocker (the isolated suite uses the same
+    // rule); it also stays in `attribution.confounders` and `scope`.
+    let mut c3_qualifiers = Vec::new();
+    if anchor_direction_only {
+        c3_qualifiers.push(
+            "anchor retention is direction-only: the fixture is synthetic and not a frozen hold-out"
+                .to_string(),
+        );
+    }
+    c3_qualifiers.push(
+        "provenance and independence flags are fixture-declared with no external attestation"
+            .to_string(),
+    );
 
     // Sequential veto as in RES-0. Any anchor regression rejects. Missing or
     // stale lock pins (including a missing baseline digest), a non-independent
@@ -772,6 +836,7 @@ fn run_in_dir(
                 .to_string(),
         security_events,
         c3_blockers,
+        c3_qualifiers,
         splits,
         gate_gain,
         gain_ci: None,

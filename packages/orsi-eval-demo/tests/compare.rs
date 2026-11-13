@@ -711,6 +711,11 @@ fn compare_last_two_records_per_suite() {
     assert_eq!(comparisons[0].suite, "toy", "first-appearance order");
     assert_eq!(comparisons[0].from_run_id, "run-toy0001");
     assert_eq!(comparisons[0].to_run_id, "run-toy0002");
+    assert_eq!(
+        comparisons[0].from_evidence_level,
+        "synthetic_mechanism_demo"
+    );
+    assert_eq!(comparisons[0].to_evidence_level, "synthetic_mechanism_demo");
     assert!(comparisons[0].regression);
     assert_eq!(comparisons[1].suite, "real");
     assert_eq!(comparisons[1].from_run_id, "run-real001");

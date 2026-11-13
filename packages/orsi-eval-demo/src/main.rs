@@ -22,8 +22,10 @@ use orsi_eval_demo::model::{EvalReport, Split, SplitSummary};
 use orsi_eval_demo::provenance::Provenance;
 use orsi_eval_demo::real_smoke;
 use orsi_eval_demo::report_io;
+use orsi_eval_demo::res1_plan;
 use orsi_eval_demo::selection_suite;
 use orsi_eval_demo::shared_suite;
+use orsi_eval_demo::stats;
 use orsi_eval_demo::summary;
 use orsi_eval_demo::tool_suite;
 use serde::Serialize;
@@ -92,6 +94,20 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let stats = match path_flag(&args, "--stats") {
+        Ok(stats) => stats,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let res1_plan = match path_flag(&args, "--res1-plan") {
+        Ok(res1_plan) => res1_plan,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
     let fetch_target = match directory_flag(&args, "--fetch-bfcl") {
         Ok(fetch_target) => fetch_target,
         Err(message) => {
@@ -120,6 +136,34 @@ fn main() {
     let fail_fast = args.iter().any(|arg| arg == "--fail-fast");
     let out = out.as_deref();
     let ledger = ledger.as_deref();
+
+    if let Some(plan_path) = res1_plan.as_deref() {
+        if let Some(conflict) = res1_plan_conflict(&args) {
+            eprintln!(
+                "--res1-plan cannot be combined with {conflict}; it only reads one local JSON plan request"
+            );
+            std::process::exit(2);
+        }
+        if let Some(extra) = res1_plan_extra_positional(&args) {
+            eprintln!(
+                "--res1-plan reads exactly one JSON plan request; unexpected positional argument `{extra}`"
+            );
+            std::process::exit(2);
+        }
+        run_res1_plan(plan_path, json);
+        return;
+    }
+
+    if let Some(stats_path) = stats.as_deref() {
+        if let Some(conflict) = stats_conflict(&args) {
+            eprintln!(
+                "--stats cannot be combined with {conflict}; it only reads one local JSON report"
+            );
+            std::process::exit(2);
+        }
+        run_stats(stats_path, json);
+        return;
+    }
 
     if let Some(audit_path) = audit_report.as_deref() {
         if let Some(conflict) = audit_conflict(&args) {
@@ -417,6 +461,10 @@ fn main() {
         "RES-0 demo: {} tasks, baseline {}",
         tasks.len(),
         baseline_line(&reports[0])
+    );
+    println!(
+        "claim_scope: {}, evidence_level: {}, anchor_direction_only: {} (raw toy grade; --audit-report reports C2/C3 as mechanism_only)",
+        reports[0].claim_scope, reports[0].evidence_level, reports[0].anchor_direction_only
     );
     println!(
         "{:<12} {:>7} {:>8} {:>9} {:>7} {:>9}",
@@ -1087,6 +1135,9 @@ fn run_shared_suite(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
                 report.attestation, report.evidence_level
             );
             println!("c3_blockers: {}", report.c3_blockers.join("; "));
+            if !report.c3_qualifiers.is_empty() {
+                println!("c3_qualifiers: {}", report.c3_qualifiers.join("; "));
+            }
             println!(
                 "shared_change: {}, same_source: {}, independent_verifier: {}",
                 report.shared_change, report.same_source, report.independent_verifier
@@ -1221,6 +1272,9 @@ fn run_isolated_suite(json: bool, out: Option<&Path>, ledger: Option<&Path>) {
                     report.c3_blockers.join("; ")
                 }
             );
+            if !report.c3_qualifiers.is_empty() {
+                println!("c3_qualifiers: {}", report.c3_qualifiers.join("; "));
+            }
             println!(
                 "shared_change: {}, same_source: {}, independent_verifier: {}",
                 report.shared_change, report.same_source, report.independent_verifier
@@ -1694,12 +1748,14 @@ const KNOWN_FLAGS: &[&str] = &[
     "--predictions",
     "--real",
     "--real-suite",
+    "--res1-plan",
     "--run-all",
     "--sample",
     "--seed",
     "--selection-candidate",
     "--selection-suite",
     "--shared-suite",
+    "--stats",
     "--suite",
     "--to",
     "--tool-predictions",
@@ -2156,6 +2212,45 @@ fn audit_conflict(args: &[String]) -> Option<&'static str> {
         .find(|flag| args.iter().any(|arg| arg == flag))
 }
 
+/// `--stats` is a standalone read-only command. Only `--json` may accompany
+/// it; every other known flag would either run a suite, write a file, fetch
+/// data or read a different report, so it is a usage error (exit 2).
+fn stats_conflict(args: &[String]) -> Option<&'static str> {
+    KNOWN_FLAGS
+        .iter()
+        .copied()
+        .find(|&flag| flag != "--stats" && flag != "--json" && args.iter().any(|arg| arg == flag))
+}
+
+/// `--res1-plan` is a standalone read-only command. Only `--json` may
+/// accompany it; every other known flag would run a suite, write a file, fetch
+/// data or read a different report, so it is a usage error (exit 2).
+fn res1_plan_conflict(args: &[String]) -> Option<&'static str> {
+    KNOWN_FLAGS.iter().copied().find(|&flag| {
+        flag != "--res1-plan" && flag != "--json" && args.iter().any(|arg| arg == flag)
+    })
+}
+
+/// `--res1-plan` takes exactly one path value and no positional arguments.
+/// `--res1-plan plan.json extra.json` must be a usage error instead of
+/// silently reading only the first path. Every non-flag argument is a value
+/// only when it directly follows `--res1-plan`.
+fn res1_plan_extra_positional(args: &[String]) -> Option<&str> {
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        if arg == "--res1-plan" {
+            index += 2;
+            continue;
+        }
+        if !arg.starts_with("--") {
+            return Some(arg);
+        }
+        index += 1;
+    }
+    None
+}
+
 fn run_audit_report(path: &Path, json: bool) {
     let report = match claim_audit::audit_path(path) {
         Ok(report) => report,
@@ -2171,6 +2266,283 @@ fn run_audit_report(path: &Path, json: bool) {
     }
     if report.has_violation() {
         std::process::exit(1);
+    }
+}
+
+fn run_res1_plan(path: &Path, json: bool) {
+    let report = match res1_plan::plan_path(path) {
+        Ok(report) => report,
+        Err(error) => {
+            eprintln!("RES-1 plan failed: {error}");
+            std::process::exit(1);
+        }
+    };
+    if json {
+        print_json(&report);
+    } else {
+        print_res1_plan(&report);
+    }
+}
+
+fn run_stats(path: &Path, json: bool) {
+    let report = match stats::stats_path(path) {
+        Ok(report) => report,
+        Err(error) => {
+            eprintln!("stats failed: {error}");
+            std::process::exit(1);
+        }
+    };
+    if json {
+        print_json(&report);
+    } else {
+        print_stats(&report);
+    }
+}
+
+fn print_res1_plan(report: &res1_plan::PlanReport) {
+    let results = &report.results;
+    println!("RES-1 plan: {} ({})", report.source, report.schema_version);
+    println!("request_digest: {}", report.request_digest);
+    println!(
+        "endpoint {}; alpha {:.4}; power {:.2}; margin {:.2}pp; discordance {:.4}; delta {:+.2}pp; gate {}; anchor {}; platform {}; sealed {}",
+        results.endpoint,
+        results.alpha,
+        results.power,
+        results.margin_pp,
+        results.mcnemar.discordance,
+        results.mcnemar.delta_pp,
+        results.mcnemar.gate_n,
+        results.zero_event.anchor_n,
+        results.ceiling.platform,
+        results.ceiling.sealed_enforcement
+    );
+    println!();
+    println!(
+        "zero-event exact upper bounds (0 events, alpha {:.4}):",
+        results.alpha
+    );
+    println!("{:>5} {:>12} {:>12}", "n", "one-sided", "two-sided");
+    for (one, two) in results
+        .zero_event
+        .one_sided_upper_bounds
+        .iter()
+        .zip(&results.zero_event.two_sided_upper_bounds)
+    {
+        println!(
+            "{:>5} {:>11.2}% {:>11.2}%",
+            one.n,
+            one.upper * 100.0,
+            two.upper * 100.0
+        );
+    }
+    match (
+        results.zero_event.anchor_one_sided_upper,
+        results.zero_event.anchor_two_sided_upper,
+    ) {
+        (Some(one), Some(two)) => println!(
+            "anchor_n={}: one-sided {:.2}%, two-sided {:.2}%",
+            results.zero_event.anchor_n,
+            one * 100.0,
+            two * 100.0
+        ),
+        _ => println!("anchor_n=0: no anchor bound"),
+    }
+    println!(
+        "required n for margin {:.2}pp: one-sided {}, two-sided {}",
+        results.zero_event.required_n_for_margin.margin_pp,
+        results.zero_event.required_n_for_margin.one_sided,
+        results.zero_event.required_n_for_margin.two_sided
+    );
+    println!();
+    println!("exact McNemar (two-sided, binary only):");
+    match results.mcnemar.status.as_str() {
+        "calculated" => {
+            println!(
+                "min discordant all-same-direction: {} (p={:.5})",
+                results.mcnemar.min_discordant.unwrap_or(0),
+                results.mcnemar.min_discordant_p.unwrap_or(f64::NAN)
+            );
+            println!(
+                "gate {} x discordance {} -> expected m={:.2}, assumed m={}, pi={:.4}",
+                results.mcnemar.gate_n,
+                results.mcnemar.discordance,
+                results.mcnemar.expected_discordant,
+                results.mcnemar.assumed_discordant,
+                results.mcnemar.assumed_direction_probability.unwrap_or(0.5)
+            );
+            println!(
+                "reject threshold: {}; conditional power {:.4} (target {:.2}); underpowered: {}",
+                results
+                    .mcnemar
+                    .reject_threshold
+                    .map_or_else(|| "none".to_string(), |value| value.to_string()),
+                results.mcnemar.conditional_power.unwrap_or(0.0),
+                results.mcnemar.target_power,
+                if results.mcnemar.underpowered == Some(true) {
+                    "yes"
+                } else {
+                    "no"
+                }
+            );
+            match results.mcnemar.min_detectable_delta_pp {
+                Some(value) => println!("min detectable delta at target power: {value:.2}pp"),
+                None => println!("min detectable delta at target power: unreachable at this m"),
+            }
+        }
+        _ => println!("not applicable: exact McNemar planning is for a binary endpoint"),
+    }
+    println!();
+    println!("TOST / one-sided non-inferiority (normal approximation):");
+    println!("status: {}", results.tost.status);
+    match (
+        results.tost.tost_sample_size,
+        results.tost.non_inferiority_sample_size,
+    ) {
+        (Some(tost), Some(non_inferiority)) => println!(
+            "sigma_d={:.4} (proportion), margin={:.2}pp -> TOST {} pairs, one-sided non-inferiority {} pairs",
+            results.tost.sigma_d.unwrap_or(0.0),
+            results.tost.margin_pp,
+            tost,
+            non_inferiority
+        ),
+        _ => println!(
+            "sample sizes not computed; missing fields: {}",
+            if results.tost.missing_fields.is_empty() {
+                "-".to_string()
+            } else {
+                results.tost.missing_fields.join(", ")
+            }
+        ),
+    }
+    println!();
+    println!(
+        "Holm family (transfer_edges={}):",
+        results.holm.transfer_edges
+    );
+    match (
+        results.holm.alpha_per_test,
+        results.holm.min_discordant,
+        results.holm.min_discordant_p,
+    ) {
+        (Some(alpha), Some(min_discordant), Some(min_p)) => println!(
+            "alpha per test {:.6}; exact McNemar min discordant {} (p={:.5})",
+            alpha, min_discordant, min_p
+        ),
+        (Some(alpha), _, _) => println!(
+            "alpha per test {:.6}; {} (p-value source: {})",
+            alpha,
+            if results.holm.status == "alpha_only" {
+                "continuous endpoint: no exact McNemar minimum; preregister a randomization/bootstrap p-value"
+            } else {
+                "no exact McNemar minimum reported"
+            },
+            results.holm.p_value_method.as_deref().unwrap_or("-")
+        ),
+        _ => println!("n/a: no transfer edges in the family"),
+    }
+    println!();
+    println!("ceiling:");
+    println!(
+        "platform {}; max claim grade (upper bound): {}; claim_scope: {}; calculator_certifies: {}",
+        results.ceiling.platform,
+        results
+            .ceiling
+            .max_claim_grade
+            .as_deref()
+            .unwrap_or("not determined"),
+        results.ceiling.claim_scope.as_deref().unwrap_or("-"),
+        results.ceiling.calculator_certifies
+    );
+    println!(
+        "sealed_enforcement {} -> C3 blocked: {}",
+        results.ceiling.sealed_enforcement, results.ceiling.sealed_blocks_c3
+    );
+    println!(
+        "required before C2: {}",
+        results.ceiling.required_before_c2.join("; ")
+    );
+    println!(
+        "required before C3: {}",
+        results.ceiling.required_before_c3.join("; ")
+    );
+    println!();
+    for warning in &results.warnings {
+        println!("warning: {warning}");
+    }
+    for caveat in &report.caveats {
+        println!("caveat: {caveat}");
+    }
+    println!();
+    println!("planning only: not a measurement, not a claim, and not an owner signature");
+}
+
+fn print_stats(report: &stats::StatsReport) {
+    println!("RES-0 stats: {} ({})", report.source, report.report_schema);
+    println!(
+        "bootstrap: {} paired resamples, seed {} (deterministic)",
+        report.bootstrap_iterations, report.bootstrap_seed
+    );
+    println!();
+    println!(
+        "{:<10} {:<10} {:<8} {:>4} {:>7} {:>9} {:>9} {:>8} {:<18} {:<18} {:<18} {:>10} {:>4} {:>4}",
+        "suite",
+        "candidate",
+        "split",
+        "n",
+        "missing",
+        "base pass",
+        "cand pass",
+        "delta",
+        "baseline 95% CI",
+        "candidate 95% CI",
+        "delta 95% CI",
+        "McNemar p",
+        "b",
+        "c"
+    );
+    for entry in &report.entries {
+        println!(
+            "{:<10} {:<10} {:<8} {:>4} {:>7} {:>9} {:>9} {:>8} {:<18} {:<18} {:<18} {:>10} {:>4} {:>4}",
+            entry.suite,
+            entry.candidate_id.as_deref().unwrap_or("-"),
+            entry.split,
+            entry.n,
+            entry.missing,
+            format!("{}/{}", entry.baseline_passed, entry.n),
+            format!("{}/{}", entry.candidate_passed, entry.n),
+            format_signed_delta(entry.delta),
+            format_ci(entry.baseline_ci),
+            format_ci(entry.candidate_ci),
+            format_ci(entry.delta_ci),
+            format_p_value(entry.mcnemar_p),
+            entry.discordant.b,
+            entry.discordant.c,
+        );
+    }
+    println!();
+    for caveat in &report.caveats {
+        println!("caveat: {caveat}");
+    }
+}
+
+fn format_signed_delta(value: Option<f64>) -> String {
+    value.map_or_else(|| "-".to_string(), |value| format!("{value:+.3}"))
+}
+
+fn format_ci(ci: Option<[f64; 2]>) -> String {
+    ci.map_or_else(
+        || "-".to_string(),
+        |[lower, upper]| format!("[{lower:.3}, {upper:.3}]"),
+    )
+}
+
+/// McNemar p values below `1e-4` print as `<0.0001` rather than `0.0000`, so a
+/// genuinely tiny p is not mistaken for exactly zero.
+fn format_p_value(value: f64) -> String {
+    if value < 1e-4 {
+        "<0.0001".to_string()
+    } else {
+        format!("{value:.4}")
     }
 }
 
@@ -2247,6 +2619,10 @@ fn run_compare(
     }
 }
 
+fn is_mechanism_evidence(level: &str) -> bool {
+    matches!(level, "mechanism_demo" | "synthetic_mechanism_demo")
+}
+
 /// Human table: suite / from / to / cases / grade change / decision change /
 /// regressions, followed by per-candidate rows when the records carry any.
 /// A not-comparable pair is shown with its reasons and is never labelled
@@ -2279,6 +2655,23 @@ fn print_compare(report: &compare::CompareReport) {
                 "  measurement: {} -> {} (different)",
                 short_run_id(&comparison.from_measurement_id),
                 short_run_id(&comparison.to_measurement_id)
+            );
+        }
+        if comparison.from_evidence_level != comparison.to_evidence_level
+            || is_mechanism_evidence(&comparison.from_evidence_level)
+            || is_mechanism_evidence(&comparison.to_evidence_level)
+        {
+            println!(
+                "  evidence: {} -> {}{}",
+                comparison.from_evidence_level,
+                comparison.to_evidence_level,
+                if is_mechanism_evidence(&comparison.from_evidence_level)
+                    || is_mechanism_evidence(&comparison.to_evidence_level)
+                {
+                    " (mechanism demo; audit reports C2/C3 as mechanism_only, not production retention/transfer evidence)"
+                } else {
+                    ""
+                }
             );
         }
         if !comparison.comparable {
@@ -2352,8 +2745,8 @@ fn run_history(path: &Path, json: bool) {
         return;
     }
     println!(
-        "{:<14} {:>12} {:<18} {:>5} {:>6} {:>8} {:>12} {:>4}  candidates",
-        "run_id", "time", "suite", "cases", "grade", "decision", "measurement", "prov"
+        "{:<14} {:>12} {:<18} {:>5} {:>6} {:>8} {:<30} {:>12} {:>4}  candidates",
+        "run_id", "time", "suite", "cases", "grade", "decision", "evidence", "measurement", "prov"
     );
     let mut provenances: Vec<&Provenance> = Vec::new();
     let mut provenance_indices = Vec::with_capacity(records.len());
@@ -2372,13 +2765,14 @@ fn run_history(path: &Path, json: bool) {
     }
     for (record, provenance_index) in records.iter().zip(&provenance_indices) {
         println!(
-            "{:<14} {:>12} {:<18} {:>5} {:>6} {:>8} {:>12} {:>4}  {}",
+            "{:<14} {:>12} {:<18} {:>5} {:>6} {:>8} {:<30} {:>12} {:>4}  {}",
             short_run_id(&record.run_id),
             record.created_at_unix,
             suite_label(record),
             record.case_count,
             record.claim_grade,
             record.decision,
+            record.evidence_level,
             short_run_id(&record.measurement_id),
             provenance_index,
             candidates_label(&record.candidates)

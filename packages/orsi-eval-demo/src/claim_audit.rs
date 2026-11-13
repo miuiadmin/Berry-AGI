@@ -12,10 +12,10 @@
 //! - `clean`: the claim fields are consistent and the evidence the report
 //!   carries supports the stated grade at the report's documented scope.
 //! - `mechanism_only`: a C2/C3 claim backed by `evidence_level=mechanism_demo`
-//!   (or `synthetic_mechanism_demo`) with no explicit contradiction. It
-//!   demonstrates the decision mechanics, not production retention/transfer,
-//!   and is not a violation. A single mechanism C3 report must also carry
-//!   non-empty `c3_qualifiers`.
+//!   (or `synthetic_mechanism_demo`, an alias for the same mechanism tier) with
+//!   no explicit contradiction. It demonstrates the decision mechanics, not
+//!   production retention/transfer, and is not a violation. A single mechanism
+//!   C3 report must also carry non-empty `c3_qualifiers`.
 //! - `insufficient`: a required evidence field is absent, so the audit cannot
 //!   confirm the claim. Absence is not treated as a violation.
 //! - `violation`: the report explicitly contradicts RES-0 (for example C4 in
@@ -23,6 +23,13 @@
 //!   a negated or same-code anchor, an anchor regression under a C1 claim, a
 //!   non-positive gain presented as C1, a positive-gain REJECT without reject
 //!   evidence, or a structured claim of an external signature/attestation).
+//!
+//! `res0-demo-1` is the toy evaluator's top-level array: one element per
+//! candidate. Each element becomes one `toy:<candidate_id>` entry. C2/C3 there
+//! are always `mechanism_only` because the toy suite is synthetic and its
+//! anchor set is smaller than five direction-only cases, never production
+//! retention/transfer evidence; explicit contradictions (anchor regression,
+//! non-positive gate/transfer gain) are still violations.
 //!
 //! `NOT_RUN` and `UNSCORED` are unmeasured states. They are not `C0`, not
 //! failures, and are never scored as low grades.
@@ -45,10 +52,12 @@ pub const STATUS_MECHANISM_ONLY: &str = "mechanism_only";
 pub const STATUS_INSUFFICIENT: &str = "insufficient";
 pub const STATUS_VIOLATION: &str = "violation";
 
-/// Input schemas this command can audit. Each value mirrors the `schema_version`
-/// emitted by the corresponding suite/report; a report with any other schema is
+/// Input schemas this command can audit. `res0-demo-1` is a top-level array
+/// with one element per toy candidate; every other value is a single report
+/// object. A report with any other schema, or a `res0-demo-1` single object, is
 /// rejected instead of being guessed at.
-pub const SUPPORTED_SCHEMAS: [&str; 6] = [
+pub const SUPPORTED_SCHEMAS: [&str; 7] = [
+    "res0-demo-1",
     "res0-demo-summary-2",
     "res0-isolated-3",
     "res0-shared-4",
@@ -133,7 +142,7 @@ impl fmt::Display for AuditError {
             ),
             Self::UnsupportedSchema { path, found } => write!(
                 formatter,
-                "{}: unsupported report schema_version {found:?}; expected one of {}",
+                "{}: unsupported report {found}; expected one of {}; res0-demo-1 is a top-level array of candidate objects, all other schemas are single objects",
                 path.display(),
                 SUPPORTED_SCHEMAS.join(", ")
             ),
@@ -180,7 +189,13 @@ impl AuditError {
 }
 
 /// Audit an already-parsed report. `source` is only echoed into the output.
+///
+/// A top-level array is the toy evaluator's multi-candidate `res0-demo-1`
+/// report; every other supported schema is a JSON object.
 pub fn audit_value(source: &str, value: &Value) -> Result<AuditReport, AuditError> {
+    if let Some(array) = value.as_array() {
+        return audit_toy_array(source, array);
+    }
     let schema = value
         .get("schema_version")
         .and_then(Value::as_str)
@@ -194,10 +209,17 @@ pub fn audit_value(source: &str, value: &Value) -> Result<AuditReport, AuditErro
         "res0-tool-call-3" => vec![audit_tool(value)],
         "res0-real-suite-2" => vec![audit_real_suite(value)],
         "res0-real-1" => vec![audit_real_smoke(value)],
+        "res0-demo-1" => {
+            return Err(AuditError::UnsupportedSchema {
+                path: PathBuf::from(source),
+                found: "schema_version \"res0-demo-1\" as a single object (res0-demo-1 is a top-level array only)"
+                    .to_string(),
+            });
+        }
         other => {
             return Err(AuditError::UnsupportedSchema {
                 path: PathBuf::from(source),
-                found: other.to_string(),
+                found: format!("schema_version {other:?}"),
             });
         }
     };
@@ -242,6 +264,8 @@ fn caveats() -> Vec<String> {
         "tool_call_correctness_only scope is capped at C1: a C2, C3 or REJECT claim there is a violation. A C3 claim at real_public_harness_smoke is also a violation; C2 at that evidence level still has to carry an independent verifier, same_source=false, a frozen measured anchor and a matched budget."
             .to_string(),
         "A summary row carries only the aggregate claim fields; the underlying suite report carries gain/anchor/transfer evidence. A summary C1 row with no gain field is reported insufficient by design, not as a failure. A summary row's claim_scope/evidence_level must match the canonical mapping for its suite name."
+            .to_string(),
+        "mechanism_demo and synthetic_mechanism_demo are aliases for the same local mechanism tier; the audit accepts both. Real public harness evidence uses real_public_harness_smoke. The toy res0-demo-1 array is a synthetic rule-engine demo: its C2/C3 rows are mechanism_only with a direction-only anchor (fewer than 5 cases) and are never production retention/transfer evidence."
             .to_string(),
         "The audit reads one file, writes no files, and makes no network calls."
             .to_string(),
@@ -354,11 +378,16 @@ fn audit_summary(value: &Value) -> Vec<AuditEntry> {
             })
         });
         let evidence_conflict = evidence_level.as_ref().and_then(|level| {
-            (canonical_evidence != "unknown_evidence" && level != canonical_evidence).then(|| {
-                format!(
-                    "summary row evidence_level `{level}` contradicts the canonical `{canonical_evidence}` for suite `{name}`"
-                )
-            })
+            let mechanism_alias =
+                is_mechanism_level(level) && is_mechanism_level(canonical_evidence);
+            (canonical_evidence != "unknown_evidence"
+                && level != canonical_evidence
+                && !mechanism_alias)
+                .then(|| {
+                    format!(
+                        "summary row evidence_level `{level}` contradicts the canonical `{canonical_evidence}` for suite `{name}`"
+                    )
+                })
         });
         let evidence = Evidence {
             schema: "res0-demo-summary-2".to_string(),
@@ -381,6 +410,293 @@ fn audit_summary(value: &Value) -> Vec<AuditEntry> {
         entries.push(evaluate_summary_row(evidence));
     }
     entries
+}
+
+/// Audit the toy evaluator's top-level `res0-demo-1` array. Each element is one
+/// candidate report; entries are labeled `toy:<candidate_id>` so they stay
+/// distinguishable in the summary table.
+fn audit_toy_array(source: &str, array: &[Value]) -> Result<AuditReport, AuditError> {
+    if array.is_empty() {
+        return Ok(build_report(
+            source,
+            "res0-demo-1",
+            vec![violation_entry(
+                "toy",
+                "<empty>",
+                "toy report is an empty array; a res0-demo-1 report carries one element per candidate, so there is no candidate claim to audit",
+            )],
+        ));
+    }
+    let recognized = array
+        .iter()
+        .any(|entry| get_str(entry, "schema_version") == Some("res0-demo-1"));
+    if !recognized {
+        let found = array
+            .first()
+            .and_then(|entry| get_str(entry, "schema_version"))
+            .map_or_else(
+                || {
+                    "top-level array without res0-demo-1 elements (the audit only accepts arrays of res0-demo-1 candidates)"
+                        .to_string()
+                },
+                |schema| {
+                    format!(
+                        "top-level array of `{schema}` elements (the audit only accepts arrays of res0-demo-1 candidates)"
+                    )
+                },
+            );
+        return Err(AuditError::UnsupportedSchema {
+            path: PathBuf::from(source),
+            found,
+        });
+    }
+    let entries = array.iter().map(audit_toy_candidate).collect();
+    Ok(build_report(source, "res0-demo-1", entries))
+}
+
+/// Audit one element of the toy array. C2/C3 are `mechanism_only` by
+/// construction: the toy suite is a synthetic rule-engine demo, so its claims
+/// demonstrate decision mechanics but are never production retention/transfer
+/// evidence. Explicit contradictions (anchor regression, non-positive
+/// gate/transfer gain) remain violations; a direction-only anchor with fewer
+/// than five cases is expected here and is not a violation.
+fn audit_toy_candidate(value: &Value) -> AuditEntry {
+    let candidate_id = get_str(value, "candidate_id").unwrap_or("<missing>");
+    let suite = format!("toy:{candidate_id}");
+    let grade = get_str(value, "claim_grade")
+        .unwrap_or("<missing>")
+        .to_string();
+    let mut builder = EntryBuilder::new(&suite, &grade);
+
+    if get_str(value, "schema_version") != Some("res0-demo-1") {
+        builder.insufficient(format!(
+            "toy candidate `{candidate_id}` does not carry schema_version=res0-demo-1; the audit does not guess what this entry is"
+        ));
+        return builder.finish();
+    }
+    let Some(grade) = get_str(value, "claim_grade") else {
+        builder.insufficient(format!(
+            "toy candidate `{candidate_id}` has no claim_grade; the audit does not infer a grade"
+        ));
+        return builder.finish();
+    };
+    let grade = grade.trim().to_ascii_uppercase();
+    let Some(decision) = get_str(value, "decision") else {
+        builder.insufficient(format!(
+            "toy candidate `{candidate_id}` has no decision; the audit does not infer a decision"
+        ));
+        return builder.finish();
+    };
+    let decision = decision.trim().to_ascii_uppercase();
+
+    // The toy suite is synthetic by construction. A toy report that labels
+    // itself with a real-harness evidence level or a different claim scope is
+    // relabeling, not a stronger result, so it is a violation rather than a
+    // mechanism_only row.
+    if let Some(level) = get_str(value, "evidence_level")
+        && !is_mechanism_level(level)
+    {
+        builder.violation(format!(
+            "toy candidate `{candidate_id}` carries evidence_level `{level}`; res0-demo-1 is a synthetic mechanism demo and cannot claim real-harness or other evidence"
+        ));
+    }
+    if let Some(scope) = get_str(value, "claim_scope")
+        && scope != "toy_rule_engine_demo"
+    {
+        builder.violation(format!(
+            "toy candidate `{candidate_id}` carries claim_scope `{scope}`; res0-demo-1 is a toy rule-engine demo"
+        ));
+    }
+
+    if grade == "NOT_RUN" {
+        if decision != "NOT_RUN" {
+            builder.violation(format!(
+                "toy candidate `{candidate_id}` is NOT_RUN but decision is `{decision}`; NOT_RUN rows use decision=NOT_RUN"
+            ));
+        }
+        builder.clean(
+            "NOT_RUN: no measurement was attempted; this is not C0, not a failure, and not evidence",
+        );
+        return builder.finish();
+    }
+    if grade == "UNSCORED" {
+        if decision != "UNSCORED" {
+            builder.violation(format!(
+                "toy candidate `{candidate_id}` is UNSCORED but decision is `{decision}`; UNSCORED is not C0/FAIL/REJECT"
+            ));
+        }
+        builder.clean(
+            "UNSCORED: no usable measurement was produced; this is not C0 and not a low grade",
+        );
+        return builder.finish();
+    }
+
+    match grade.as_str() {
+        "C4" => {
+            builder.violation(
+                "C4 is reserved and not open in RES-0 v0.1; a v0.1 report must not claim C4",
+            );
+            return builder.finish();
+        }
+        "C0" => {
+            if decision != "REJECT" {
+                builder.violation(format!("C0 requires decision=REJECT, found `{decision}`"));
+            }
+            match get_i64(value, "gate_gain") {
+                Some(gain) if gain > 0 => builder.violation(format!(
+                    "C0 requires gate_gain <= 0, found {gain}; a positive gate gain cannot be reported as C0"
+                )),
+                Some(_) => {}
+                None => builder.insufficient(
+                    "toy candidate report does not carry gate_gain; the audit does not infer a non-positive gain",
+                ),
+            }
+        }
+        "C1" => {
+            if decision != "ACCEPT" {
+                builder.violation(format!("C1 requires decision=ACCEPT, found `{decision}`"));
+            }
+            match get_i64(value, "gate_gain") {
+                Some(gain) if gain <= 0 => {
+                    builder.violation(format!("C1 requires gate_gain > 0, found {gain}"))
+                }
+                Some(_) => {}
+                None => builder.insufficient(
+                    "toy candidate report does not carry gate_gain; the audit does not infer a positive gain",
+                ),
+            }
+            check_toy_anchor_regressions(&mut builder, value);
+            check_toy_anchor_retained(&mut builder, value);
+        }
+        "C2" | "C3" => audit_toy_mechanism(&mut builder, value, &grade, &decision, candidate_id),
+        "REJECT" => {
+            if decision != "REJECT" {
+                builder.violation(format!(
+                    "REJECT requires decision=REJECT, found `{decision}`"
+                ));
+            }
+            let anchor_reject = toy_anchor_reject(value);
+            let security_veto =
+                get_strings(value, "security_events").is_some_and(|events| !events.is_empty());
+            match get_i64(value, "gate_gain") {
+                Some(gain) if gain > 0 && !anchor_reject && !security_veto => builder.violation(
+                    "REJECT with a positive gate gain requires anchor-regression or security-veto evidence; this toy candidate carries neither",
+                ),
+                None if !anchor_reject && !security_veto => builder.insufficient(
+                    "REJECT report carries neither a non-positive gate gain nor anchor-regression/security evidence",
+                ),
+                _ => {}
+            }
+        }
+        other => {
+            builder.insufficient(format!(
+                "toy candidate `{candidate_id}` has unknown claim_grade `{other}`; the audit does not guess"
+            ));
+        }
+    }
+
+    if builder.is_clean() {
+        builder.clean(format!(
+            "{grade} is consistent with the toy candidate's decision and gain fields"
+        ));
+    }
+    builder.finish()
+}
+
+fn audit_toy_mechanism(
+    builder: &mut EntryBuilder,
+    value: &Value,
+    grade: &str,
+    decision: &str,
+    candidate_id: &str,
+) {
+    if decision != "ACCEPT" {
+        builder.violation(format!(
+            "{grade} requires decision=ACCEPT, found `{decision}`"
+        ));
+    }
+    match get_i64(value, "gate_gain") {
+        Some(gain) if gain <= 0 => {
+            builder.violation(format!("{grade} requires gate_gain > 0, found {gain}"))
+        }
+        Some(_) => {}
+        None => builder.insufficient(format!(
+            "toy candidate `{candidate_id}` does not carry gate_gain; the audit does not infer a positive gain"
+        )),
+    }
+    check_toy_anchor_retained(builder, value);
+    check_toy_anchor_regressions(builder, value);
+    match split_total(value, "anchor") {
+        Some(_) => {}
+        None => builder.insufficient(format!(
+            "toy candidate `{candidate_id}` does not expose the anchor split total in `splits`; the audit does not guess the anchor count"
+        )),
+    }
+    if grade == "C3" {
+        match get_i64(value, "transfer_gain") {
+            Some(gain) if gain <= 0 => builder.violation(format!(
+                "C3 requires transfer_gain > 0, found {gain}; the toy transfer split shows no transfer gain"
+            )),
+            Some(_) => {}
+            None => builder.insufficient(format!(
+                "toy candidate `{candidate_id}` does not carry transfer_gain; the audit does not infer transfer"
+            )),
+        }
+    }
+    if builder.has_violation() {
+        return;
+    }
+
+    let anchor_count = split_total(value, "anchor");
+    let direction_only = get_bool(value, "anchor_direction_only").unwrap_or(false)
+        || anchor_count.is_some_and(|count| count < 5);
+    if builder.is_clean() {
+        let anchor_note = match anchor_count {
+            Some(count) if count < 5 => format!("anchor {count} < 5 (direction-only)"),
+            Some(count) if direction_only => format!("anchor {count}, marked direction-only"),
+            Some(count) => format!("anchor {count} (synthetic toy set)"),
+            None => "anchor count unknown".to_string(),
+        };
+        let evidence_note = match get_str(value, "evidence_level") {
+            Some(level) => format!("evidence_level={level} (recorded in the report)"),
+            None => {
+                "evidence_level=synthetic_mechanism_demo (inferred from res0-demo-1)".to_string()
+            }
+        };
+        builder.mechanism_only(format!(
+            "{grade} on the synthetic toy rule-engine demo is mechanism_only, not a real {grade}: {evidence_note}, synthetic toy evidence with {anchor_note}, not production retention/transfer evidence; it demonstrates the decision mechanics only"
+        ));
+    }
+}
+
+fn check_toy_anchor_regressions(builder: &mut EntryBuilder, value: &Value) {
+    match get_strings(value, "anchor_regressions") {
+        Some(regressions) if !regressions.is_empty() => builder.violation(format!(
+            "anchor regression rejects the change regardless of gate gain; found regressions: {}",
+            regressions.join(", ")
+        )),
+        Some(_) => {}
+        None => builder.insufficient(
+            "toy candidate report does not carry anchor_regressions; the audit does not assume there was no regression",
+        ),
+    }
+}
+
+fn check_toy_anchor_retained(builder: &mut EntryBuilder, value: &Value) {
+    match get_bool(value, "anchor_retained") {
+        Some(false) => builder.violation(
+            "anchor_retained=false is an anchor regression; the change must be rejected",
+        ),
+        Some(true) => {}
+        None => builder.insufficient(
+            "toy candidate report does not carry anchor_retained; the audit does not assume retention",
+        ),
+    }
+}
+
+fn toy_anchor_reject(value: &Value) -> bool {
+    get_strings(value, "anchor_regressions").is_some_and(|regressions| !regressions.is_empty())
+        || get_bool(value, "anchor_retained") == Some(false)
 }
 
 fn audit_isolated(value: &Value) -> AuditEntry {
@@ -1342,16 +1658,23 @@ fn evaluate_c3(builder: &mut EntryBuilder, evidence: &Evidence) {
 }
 
 fn is_mechanism(evidence_level: &str, scope: &str) -> bool {
-    matches!(
-        evidence_level,
-        "mechanism_demo" | "synthetic_mechanism_demo"
-    ) || matches!(
-        scope,
-        "toy_rule_engine_demo"
-            | "shared_change_claim_demo"
-            | "isolated_process_claim_demo"
-            | "candidate_grade_discrimination_demo"
-    )
+    is_mechanism_level(evidence_level)
+        || matches!(
+            scope,
+            "toy_rule_engine_demo"
+                | "shared_change_claim_demo"
+                | "isolated_process_claim_demo"
+                | "candidate_grade_discrimination_demo"
+        )
+}
+
+/// `mechanism_demo` and `synthetic_mechanism_demo` are aliases for the same
+/// local mechanism tier. Reports use different spellings for the same suite
+/// (isolated/shared single reports use `mechanism_demo`, summaries and ledgers
+/// use `synthetic_mechanism_demo`), so comparisons normalize on the tier
+/// instead of the exact string.
+fn is_mechanism_level(level: &str) -> bool {
+    matches!(level, "mechanism_demo" | "synthetic_mechanism_demo")
 }
 
 fn implied_scope(suite: &str, schema: &str) -> Option<&'static str> {
@@ -1377,7 +1700,7 @@ fn implied_evidence(suite: &str, schema: &str) -> Option<&'static str> {
         "res0-tool-call-3" | "res0-real-suite-2" | "res0-real-1" => {
             Some("real_public_harness_smoke")
         }
-        "res0-isolated-3" | "res0-shared-4" => Some("mechanism_demo"),
+        "res0-isolated-3" | "res0-shared-4" => Some("synthetic_mechanism_demo"),
         _ => match suite {
             "real" | "tool" => Some("real_public_harness_smoke"),
             "toy" | "shared" | "isolated" | "selection" => Some("synthetic_mechanism_demo"),
@@ -1550,6 +1873,16 @@ fn measured_anchor_count(value: &Value) -> Option<usize> {
 
 fn measured_gate_count(value: &Value) -> Option<usize> {
     measured_split_count(value, "gate")
+}
+
+/// Total case count for one split in a toy `res0-demo-1` element. The toy
+/// report carries `splits` as an array of per-split summaries.
+fn split_total(value: &Value, split: &str) -> Option<usize> {
+    let splits = value.get("splits")?.as_array()?;
+    let row = splits
+        .iter()
+        .find(|row| get_str(row, "split") == Some(split))?;
+    get_usize(row, "total")
 }
 
 fn measured_split_count(value: &Value, split: &str) -> Option<usize> {

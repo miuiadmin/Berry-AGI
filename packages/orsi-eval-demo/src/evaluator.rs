@@ -117,6 +117,11 @@ pub fn evaluate(baseline: &Skill, candidate: &Candidate, tasks: &[Task]) -> Eval
         schema_version: "res0-demo-1".to_string(),
         candidate_id: candidate.id.clone(),
         candidate_description: candidate.description.clone(),
+        claim_scope: "toy_rule_engine_demo".to_string(),
+        evidence_level: "synthetic_mechanism_demo".to_string(),
+        // The toy anchor is a synthetic fixture, never a frozen hold-out; any
+        // anchor split it carries is direction-only.
+        anchor_direction_only: has_anchor,
         splits,
         gate_gain,
         anchor_regressions,

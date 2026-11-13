@@ -213,6 +213,11 @@ pub struct Comparison {
     pub to_run_id: String,
     pub from_measurement_id: String,
     pub to_measurement_id: String,
+    /// Evidence tier stored on each ledger record. Mechanism tiers are
+    /// synthetic/local demonstrations, not production retention/transfer
+    /// evidence; a different spelling of the same tier is not a grade change.
+    pub from_evidence_level: String,
+    pub to_evidence_level: String,
     pub from_created_at_unix: u64,
     pub to_created_at_unix: u64,
     pub case_count: CaseCountDelta,
@@ -712,6 +717,8 @@ pub fn compare_records(from: &LedgerRecord, to: &LedgerRecord) -> Result<Compari
         to_run_id: to.run_id.clone(),
         from_measurement_id: from.measurement_id.clone(),
         to_measurement_id: to.measurement_id.clone(),
+        from_evidence_level: from.evidence_level.clone(),
+        to_evidence_level: to.evidence_level.clone(),
         from_created_at_unix: from.created_at_unix,
         to_created_at_unix: to.created_at_unix,
         case_count: CaseCountDelta {
