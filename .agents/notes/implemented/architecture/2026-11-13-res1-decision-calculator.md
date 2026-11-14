@@ -1,6 +1,6 @@
 # Agent Note: RES-1 决策计算器 `--res1-plan`
 
-Status: implemented — 新增只读 `--res1-plan <path>`，读 `res1-plan-request-1` 输出 `res1-plan-1`，把 RES-1 证据报告第 3 节的零事件上界、exact McNemar、TOST/非劣与 Holm 公式变成可复算的 planning 数值；不实测、不产生 claim、不改变任何 grade
+Status: implemented — 新增只读 `--res1-plan <path>`，读 `res1-plan-request-2`（仍接受 legacy `res1-plan-request-1`）输出 `res1-plan-2`，把 RES-1 证据报告第 3 节与 P0 协议的零事件上界、exact McNemar、TOST/非劣、Holm、exact 超几何审计上界与 NMB 样本量公式变成可复算的 planning 数值；不实测、不产生 claim、不改变任何 grade
 
 ## 背景
 
@@ -8,7 +8,8 @@ RES-1 决策证据已经给出零事件 exact 上界、exact McNemar 最小 disc
 
 ## Decision
 
-- 新增 `--res1-plan <path>`，只读一份本地 JSON plan request，输出 `res1-plan-1`。输入 schema 为 `res1-plan-request-1`：必填 `endpoint`（`binary`/`continuous`）、`margin_pp`、`discordance`、`delta_pp`、`transfer_edges`、`gate_n`、`anchor_n`、`sealed_enforcement`（`convention`/`partial`/`verified`）与 `platform`（`m2a`/`m2x`）；`alpha` 默认 0.05，`power` 默认 0.8，`sigma_d` 可选。未知字段允许但忽略；缺必填、类型错误、未知 schema/endpoint、范围非法、`binary` 下 `|delta_pp| > 100 * discordance` 都是 typed error。
+- 新增 `--res1-plan <path>`，只读一份本地 JSON plan request，输出 `res1-plan-2`。输入 schema 为 `res1-plan-request-2`（仍接受 legacy `res1-plan-request-1`）：必填 `endpoint`（`binary`/`continuous`）、`margin_pp`、`discordance`、`delta_pp`、`transfer_edges`、`gate_n`、`anchor_n`、`sealed_enforcement`（`convention`/`partial`/`verified`）与 `platform`（`m2a`/`m2x`）；`alpha` 默认 0.05，`power` 默认 0.8，`sigma_d` 可选。未知字段允许但忽略；缺必填、类型错误、未知 schema/endpoint、范围非法、`binary` 下 `|delta_pp| > 100 * discordance` 都是 typed error。
+- 新增三段只读 planning 扩展，全部可选且在缺省时从输出与 request digest 中省略，旧请求行为不变：`audit` 用 `ln_choose` 对数组合数与二分搜索算零发现 exact 超几何上界、`upper_defects`/上界率、`discovery_sample_n` 与固定 n 表；`nmb` 用 `lambda*delta_effect-delta_cost` 与非负 factored variance 算 normal-approx 样本量（`not_positive`/`insufficient` 不上报样本量）；`mcnemar_table` 逐 m 给 exact all-same-direction p、reject threshold、条件 power、最小可检测 delta 与达到 target power 的 `required_discordant_for_power`。审计上界的 `P==alpha` 平局用相对对数容差按 `>=` 通过；NMB variance 用 `(sigma_cost-rho*lambda*sigma_effect)^2 + (1-rho^2)*(lambda*sigma_effect)^2` 避免大数相消，`rho=1` 的合法零方差输入返回 `calculated`/`sample_size=1` 而不是 typed error。
 - 输出 `schema_version`、`source`、`request_digest`（规范化 request 的 SHA-256，未知字段与 JSON 格式不影响）、`results` 与 `caveats`。`results` 含 `zero_event`（n=5/6/10/14/20/29/59/100 的单侧与双侧 exact 上界、`anchor_n` 对应上下界、margin 反推 n）、`mcnemar`（仅 binary 端点的 exact 双侧 `p < alpha` 最小全部同向 discordant、reject threshold、按 `m = round(gate_n * ψ)` 与 `π = 0.5 + delta_pp/(200ψ)` 的 exact 条件 power、`underpowered`、最小可检测 delta）、`tost`（normal-approx TOST 与单侧非劣样本量，区分两种检验）、`holm`（`alpha/k`；binary 另给最小 discordant，continuous 为 `alpha_only`）、`ceiling`（平台、sealed 与 anchor 样本共同给出的上限）与 `warnings`。
 - exact McNemar 是配对二值检验：continuous 端点的 `mcnemar.status=not_applicable` 且 `min_discordant`/`min_discordant_p` 为 null；`holm` 对 continuous 只报 `alpha/k`（`status=alpha_only`、`p_value_method=preregistered_test`），不把 binary 的 `m` 当成 continuous transfer 的可用样本量。人类的 McNemar 最小值只在 `status=calculated` 时打印。
 - `ceiling.max_claim_grade` 是上限，不是 effective grade，也不是认证：`m2a` 封顶 C1/`mechanism_only`；`m2x` 若 `anchor_n` 不足以把零事件单侧 95% 上界压到 `margin_pp` 以下（10pp 需 29、5pp 需 59），封顶 C1/`direction_only` 并发 warning；5–9 条 + 10pp 是 RES-0 决策 2 与 RES-1 设计 §5.2 的冲突点，计算器输出 owner 必须在 A/B/C 中签署的提示，不替 owner 选。`m2x` 在 anchor 足够时按 sealed 与是否计划 transfer 给 C2/C3 上限。`required_before_c2/c3` 补齐设计稿条件（C1 gate 正增益与主效应 CI/MID、anchor ≥5 与上界 ≤ margin、C3 transfer 正增益与任务族 disjoint），并声明是条件清单、非穷举认证。
@@ -20,7 +21,7 @@ RES-1 决策证据已经给出零事件 exact 上界、exact McNemar 最小 disc
 - `binary` 端点的 `delta_pp` 与 `discordance` 按配对关系 `delta = ψ(2π - 1)` 绑定；请求 `|delta_pp| > 100 * ψ` 时直接报错，因为配对二值结果不可能出现该组合。`delta_pp` 的单位是百分点，`delta_pp=0.2` 是 0.2pp，不是 20pp；20pp 的预期差要写 20，二者在计划文本里必须写清单位，避免把 boundary 的 `π=1` 条件 power 误读成常规可行性。
 - `ceiling` 只做上限提示，不认证任何 grade。`platform=m2a` 最高 C1/`mechanism_only`；`m2x` 仍要求 VQ `ADMITTED`（verified G5/G6）、VI2a、`same_source=false`、独立 verifier receipt、frozen measured anchor 且无越过预注册 margin 的回归、budget design match 与 `verification_budget` 覆盖 impact_radius，输出 `calculator_certifies=false`；`sealed_enforcement=convention` 或 `partial` 阻断 C3，`verified` 只是必要条件。
 - CLI 上 `--res1-plan` 必须单独使用（只允许 `--json`），与 suite/run-all/ledger/compare/history/out/fetch/audit/stats 等任何其他 flag 混用退出 2，缺值或多出 positional 参数退出 2；文件缺失、坏 JSON、未知 schema/endpoint、缺必填、范围非法（含 alpha/power 太接近 0/1）或 binary 不一致退出 1。命令不写文件、不联网、不调用模型、不新增依赖。
-- 新增 `src/res1_plan.rs` 与 `tests/res1_plan.rs`；工作区测试从 638 增至 682（新增 44 项）。
+- 新增 `src/res1_plan.rs` 与 `tests/res1_plan.rs`；工作区测试从 638 增至 706（`--res1-plan` 累计新增 68 项：v1 44 + v2 24）。
 
 ## 备选
 

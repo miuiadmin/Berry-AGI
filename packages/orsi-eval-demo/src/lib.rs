@@ -18,6 +18,7 @@ pub mod provenance;
 pub mod real_smoke;
 pub mod repo_guard;
 pub mod report_io;
+pub mod res1_check;
 pub mod res1_plan;
 pub mod selection_suite;
 pub mod shared_suite;

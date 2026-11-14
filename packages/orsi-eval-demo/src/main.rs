@@ -22,6 +22,7 @@ use orsi_eval_demo::model::{EvalReport, Split, SplitSummary};
 use orsi_eval_demo::provenance::Provenance;
 use orsi_eval_demo::real_smoke;
 use orsi_eval_demo::report_io;
+use orsi_eval_demo::res1_check;
 use orsi_eval_demo::res1_plan;
 use orsi_eval_demo::selection_suite;
 use orsi_eval_demo::shared_suite;
@@ -108,6 +109,13 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let res1_check = match path_flag(&args, "--res1-check") {
+        Ok(res1_check) => res1_check,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
     let fetch_target = match directory_flag(&args, "--fetch-bfcl") {
         Ok(fetch_target) => fetch_target,
         Err(message) => {
@@ -136,6 +144,23 @@ fn main() {
     let fail_fast = args.iter().any(|arg| arg == "--fail-fast");
     let out = out.as_deref();
     let ledger = ledger.as_deref();
+
+    if let Some(check_path) = res1_check.as_deref() {
+        if let Some(conflict) = res1_check_conflict(&args) {
+            eprintln!(
+                "--res1-check cannot be combined with {conflict}; it only reads one local JSON claim envelope"
+            );
+            std::process::exit(2);
+        }
+        if let Some(extra) = res1_check_extra_positional(&args) {
+            eprintln!(
+                "--res1-check reads exactly one JSON claim envelope; unexpected positional argument `{extra}`"
+            );
+            std::process::exit(2);
+        }
+        run_res1_check(check_path, json);
+        return;
+    }
 
     if let Some(plan_path) = res1_plan.as_deref() {
         if let Some(conflict) = res1_plan_conflict(&args) {
@@ -1748,6 +1773,7 @@ const KNOWN_FLAGS: &[&str] = &[
     "--predictions",
     "--real",
     "--real-suite",
+    "--res1-check",
     "--res1-plan",
     "--run-all",
     "--sample",
@@ -2231,15 +2257,33 @@ fn res1_plan_conflict(args: &[String]) -> Option<&'static str> {
     })
 }
 
+/// `--res1-check` is a standalone read-only command. Only `--json` may
+/// accompany it; every other known flag would run a suite, write a file, fetch
+/// data or read a different report, so it is a usage error (exit 2).
+fn res1_check_conflict(args: &[String]) -> Option<&'static str> {
+    KNOWN_FLAGS.iter().copied().find(|&flag| {
+        flag != "--res1-check" && flag != "--json" && args.iter().any(|arg| arg == flag)
+    })
+}
+
+/// `--res1-check` takes exactly one path value and no positional arguments.
+fn res1_check_extra_positional(args: &[String]) -> Option<&str> {
+    extra_positional_after(args, "--res1-check")
+}
+
 /// `--res1-plan` takes exactly one path value and no positional arguments.
 /// `--res1-plan plan.json extra.json` must be a usage error instead of
 /// silently reading only the first path. Every non-flag argument is a value
 /// only when it directly follows `--res1-plan`.
 fn res1_plan_extra_positional(args: &[String]) -> Option<&str> {
+    extra_positional_after(args, "--res1-plan")
+}
+
+fn extra_positional_after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     let mut index = 0;
     while index < args.len() {
         let arg = args[index].as_str();
-        if arg == "--res1-plan" {
+        if arg == flag {
             index += 2;
             continue;
         }
@@ -2282,6 +2326,77 @@ fn run_res1_plan(path: &Path, json: bool) {
     } else {
         print_res1_plan(&report);
     }
+}
+
+fn run_res1_check(path: &Path, json: bool) {
+    let report = match res1_check::check_path(path) {
+        Ok(report) => report,
+        Err(error) => {
+            eprintln!("RES-1 check failed: {error}");
+            std::process::exit(1);
+        }
+    };
+    if json {
+        print_json(&report);
+    } else {
+        print_res1_check(&report);
+    }
+    if !report.valid {
+        std::process::exit(1);
+    }
+}
+
+fn print_res1_check(report: &res1_check::CheckReport) {
+    let errors = report
+        .findings
+        .iter()
+        .filter(|finding| finding.severity == "error")
+        .count();
+    let warnings = report.findings.len() - errors;
+    println!("RES-1 check: {} ({})", report.source, report.schema_version);
+    println!("request_digest: {}", report.request_digest);
+    println!(
+        "valid: {}; claim_family: {}; profile: {}; declared_grade: {}; effective_grade: {}",
+        report.valid,
+        report.claim_family,
+        report.profile,
+        report.declared_grade,
+        report.effective_grade
+    );
+    println!("caps: {}", report.caps.len());
+    println!(
+        "findings: {} (errors {errors}, warnings {warnings})",
+        report.findings.len()
+    );
+    for cap in &report.caps {
+        println!("cap: {} -> {} ({})", cap.dimension, cap.cap, cap.reason);
+    }
+    for finding in &report.findings {
+        println!(
+            "{}: {} {} {}",
+            finding.severity, finding.code, finding.path, finding.message
+        );
+    }
+    println!(
+        "defeaters: total {} (active {}, defeated {}, unresolved {})",
+        report.defeater_summary.total,
+        report.defeater_summary.active,
+        report.defeater_summary.defeated,
+        report.defeater_summary.unresolved
+    );
+    if let Some(re_grade) = &report.re_grade {
+        println!(
+            "re_grade: {} -> {} ({}, rule {})",
+            re_grade.from, re_grade.to, re_grade.status, re_grade.rule_version
+        );
+    }
+    for caveat in &report.caveats {
+        println!("caveat: {caveat}");
+    }
+    println!();
+    println!(
+        "mechanical check only: not evidence verification, not grade certification, not an owner signature"
+    );
 }
 
 fn run_stats(path: &Path, json: bool) {

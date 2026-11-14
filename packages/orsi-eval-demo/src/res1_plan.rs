@@ -1,13 +1,42 @@
 //! `--res1-plan`: a read-only RES-1 decision calculator.
 //!
-//! It reads one local JSON plan request (`res1-plan-request-1`), computes the
-//! planning numbers behind the RES-1 owner decisions R1-3 (anchor margin),
-//! R1-6 (statistical defaults) and R1-9 (transfer / Holm family), and prints
-//! `res1-plan-1`. It does not run a suite, call a model, write a file, or read
-//! any report; it is a feasibility check, not a measurement.
+//! It reads one local JSON plan request (`res1-plan-request-2`; the legacy
+//! `res1-plan-request-1` is still accepted), computes the planning numbers
+//! behind the RES-1 owner decisions R1-3 (anchor margin), R1-6 (statistical
+//! defaults) and R1-9 (transfer / Holm family), and prints `res1-plan-2`.
+//! Three optional request sections extend the calculator: `audit` (exact
+//! hypergeometric zero-defect audit bounds), `nmb` (net-monetary-benefit
+//! sample size) and `mcnemar_table` (exact McNemar power table). It does not
+//! run a suite, call a model, write a file, or read any report; it is a
+//! feasibility check, not a measurement.
 //!
 //! Every number is computed with the Rust standard library only. The formulas
 //! and their assumptions are:
+//!
+//! - Exact zero-defect audit bound (hypergeometric, sampling without
+//!   replacement): with population `N`, sample `n`, `D` defects in the
+//!   population and `0` observed defects, `P(X = 0) = C(N-D, n) / C(N, n)`;
+//!   the one-sided upper bound `upper_defects` is the largest `D` with
+//!   `P(X = 0) >= alpha`, and it is `0` once the sample covers the whole
+//!   population. `P` is evaluated in log space with `ln_choose` (summed over
+//!   `min(b, a-b)` terms), never as a product of f64 factorials; `D > N - n`
+//!   has probability `0`. The `P >= alpha` comparison uses a tolerance
+//!   proportional to the magnitude of the summed log terms, so an exact tie
+//!   (`P == alpha`, for example `C(14,12)/C(16,12) = 1/20` at alpha=0.05)
+//!   passes instead of being decided by rounding noise. The discovery sample
+//!   size is the smallest `n` whose upper rate is strictly below the tolerable
+//!   rate, so a tie (for example 3/30 = 10.0% at a 10pp tolerance) is not yet
+//!   a discovery sample.
+//! - Net monetary benefit (normal approximation): `delta_nmb = lambda *
+//!   delta_effect - delta_cost`, and `n = ceil((z(1-alpha/2) +
+//!   z(power))^2 * variance / delta_nmb^2)`. The variance is the covariance
+//!   identity `sigma_cost^2 + lambda^2 * sigma_effect^2 - 2 * lambda * rho *
+//!   sigma_cost * sigma_effect`, evaluated as the algebraically equal,
+//!   non-negative form `(sigma_cost - rho * lambda * sigma_effect)^2 +
+//!   (1 - rho^2) * (lambda * sigma_effect)^2`; the textbook form loses digits
+//!   to cancellation when the variance is near zero and can round negative for
+//!   valid inputs. A non-positive `delta_nmb` is `not_positive`; non-finite
+//!   inputs are typed errors rather than a clamped or saturated plan.
 //!
 //! - Zero-event exact upper bound (Clopper-Pearson inversion): with `0`
 //!   events in `n` trials, the one-sided upper bound at level `alpha` is
@@ -33,6 +62,12 @@
 //!   this is conditional power, not unconditional power (which needs the
 //!   distribution of `m`, not only its expectation), and discrete exact power
 //!   is not monotone in `m`.
+//! - McNemar power table: for `m = 1..=max_discordant`, the all-same-direction
+//!   exact p-value is `2^(1-m)` capped at `1`, the rejection threshold is the
+//!   smallest `B = max(b, c)` with `2 * P(Bin(m, 1/2) >= B) < alpha`, and the
+//!   conditional power at direction probability `pi` is the sum of both tails
+//!   beyond that threshold. `required_discordant_for_power` is the smallest
+//!   `m` whose power reaches `power`; it is null when the table ends first.
 //! - TOST and one-sided non-inferiority (normal approximation, true paired
 //!   difference 0 for TOST): `n = (z(1-alpha) + z(1-beta/2))^2 * sigma_d^2 /
 //!   margin^2` for TOST, and `n = (z(1-alpha) + z(1-beta))^2 * sigma_d^2 /
@@ -67,10 +102,14 @@
 //! choose it. `max_claim_grade` is an upper bound, not an effective grade.
 //! No output is an accept/reject decision or an owner signature.
 //!
-//! Units: `margin_pp`, `delta_pp` and the zero-event bounds are percentage
-//! points; `discordance` and `sigma_d` are proportions in `[0, 1]`. In
-//! particular `sigma_d` is the paired-difference SD on the proportion scale,
-//! not in percentage points: `sigma_d = 0.5` means an SD of 50pp.
+//! Units: `margin_pp`, `delta_pp`, `tolerable_rate_pp` and the zero-event
+//! bounds are percentage points; `discordance`, `sigma_d`, `delta_effect` and
+//! `sigma_effect` are proportions in `[0, 1]`; `lambda_usd_per_success`,
+//! `delta_cost_usd` and `sigma_cost_usd` are USD. In particular `sigma_d` is
+//! the paired-difference SD on the proportion scale, not in percentage points:
+//! `sigma_d = 0.5` means an SD of 50pp. The audit's `population_n` and
+//! `sample_n` are counts, and `coverage = sample_n / population_n` is a
+//! proportion.
 
 use std::fmt;
 use std::fs;
@@ -81,18 +120,29 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-pub const SCHEMA_VERSION: &str = "res1-plan-1";
-pub const REQUEST_SCHEMA: &str = "res1-plan-request-1";
+pub const SCHEMA_VERSION: &str = "res1-plan-2";
+pub const REQUEST_SCHEMA: &str = "res1-plan-request-2";
+/// Legacy request schema, still accepted; its output is `res1-plan-2`.
+pub const LEGACY_REQUEST_SCHEMA: &str = "res1-plan-request-1";
 
 /// Sample sizes reported in the zero-event table.
 pub const ZERO_EVENT_SIZES: [usize; 8] = [5, 6, 10, 14, 20, 29, 59, 100];
+
+/// Sample sizes reported in the audit zero-defect table.
+pub const AUDIT_TABLE_SIZES: [usize; 7] = [5, 10, 15, 20, 23, 29, 30];
 
 /// Upper bound on any count field, so a malformed plan cannot force an
 /// unbounded binomial loop.
 pub const MAX_COUNT: usize = 100_000;
 
+/// Upper bound on `mcnemar_table.max_discordant`, so a malformed plan cannot
+/// force an unbounded quadratically nested power loop.
+pub const MAX_DISCORDANT_TABLE: usize = 1_000;
+
 const DEFAULT_ALPHA: f64 = 0.05;
 const DEFAULT_POWER: f64 = 0.8;
+const DEFAULT_MAX_DISCORDANT: usize = 30;
+const DEFAULT_DIRECTION_PROBABILITY: f64 = 0.8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -166,6 +216,58 @@ pub struct PlanRequest {
     pub anchor_n: usize,
     pub sealed_enforcement: SealedEnforcement,
     pub platform: Platform,
+    /// Optional exact-hypergeometric zero-defect audit section. Absent (or
+    /// `null`) leaves `results.audit` out of the output and out of the digest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit: Option<AuditRequest>,
+    /// Optional net-monetary-benefit sample-size section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nmb: Option<NmbRequest>,
+    /// Optional exact McNemar power-table section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcnemar_table: Option<McnemarTableRequest>,
+}
+
+/// Audit inputs: a finite population of `population_n` items, a sample of
+/// `sample_n` items and a tolerable population defect rate in percentage
+/// points. The audit assumes zero observed defects.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuditRequest {
+    pub population_n: usize,
+    pub sample_n: usize,
+    pub tolerable_rate_pp: f64,
+}
+
+/// Net-monetary-benefit inputs. `delta_effect` and `sigma_effect` are
+/// proportions; `lambda_usd_per_success`, `delta_cost_usd` and
+/// `sigma_cost_usd` are USD; `rho` is the correlation between the cost and
+/// effect estimates.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NmbRequest {
+    pub lambda_usd_per_success: f64,
+    pub delta_effect: f64,
+    pub delta_cost_usd: f64,
+    pub sigma_effect: f64,
+    pub sigma_cost_usd: f64,
+    pub rho: f64,
+}
+
+/// Exact McNemar power-table inputs. Both fields have defaults and are
+/// normalized before the request digest is computed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct McnemarTableRequest {
+    #[serde(default = "default_max_discordant")]
+    pub max_discordant: usize,
+    #[serde(default = "default_direction_probability")]
+    pub direction_probability: f64,
+}
+
+fn default_max_discordant() -> usize {
+    DEFAULT_MAX_DISCORDANT
+}
+
+fn default_direction_probability() -> f64 {
+    DEFAULT_DIRECTION_PROBABILITY
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -192,6 +294,103 @@ pub struct PlanResults {
     pub holm: HolmPlan,
     pub ceiling: CeilingPlan,
     pub warnings: Vec<String>,
+    /// Present only when the request carried an `audit` section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit: Option<AuditPlan>,
+    /// Present only when the request carried an `nmb` section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nmb: Option<NmbPlan>,
+    /// Present only when the request carried a `mcnemar_table` section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcnemar_table: Option<McnemarTablePlan>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuditPlan {
+    /// Always `calculated` when the section is present.
+    pub status: String,
+    pub population_n: usize,
+    pub sample_n: usize,
+    /// `sample_n / population_n`.
+    pub coverage: f64,
+    /// Always `0`: the bound is a zero-defect bound.
+    pub observed_defects: usize,
+    /// Largest population defect count with `P(X = 0) >= alpha`.
+    pub upper_defects: usize,
+    pub upper_rate_pp: f64,
+    pub tolerable_rate_pp: f64,
+    /// `upper_rate_pp <= tolerable_rate_pp`: the exact upper bound does not
+    /// exceed the tolerable rate. This inclusive bound predicate is distinct
+    /// from `discovery_sample_n`, which uses a strict comparison.
+    pub meets_tolerable: bool,
+    /// Smallest `sample_n` whose zero-defect upper rate is strictly below
+    /// `tolerable_rate_pp`. Always `Some` because full coverage has upper
+    /// rate `0` and `tolerable_rate_pp > 0`.
+    pub discovery_sample_n: Option<usize>,
+    /// True when `sample_n < population_n`: only full coverage certifies a
+    /// zero-defect population.
+    pub full_coverage_required: bool,
+    /// True when `upper_defects == 0`.
+    pub zero_upper_reached: bool,
+    pub table: Vec<AuditTableRow>,
+    pub assumptions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct AuditTableRow {
+    pub sample_n: usize,
+    pub upper_defects: usize,
+    pub upper_rate_pp: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NmbPlan {
+    /// `calculated`, `not_positive` or `insufficient`.
+    pub status: String,
+    pub lambda_usd_per_success: f64,
+    pub delta_effect: f64,
+    pub delta_cost_usd: f64,
+    pub delta_nmb_usd: f64,
+    pub variance: f64,
+    pub sd: f64,
+    pub z_alpha: f64,
+    pub z_power: f64,
+    /// Normal-approximation sample size; null when `delta_nmb_usd <= 0` or
+    /// when it exceeds `MAX_COUNT`.
+    pub sample_size: Option<usize>,
+    pub assumptions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct McnemarTablePlan {
+    /// `calculated` for a binary endpoint, `not_applicable` for a continuous
+    /// endpoint (exact McNemar is a paired binary test).
+    pub status: String,
+    pub max_discordant: usize,
+    pub direction_probability: f64,
+    pub rows: Vec<McnemarTableRow>,
+    /// Smallest `m` whose conditional power reaches `power`; null when the
+    /// table ends first or the endpoint is not binary.
+    pub required_discordant_for_power: Option<usize>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct McnemarTableRow {
+    /// Discordant pair count `m = b + c`.
+    pub m: usize,
+    /// `2^(1-m)` capped at `1`: exact two-sided p-value when all discordant
+    /// pairs point the same way.
+    pub exact_p_all_same: f64,
+    /// Smallest `B = max(b, c)` that rejects at this `m`; null when the exact
+    /// test cannot reach `p < alpha`.
+    pub reject_threshold: Option<usize>,
+    /// Conditional power at `direction_probability`; null when there is no
+    /// rejection threshold.
+    pub conditional_power: Option<f64>,
+    /// Minimal pass-rate difference (percentage points) that reaches the
+    /// request's `power` at this `m`; null at `discordance = 0` or when no
+    /// effect can reach it.
+    pub min_detectable_delta_pp: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -343,7 +542,7 @@ impl fmt::Display for PlanError {
             ),
             Self::UnsupportedSchema { path, found } => write!(
                 formatter,
-                "{}: unsupported plan request schema {found}; expected {REQUEST_SCHEMA}",
+                "{}: unsupported plan request schema {found}; expected {REQUEST_SCHEMA} (or legacy {LEGACY_REQUEST_SCHEMA})",
                 path.display()
             ),
             Self::InvalidRequest { path, message } => {
@@ -410,7 +609,7 @@ fn parse_request(path: &Path, value: &Value) -> Result<PlanRequest, PlanError> {
         .ok_or_else(|| PlanError::MissingSchemaVersion {
             path: path.to_path_buf(),
         })?;
-    if schema != REQUEST_SCHEMA {
+    if schema != REQUEST_SCHEMA && schema != LEGACY_REQUEST_SCHEMA {
         return Err(PlanError::UnsupportedSchema {
             path: path.to_path_buf(),
             found: schema.to_string(),
@@ -515,6 +714,10 @@ fn parse_request(path: &Path, value: &Value) -> Result<PlanRequest, PlanError> {
         ));
     }
 
+    let audit = parse_audit(path, object)?;
+    let nmb = parse_nmb(path, object)?;
+    let mcnemar_table = parse_mcnemar_table(path, object)?;
+
     Ok(PlanRequest {
         schema_version: schema.to_string(),
         endpoint,
@@ -529,6 +732,9 @@ fn parse_request(path: &Path, value: &Value) -> Result<PlanRequest, PlanError> {
         anchor_n,
         sealed_enforcement,
         platform,
+        audit,
+        nmb,
+        mcnemar_table,
     })
 }
 
@@ -566,6 +772,224 @@ fn parse_platform(path: &Path, raw: String) -> Result<Platform, PlanError> {
             format!("unknown platform `{other}`; expected m2a or m2x"),
         )),
     }
+}
+
+/// Optional nested object. `null` and an absent field both mean "section not
+/// provided"; any other non-object value is a typed error.
+fn optional_object<'a>(
+    path: &Path,
+    object: &'a Map<String, Value>,
+    key: &str,
+) -> Result<Option<&'a Map<String, Value>>, PlanError> {
+    match object.get(key) {
+        Some(Value::Null) | None => Ok(None),
+        Some(Value::Object(inner)) => Ok(Some(inner)),
+        Some(_) => Err(invalid(
+            path,
+            format!("field `{key}` must be a JSON object"),
+        )),
+    }
+}
+
+fn optional_usize(
+    path: &Path,
+    object: &Map<String, Value>,
+    key: &str,
+) -> Result<Option<usize>, PlanError> {
+    match object.get(key) {
+        Some(Value::Null) | None => Ok(None),
+        Some(value) => {
+            let raw = value.as_u64().ok_or_else(|| {
+                invalid(
+                    path,
+                    format!("field `{key}` must be a non-negative integer"),
+                )
+            })?;
+            usize::try_from(raw)
+                .map(Some)
+                .map_err(|_| invalid(path, format!("field `{key}` is too large: {raw}")))
+        }
+    }
+}
+
+/// Prefix a section-level parse error with its section name, so nested fields
+/// read as `audit.sample_n` rather than an unqualified top-level field.
+fn section_error(error: PlanError, section: &str) -> PlanError {
+    match error {
+        PlanError::InvalidRequest { path, message } => PlanError::InvalidRequest {
+            path,
+            message: format!("{section}: {message}"),
+        },
+        other => other,
+    }
+}
+
+fn parse_audit(
+    path: &Path,
+    object: &Map<String, Value>,
+) -> Result<Option<AuditRequest>, PlanError> {
+    let Some(audit) = optional_object(path, object, "audit")? else {
+        return Ok(None);
+    };
+    let population_n = required_usize(path, audit, "population_n")
+        .map_err(|error| section_error(error, "audit"))?;
+    let sample_n =
+        required_usize(path, audit, "sample_n").map_err(|error| section_error(error, "audit"))?;
+    let tolerable_rate_pp = required_f64(path, audit, "tolerable_rate_pp")
+        .map_err(|error| section_error(error, "audit"))?;
+
+    if population_n == 0 || population_n > MAX_COUNT {
+        return Err(invalid(
+            path,
+            format!("audit: population_n must be in [1, {MAX_COUNT}], got {population_n}"),
+        ));
+    }
+    if sample_n == 0 || sample_n > population_n {
+        return Err(invalid(
+            path,
+            format!("audit: sample_n must be in [1, population_n={population_n}], got {sample_n}"),
+        ));
+    }
+    if !(tolerable_rate_pp > 0.0 && tolerable_rate_pp < 100.0 && tolerable_rate_pp.is_finite()) {
+        return Err(invalid(
+            path,
+            format!(
+                "audit: tolerable_rate_pp must be a finite percentage in (0, 100), got {tolerable_rate_pp}"
+            ),
+        ));
+    }
+    Ok(Some(AuditRequest {
+        population_n,
+        sample_n,
+        tolerable_rate_pp,
+    }))
+}
+
+fn parse_nmb(path: &Path, object: &Map<String, Value>) -> Result<Option<NmbRequest>, PlanError> {
+    let Some(nmb) = optional_object(path, object, "nmb")? else {
+        return Ok(None);
+    };
+    let lambda_usd_per_success = required_f64(path, nmb, "lambda_usd_per_success")
+        .map_err(|error| section_error(error, "nmb"))?;
+    let delta_effect =
+        required_f64(path, nmb, "delta_effect").map_err(|error| section_error(error, "nmb"))?;
+    let delta_cost_usd =
+        required_f64(path, nmb, "delta_cost_usd").map_err(|error| section_error(error, "nmb"))?;
+    let sigma_effect =
+        required_f64(path, nmb, "sigma_effect").map_err(|error| section_error(error, "nmb"))?;
+    let sigma_cost_usd =
+        required_f64(path, nmb, "sigma_cost_usd").map_err(|error| section_error(error, "nmb"))?;
+    let rho = required_f64(path, nmb, "rho").map_err(|error| section_error(error, "nmb"))?;
+
+    if !(lambda_usd_per_success.is_finite() && lambda_usd_per_success > 0.0) {
+        return Err(invalid(
+            path,
+            format!(
+                "nmb: lambda_usd_per_success must be a finite number > 0, got {lambda_usd_per_success}"
+            ),
+        ));
+    }
+    if !(delta_effect.is_finite() && (-1.0..=1.0).contains(&delta_effect)) {
+        return Err(invalid(
+            path,
+            format!("nmb: delta_effect must be a finite proportion in [-1, 1], got {delta_effect}"),
+        ));
+    }
+    if !(sigma_effect.is_finite() && (0.0..=1.0).contains(&sigma_effect)) {
+        return Err(invalid(
+            path,
+            format!("nmb: sigma_effect must be a finite proportion in [0, 1], got {sigma_effect}"),
+        ));
+    }
+    if !(sigma_cost_usd.is_finite() && sigma_cost_usd >= 0.0) {
+        return Err(invalid(
+            path,
+            format!("nmb: sigma_cost_usd must be a finite number >= 0, got {sigma_cost_usd}"),
+        ));
+    }
+    if !(rho.is_finite() && (-1.0..=1.0).contains(&rho)) {
+        return Err(invalid(
+            path,
+            format!("nmb: rho must be a finite correlation in [-1, 1], got {rho}"),
+        ));
+    }
+
+    let request = NmbRequest {
+        lambda_usd_per_success,
+        delta_effect,
+        delta_cost_usd,
+        sigma_effect,
+        sigma_cost_usd,
+        rho,
+    };
+    let variance = nmb_variance(&request);
+    // The factored variance form is non-negative for `|rho| <= 1`; only
+    // overflow (including `0 * infinity`) can make it non-finite.
+    if !variance.is_finite() {
+        return Err(invalid(
+            path,
+            format!("nmb: variance is not finite ({variance}); the inputs are too large"),
+        ));
+    }
+    Ok(Some(request))
+}
+
+fn parse_mcnemar_table(
+    path: &Path,
+    object: &Map<String, Value>,
+) -> Result<Option<McnemarTableRequest>, PlanError> {
+    let Some(table) = optional_object(path, object, "mcnemar_table")? else {
+        return Ok(None);
+    };
+    let max_discordant = optional_usize(path, table, "max_discordant")
+        .map_err(|error| section_error(error, "mcnemar_table"))?
+        .unwrap_or(DEFAULT_MAX_DISCORDANT);
+    let direction_probability = optional_f64(path, table, "direction_probability")
+        .map_err(|error| section_error(error, "mcnemar_table"))?
+        .unwrap_or(DEFAULT_DIRECTION_PROBABILITY);
+
+    if max_discordant == 0 || max_discordant > MAX_DISCORDANT_TABLE {
+        return Err(invalid(
+            path,
+            format!(
+                "mcnemar_table: max_discordant must be in [1, {MAX_DISCORDANT_TABLE}], got {max_discordant}"
+            ),
+        ));
+    }
+    if !(direction_probability > 0.5
+        && direction_probability <= 1.0
+        && direction_probability.is_finite())
+    {
+        return Err(invalid(
+            path,
+            format!(
+                "mcnemar_table: direction_probability must be a finite value in (0.5, 1], got {direction_probability}"
+            ),
+        ));
+    }
+    Ok(Some(McnemarTableRequest {
+        max_discordant,
+        direction_probability,
+    }))
+}
+
+/// Variance of `delta_nmb = lambda * delta_effect - delta_cost_usd` under the
+/// given effect/cost SDs and their correlation.
+///
+/// This is the covariance identity in its non-negative factored form
+/// `(sigma_cost - rho * lambda * sigma_effect)^2 + (1 - rho^2) *
+/// (lambda * sigma_effect)^2`. The algebraically equal textbook form
+/// `sigma_cost^2 + lambda^2 * sigma_effect^2 - 2 * rho * lambda * sigma_cost *
+/// sigma_effect` subtracts
+/// terms of order `lambda^2 * sigma_effect^2`, which cancels catastrophically
+/// when the true variance is near zero (for example `rho = 1` with
+/// `sigma_cost = lambda * sigma_effect`) and can round negative for valid
+/// inputs. Both factors of the factored form are non-negative for
+/// `|rho| <= 1`, so the result is non-negative up to overflow.
+fn nmb_variance(nmb: &NmbRequest) -> f64 {
+    let scaled_effect_sd = nmb.lambda_usd_per_success * nmb.sigma_effect;
+    let residual = nmb.sigma_cost_usd - nmb.rho * scaled_effect_sd;
+    residual.powi(2) + (1.0 - nmb.rho.powi(2)) * scaled_effect_sd.powi(2)
 }
 
 fn invalid(path: &Path, message: impl Into<String>) -> PlanError {
@@ -626,6 +1050,9 @@ fn compute_results(request: &PlanRequest) -> PlanResults {
     let tost = tost_plan(request);
     let holm = holm_plan(request);
     let ceiling = ceiling_plan(request);
+    let audit = audit_plan(request);
+    let nmb = nmb_plan(request);
+    let mcnemar_table = mcnemar_table_plan(request);
     let mut warnings = Vec::new();
     let confidence = 100.0 * (1.0 - request.alpha);
 
@@ -735,6 +1162,60 @@ fn compute_results(request: &PlanRequest) -> PlanResults {
         ),
     }
 
+    // Optional-section warnings are appended after the existing ones so the
+    // base plan keeps its established warning text and order.
+    if let Some(audit) = &audit {
+        if let Some(discovery) = audit.discovery_sample_n
+            && audit.sample_n < discovery
+        {
+            warnings.push(format!(
+                "audit sample_n={} is below discovery_sample_n={} for tolerable_rate_pp={}pp at alpha={}: the zero-defect upper rate at this sample is {:.2}%, which is not strictly below the tolerable rate, so the planned sample cannot yet establish a bound strictly below it.",
+                audit.sample_n,
+                discovery,
+                audit.tolerable_rate_pp,
+                request.alpha,
+                audit.upper_rate_pp
+            ));
+        }
+        if !audit.meets_tolerable {
+            warnings.push(format!(
+                "audit sample_n={} does not meet tolerable_rate_pp={}pp: the exact zero-defect upper rate is {:.2}% (upper_defects={} of population_n={}). Expand the sample or relax the tolerable rate; a zero-defect result does not certify the tolerable rate at this size.",
+                audit.sample_n,
+                audit.tolerable_rate_pp,
+                audit.upper_rate_pp,
+                audit.upper_defects,
+                audit.population_n
+            ));
+        }
+    }
+    if let Some(nmb) = &nmb {
+        if nmb.delta_nmb_usd <= 0.0 {
+            warnings.push(format!(
+                "nmb delta_nmb_usd={:.2} <= 0: the expected net monetary benefit is not positive, so no sample size can make it positive; revisit lambda_usd_per_success, delta_effect or delta_cost_usd instead of powering the study.",
+                nmb.delta_nmb_usd
+            ));
+        }
+        if nmb.status == "insufficient" {
+            warnings.push(
+                "nmb sample size exceeds the planning cap (MAX_COUNT): the delta is too small or the variance too large for this calculator. Treat the plan as insufficient rather than using a saturated sample size."
+                    .to_string(),
+            );
+        }
+    }
+    if let Some(table) = &mcnemar_table {
+        if table.status == "not_applicable" {
+            warnings.push(
+                "mcnemar_table is not applicable to a continuous endpoint: exact McNemar is a paired binary test, so no power rows are computed."
+                    .to_string(),
+            );
+        } else if table.required_discordant_for_power.is_none() {
+            warnings.push(format!(
+                "mcnemar_table reaches the target power {} at no discordant count up to max_discordant={} with direction_probability={}; the table ends before the planned power is reachable.",
+                request.power, table.max_discordant, table.direction_probability
+            ));
+        }
+    }
+
     PlanResults {
         endpoint: request.endpoint.as_str().to_string(),
         alpha: request.alpha,
@@ -746,6 +1227,9 @@ fn compute_results(request: &PlanRequest) -> PlanResults {
         holm,
         ceiling,
         warnings,
+        audit,
+        nmb,
+        mcnemar_table,
     }
 }
 
@@ -832,6 +1316,156 @@ fn mcnemar_plan(request: &PlanRequest) -> McnemarPlan {
         request.discordance,
     );
     plan
+}
+
+fn audit_plan(request: &PlanRequest) -> Option<AuditPlan> {
+    let input = request.audit.as_ref()?;
+    let upper_defects = audit_upper_defects(input.population_n, input.sample_n, request.alpha);
+    let upper_rate_pp = 100.0 * upper_defects as f64 / input.population_n as f64;
+    let discovery_sample_n =
+        audit_discovery_sample_n(input.population_n, request.alpha, input.tolerable_rate_pp);
+    Some(AuditPlan {
+        status: "calculated".to_string(),
+        population_n: input.population_n,
+        sample_n: input.sample_n,
+        coverage: input.sample_n as f64 / input.population_n as f64,
+        observed_defects: 0,
+        upper_defects,
+        upper_rate_pp,
+        tolerable_rate_pp: input.tolerable_rate_pp,
+        meets_tolerable: upper_rate_pp <= input.tolerable_rate_pp,
+        discovery_sample_n,
+        full_coverage_required: input.sample_n < input.population_n,
+        zero_upper_reached: upper_defects == 0,
+        table: audit_table_rows(input.population_n, request.alpha),
+        assumptions: audit_assumptions(request.alpha),
+    })
+}
+
+fn nmb_plan(request: &PlanRequest) -> Option<NmbPlan> {
+    let input = request.nmb.as_ref()?;
+    let delta_nmb_usd = input.lambda_usd_per_success * input.delta_effect - input.delta_cost_usd;
+    // `nmb_variance` is non-negative for the validated inputs and
+    // `parse_nmb` rejects non-finite values, so no clamp is needed here.
+    let variance = nmb_variance(input);
+    let z_alpha = normal_quantile(1.0 - request.alpha / 2.0);
+    let z_power = normal_quantile(request.power);
+    let mut plan = NmbPlan {
+        status: "not_positive".to_string(),
+        lambda_usd_per_success: input.lambda_usd_per_success,
+        delta_effect: input.delta_effect,
+        delta_cost_usd: input.delta_cost_usd,
+        delta_nmb_usd,
+        variance,
+        sd: variance.sqrt(),
+        z_alpha,
+        z_power,
+        sample_size: None,
+        assumptions: nmb_assumptions(),
+    };
+    if delta_nmb_usd <= 0.0 {
+        return Some(plan);
+    }
+    let sample_size =
+        planning_sample_size((z_alpha + z_power).powi(2) * variance / delta_nmb_usd.powi(2));
+    plan.status = if sample_size.is_some() {
+        "calculated".to_string()
+    } else {
+        "insufficient".to_string()
+    };
+    plan.sample_size = sample_size;
+    Some(plan)
+}
+
+fn mcnemar_table_plan(request: &PlanRequest) -> Option<McnemarTablePlan> {
+    let input = request.mcnemar_table.as_ref()?;
+    if request.endpoint != Endpoint::Binary {
+        return Some(McnemarTablePlan {
+            status: "not_applicable".to_string(),
+            max_discordant: input.max_discordant,
+            direction_probability: input.direction_probability,
+            rows: Vec::new(),
+            required_discordant_for_power: None,
+        });
+    }
+    let mut rows = Vec::with_capacity(input.max_discordant);
+    let mut required_discordant_for_power = None;
+    for m in 1..=input.max_discordant {
+        let exact_p_all_same = 2.0f64.powf(1.0 - m as f64).min(1.0);
+        let reject_threshold = mcnemar_reject_threshold(m, request.alpha);
+        let conditional_power = reject_threshold
+            .map(|threshold| mcnemar_power_at_threshold(m, input.direction_probability, threshold));
+        if required_discordant_for_power.is_none()
+            && conditional_power.is_some_and(|power| power >= request.power)
+        {
+            required_discordant_for_power = Some(m);
+        }
+        rows.push(McnemarTableRow {
+            m,
+            exact_p_all_same,
+            reject_threshold,
+            conditional_power,
+            min_detectable_delta_pp: binary_mde_pp(
+                m,
+                request.alpha,
+                request.power,
+                request.discordance,
+            ),
+        });
+    }
+    Some(McnemarTablePlan {
+        status: "calculated".to_string(),
+        max_discordant: input.max_discordant,
+        direction_probability: input.direction_probability,
+        rows,
+        required_discordant_for_power,
+    })
+}
+
+fn audit_table_rows(population_n: usize, alpha: f64) -> Vec<AuditTableRow> {
+    let mut sizes: Vec<usize> = AUDIT_TABLE_SIZES
+        .iter()
+        .copied()
+        .filter(|&sample_n| sample_n <= population_n)
+        .collect();
+    if sizes.last() != Some(&population_n) {
+        sizes.push(population_n);
+    }
+    sizes
+        .into_iter()
+        .map(|sample_n| {
+            let upper_defects = audit_upper_defects(population_n, sample_n, alpha);
+            AuditTableRow {
+                sample_n,
+                upper_defects,
+                upper_rate_pp: 100.0 * upper_defects as f64 / population_n as f64,
+            }
+        })
+        .collect()
+}
+
+fn audit_assumptions(alpha: f64) -> Vec<String> {
+    vec![
+        "simple random sampling without replacement from the finite population".to_string(),
+        "binary defects: each population item is defective or not defective".to_string(),
+        "no stratification: the population is homogeneous for the defect rate".to_string(),
+        "zero observed defects in the sample (k = 0)".to_string(),
+        format!(
+            "one-sided alpha={alpha} from the request; upper_defects is the largest D with P(X = 0) >= alpha"
+        ),
+    ]
+}
+
+fn nmb_assumptions() -> Vec<String> {
+    vec![
+        "net monetary benefit per successful outcome: delta_nmb = lambda * delta_effect - delta_cost_usd"
+            .to_string(),
+        "sigma_cost_usd and sigma_effect are SDs and rho is their correlation; effect inputs are proportions, cost inputs are USD"
+            .to_string(),
+        "normal-approximation sample size with z(1 - alpha/2) and z(power); no t correction"
+            .to_string(),
+        "planning only: the effect and cost estimates are assumed inputs, not measurements".to_string(),
+    ]
 }
 
 fn tost_plan(request: &PlanRequest) -> TostPlan {
@@ -1002,6 +1636,8 @@ fn caveats() -> Vec<String> {
             .to_string(),
         "Read this output together with the RES-1 design and the decision-evidence report. It computes the formulas from that report; it does not replace their assumptions, external evidence or owner sign-off."
             .to_string(),
+        "Optional sections: audit bounds are exact hypergeometric zero-defect bounds under simple random sampling, binary defects and no stratification; they bound the population defect rate only at the stated alpha and tolerable rate, and only full coverage certifies a defect-free population. nmb is a normal-approximation planning sample size from assumed effect/cost inputs and their correlation; a non-positive delta NMB has no sample size that fixes it. mcnemar_table power is conditional on the requested direction probability, and exact discrete power is not monotone in m; neither table is a measurement or a claim."
+            .to_string(),
     ]
 }
 
@@ -1020,6 +1656,90 @@ pub fn zero_event_upper_bound(n: usize, alpha: f64) -> f64 {
 pub fn required_n_for_zero_event(margin: f64, alpha: f64) -> usize {
     debug_assert!(margin > 0.0 && margin < 1.0);
     ((alpha.ln()) / ((1.0 - margin).ln())).ceil() as usize
+}
+
+/// Natural logarithm of the binomial coefficient `C(a, b)`, summed over
+/// `min(b, a - b)` terms with Kahan compensation. `b > a` is log-zero, not a
+/// panic.
+fn ln_choose(a: usize, b: usize) -> f64 {
+    if b > a {
+        return f64::NEG_INFINITY;
+    }
+    let terms = b.min(a - b);
+    let mut total = 0.0;
+    let mut compensation = 0.0;
+    for term in 1..=terms {
+        let addend = ((a - terms + term) as f64).ln() - (term as f64).ln();
+        let adjusted = addend - compensation;
+        let next = total + adjusted;
+        compensation = (next - total) - adjusted;
+        total = next;
+    }
+    total
+}
+
+/// Exact zero-defect hypergeometric upper bound: the largest population defect
+/// count `D` with `P(X = 0) = C(N-D, n) / C(N, n) >= alpha`. `P` is monotone
+/// non-increasing in `D`, so a binary search over `0..=N-n` is exact; `D` above
+/// `N-n` has probability 0. `D = 0` always passes because `alpha < 1`.
+///
+/// The comparison happens in log space, where `ln_choose` rounding can land a
+/// true tie (`P == alpha`) on either side. The tolerance is proportional to
+/// the magnitude of the summed log terms so `P == alpha` always passes, as the
+/// documented `>=` contract requires; a probability that misses `alpha` by
+/// more than that relative tolerance still fails.
+fn audit_upper_defects(population_n: usize, sample_n: usize, alpha: f64) -> usize {
+    debug_assert!(population_n > 0);
+    debug_assert!(sample_n > 0 && sample_n <= population_n);
+    debug_assert!(alpha > 0.0 && alpha < 1.0);
+    let ln_alpha = alpha.ln();
+    let ln_denominator = ln_choose(population_n, sample_n);
+    let tolerance = 1e-12 * ln_denominator.abs().max(1.0);
+    let passes = |defects: usize| {
+        ln_choose(population_n - defects, sample_n) - ln_denominator - ln_alpha >= -tolerance
+    };
+    let mut low = 0usize;
+    let mut high = population_n - sample_n;
+    while low < high {
+        let middle = low + (high - low).div_ceil(2);
+        if passes(middle) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    low
+}
+
+/// Smallest sample size whose zero-defect upper rate is strictly below
+/// `tolerable_rate_pp`. The rate is non-increasing in the sample size, so a
+/// binary search over `1..=population_n` is exact. An exact tie (for example
+/// `3/30 = 10.0%` at a 10pp tolerance) is not yet a discovery sample, and the
+/// full population always reaches rate 0 for a positive tolerance.
+fn audit_discovery_sample_n(
+    population_n: usize,
+    alpha: f64,
+    tolerable_rate_pp: f64,
+) -> Option<usize> {
+    let meets = |sample_n: usize| {
+        let upper_rate_pp =
+            100.0 * audit_upper_defects(population_n, sample_n, alpha) as f64 / population_n as f64;
+        upper_rate_pp < tolerable_rate_pp
+    };
+    if !meets(population_n) {
+        return None;
+    }
+    let mut low = 1usize;
+    let mut high = population_n;
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if meets(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    Some(low)
 }
 
 /// Exact two-sided McNemar p-value for `b` and `c` discordant pairs.
