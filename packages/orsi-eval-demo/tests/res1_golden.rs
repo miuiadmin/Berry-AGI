@@ -1915,3 +1915,220 @@ fn golden_s2_anchor_vectors() {
         }
     }
 }
+
+/// A C2 claim for the judge vectors: the judge sits above an otherwise
+/// mechanically valid C2 envelope, so a compliant judge changes nothing and a
+/// judge cap is visible in `effective_grade`.
+fn judge_claim() -> Value {
+    let mut value = claim();
+    value["declared_grade"] = json!("C2");
+    value["verifier"]["vi_level"] = json!("VI2a");
+    value["splits"] = c2_splits();
+    value
+}
+
+/// Minimal diagnostic D1 claim with one anchor split. Used to pin that the
+/// missing-`same_source` fail-closed rule does not extend to diagnostic claims:
+/// `same_source` only feeds the C-chain `judge.same_source` C1 cap.
+fn judge_diagnostic_claim() -> Value {
+    let mut value = claim();
+    value["claim_family"] = json!("diagnostic");
+    value["declared_grade"] = json!("D1");
+    value["splits"] = json!([split("anchor", "digest-anchor")]);
+    value["verifier"] = json!({
+        "vq_status": "ADMITTED",
+        "same_source": false,
+        "vi_level": "VI2a",
+    });
+    value
+}
+
+#[test]
+fn golden_judge_vectors() {
+    // 1. Compliant judge: advisory-only and an explicit independent status.
+    let mut judge_compliant = judge_claim();
+    judge_compliant["verifier"]["judge"] = json!({"advisory_only": true, "same_source": false});
+
+    // 2. A same-source judge caps C1 without invalidating the claim.
+    let mut judge_same_source = judge_claim();
+    judge_same_source["verifier"]["judge"] = json!({"advisory_only": true, "same_source": true});
+
+    // 3. A non-advisory judge is a JudgeAuthorityViolation and REJECT.
+    let mut judge_non_advisory = judge_claim();
+    judge_non_advisory["verifier"]["judge"] = json!({"advisory_only": false, "same_source": false});
+
+    // 4. A judge without advisory_only fails closed.
+    let mut judge_missing_advisory = judge_claim();
+    judge_missing_advisory["verifier"]["judge"] = json!({"same_source": false});
+
+    // 5. An improvement judge without same_source fails closed.
+    let mut judge_missing_same_source = judge_claim();
+    judge_missing_same_source["verifier"]["judge"] = json!({"advisory_only": true});
+
+    // 6. Verifier and judge same-source caps are independent dimensions.
+    let mut judge_and_verifier_same_source = judge_claim();
+    judge_and_verifier_same_source["verifier"]["same_source"] = json!(true);
+    judge_and_verifier_same_source["verifier"]["judge"] =
+        json!({"advisory_only": true, "same_source": true});
+
+    // 7. A diagnostic judge without same_source stays valid: the fail-closed
+    //    rule is improvement-only because same_source only feeds a C-chain cap.
+    let mut judge_diagnostic_missing_same_source = judge_diagnostic_claim();
+    judge_diagnostic_missing_same_source["verifier"]["judge"] = json!({"advisory_only": true});
+
+    let cases = [
+        ExpectCase {
+            id: "positive_judge_compliant_c2",
+            value: judge_compliant,
+            valid: true,
+            effective: "C2",
+            caps: &[("profile", "C3")],
+            expect_error: None,
+        },
+        ExpectCase {
+            id: "negative_judge_same_source_c1",
+            value: judge_same_source,
+            valid: true,
+            effective: "C1",
+            caps: &[("profile", "C3"), ("judge.same_source", "C1")],
+            expect_error: None,
+        },
+        ExpectCase {
+            id: "negative_judge_advisory_only_false_reject",
+            value: judge_non_advisory,
+            valid: false,
+            effective: "REJECT",
+            caps: &[("profile", "C3"), ("judge.authority", "REJECT")],
+            expect_error: Some(("E_JUDGE_AUTHORITY", "/verifier/judge/advisory_only")),
+        },
+        ExpectCase {
+            id: "negative_judge_advisory_only_absent_reject",
+            value: judge_missing_advisory,
+            valid: false,
+            effective: "REJECT",
+            caps: &[("profile", "C3"), ("judge.authority", "REJECT")],
+            expect_error: Some(("E_JUDGE_AUTHORITY", "/verifier/judge/advisory_only")),
+        },
+        ExpectCase {
+            id: "negative_judge_same_source_absent_reject",
+            value: judge_missing_same_source,
+            valid: false,
+            effective: "REJECT",
+            caps: &[("profile", "C3"), ("judge.authority", "REJECT")],
+            expect_error: Some(("E_JUDGE_AUTHORITY", "/verifier/judge/same_source")),
+        },
+        ExpectCase {
+            id: "boundary_judge_and_verifier_same_source",
+            value: judge_and_verifier_same_source,
+            valid: true,
+            effective: "C1",
+            caps: &[
+                ("profile", "C3"),
+                ("verifier.same_source", "C1"),
+                ("judge.same_source", "C1"),
+            ],
+            expect_error: None,
+        },
+        ExpectCase {
+            id: "positive_judge_diagnostic_missing_same_source",
+            value: judge_diagnostic_missing_same_source,
+            valid: true,
+            effective: "D1",
+            caps: &[],
+            expect_error: None,
+        },
+    ];
+
+    assert_eq!(cases.len(), 7, "judge vector table must hold 7 vectors");
+
+    for case in &cases {
+        let report = assert_case(case);
+        match case.id {
+            "positive_judge_compliant_c2" => {
+                assert!(
+                    !report
+                        .caps
+                        .iter()
+                        .any(|cap| cap.dimension.starts_with("judge.")),
+                    "[{}] a compliant judge adds no cap: {}",
+                    case.id,
+                    caps_text(&report)
+                );
+                assert!(
+                    !report
+                        .findings
+                        .iter()
+                        .any(|finding| finding.code.starts_with("E_JUDGE_")),
+                    "[{}] a compliant judge adds no error finding: {}",
+                    case.id,
+                    findings(&report)
+                );
+            }
+            "negative_judge_advisory_only_absent_reject" => {
+                assert!(
+                    report
+                        .findings
+                        .iter()
+                        .any(|finding| finding.code == "E_JUDGE_AUTHORITY"
+                            && finding.message.contains("missing")),
+                    "[{}] a missing field must be distinguished from false: {}",
+                    case.id,
+                    findings(&report)
+                );
+            }
+            "negative_judge_same_source_absent_reject" => {
+                assert!(
+                    report
+                        .findings
+                        .iter()
+                        .any(|finding| finding.code == "E_JUDGE_AUTHORITY"
+                            && finding.message.contains("missing")),
+                    "[{}] a missing field must be said to be missing: {}",
+                    case.id,
+                    findings(&report)
+                );
+                assert_eq!(
+                    cap(&report, "judge.same_source"),
+                    None,
+                    "[{}] an unreported same_source must not become a C cap: {}",
+                    case.id,
+                    caps_text(&report)
+                );
+            }
+            "boundary_judge_and_verifier_same_source" => {
+                assert_eq!(
+                    report
+                        .caps
+                        .iter()
+                        .filter(|cap| cap.dimension.ends_with("same_source"))
+                        .count(),
+                    2,
+                    "[{}] two independent same-source dimensions: {}",
+                    case.id,
+                    caps_text(&report)
+                );
+            }
+            "positive_judge_diagnostic_missing_same_source" => {
+                assert!(
+                    !report
+                        .caps
+                        .iter()
+                        .any(|cap| cap.dimension.starts_with("judge.")),
+                    "[{}] a diagnostic claim has no C chain to cap: {}",
+                    case.id,
+                    caps_text(&report)
+                );
+                assert!(
+                    !report
+                        .findings
+                        .iter()
+                        .any(|finding| finding.code.starts_with("E_JUDGE_")),
+                    "[{}] missing same_source is improvement-only: {}",
+                    case.id,
+                    findings(&report)
+                );
+            }
+            _ => {}
+        }
+    }
+}

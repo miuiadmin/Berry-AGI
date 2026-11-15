@@ -133,7 +133,7 @@ S2 pilot 设计已经给出 A1/B1/C1D1/CT1/J1/VF1 六张卡，但「怎么真的
 
 **阻塞。** owner 未签 N、q/k、F/m、K、r、aggregation、anchor_selection、rule semantics 与 8 轴定义；pilot 的 n 集与 `ZERO_EVENT_SIZES` 不一致；T-03 的 point_or_upper 语义自相矛盾；`exact_zero_event_upper` 不强制 zero events，checker 不重算 upper。
 
-**当前状态。** 工作树已新增 `--res1-anchor-sim`，现覆盖 M1 `independent`、M2 `fixed_k` 与 M3-M5 `family_clustered`/`single_disaster`/`run_noise`（76 项集成测试 + 14 项模块内测试；包内 833、workspace 994 项测试通过；fmt/clippy/check-docs 通过；logic/integration 两轮 review 与最终 verify 均通过）。M3-M5 的生成过程、schema 与未签参数见 [RES-1 anchor 仿真 M3-M5](2026-11-15-res1-anchor-sim-m3-m5.md)。`point_or_upper_rejects` 只编码 S2 T-03 规则列的直译，并以 `point_or_upper_is_literal_t03_row` caveat 标明它不等于暂定 C1 读法；这不解决 owner 未签的语义矛盾。
+**当前状态。** 工作树已新增 `--res1-anchor-sim`，现覆盖 M1 `independent`、M2 `fixed_k` 与 M3-M5 `family_clustered`/`single_disaster`/`run_noise`（76 项集成测试 + 14 项模块内测试；包内 851、workspace 1012 项测试通过；fmt/clippy/check-docs 通过；logic/integration 两轮 review 与最终 verify 均通过）。M3-M5 的生成过程、schema 与未签参数见 [RES-1 anchor 仿真 M3-M5](2026-11-15-res1-anchor-sim-m3-m5.md)。`point_or_upper_rejects` 只编码 S2 T-03 规则列的直译，并以 `point_or_upper_is_literal_t03_row` caveat 标明它不等于暂定 C1 读法；这不解决 owner 未签的语义矛盾。
 
 ### 2.10 C1-D1-1：saved-prediction 端到端重放
 

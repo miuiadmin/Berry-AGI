@@ -3023,3 +3023,514 @@ fn cli_reports_anchor_section_and_anchor_error_exits_1() {
         "human output must name E_ANCHOR_REGRESSION:\n{stdout}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Judge authority slice: optional `verifier.judge` in the v0.1 advisory role.
+// ---------------------------------------------------------------------------
+
+/// A compliant v0.1 judge block: advisory-only and an explicit independent
+/// same-source status.
+fn compliant_judge() -> Value {
+    json!({"advisory_only": true, "same_source": false})
+}
+
+fn finding_codes(report: &CheckReport) -> Vec<&str> {
+    report
+        .findings
+        .iter()
+        .map(|finding| finding.code.as_str())
+        .collect()
+}
+
+#[test]
+fn judge_absent_regression() {
+    let report = check(&claim());
+    assert_eq!(
+        report.request_digest, "0cf90557ad4d60fb2f82328b35773315a46214821f6db7ba9b739a859c01b0a8",
+        "a claim without judge must keep the pinned legacy digest"
+    );
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(report.effective_grade, "C2");
+    assert_eq!(cap(&report, "profile"), Some("C3"));
+    assert_eq!(cap(&report, "verifier.vi_level"), Some("C2"));
+    assert_eq!(finding_codes(&report), vec!["W_ANCHOR_NOT_MODELED"]);
+    assert!(
+        !report
+            .caps
+            .iter()
+            .any(|cap| cap.dimension.starts_with("judge.")),
+        "no judge.* cap without judge: {:?}",
+        report.caps
+    );
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|finding| finding.code.starts_with("E_JUDGE_")),
+        "no E_JUDGE_* finding without judge: {:?}",
+        report.findings
+    );
+}
+
+#[test]
+fn judge_null_matches_absent() {
+    let base = check(&claim());
+    let mut with_null = claim();
+    with_null["verifier"]["judge"] = Value::Null;
+    let with_null = check(&with_null);
+    assert_eq!(
+        base.request_digest, with_null.request_digest,
+        "judge: null must hash the same as an absent judge"
+    );
+    assert_eq!(base.valid, with_null.valid);
+    assert_eq!(base.effective_grade, with_null.effective_grade);
+    assert_eq!(base.caps.len(), with_null.caps.len());
+    assert_eq!(finding_codes(&base), finding_codes(&with_null));
+}
+
+#[test]
+fn judge_advisory_only_false_is_authority_violation() {
+    let mut value = claim();
+    value["verifier"]["judge"] = json!({"advisory_only": false, "same_source": false});
+    let report = check(&value);
+    assert!(!report.valid);
+    assert_eq!(
+        report
+            .findings
+            .iter()
+            .find(|finding| finding.code == "E_JUDGE_AUTHORITY")
+            .map(|finding| finding.path.as_str()),
+        Some("/verifier/judge/advisory_only")
+    );
+    assert_eq!(cap(&report, "judge.authority"), Some("REJECT"));
+    assert_eq!(report.effective_grade, "REJECT");
+    assert_eq!(
+        cap(&report, "judge.same_source"),
+        None,
+        "same_source=false is compliant, so no C cap"
+    );
+}
+
+/// J-03 fail-closed encoding: `advisory_only` is required by the schema and
+/// the checker does not load the schema, so a missing field is treated as a
+/// JudgeAuthorityViolation rather than silently defaulting to true. The
+/// fail-closed wording itself still awaits the owner signature on R1-7; this
+/// test pins the implemented mechanical behavior.
+#[test]
+fn judge_advisory_only_absent_fails_closed() {
+    let mut value = claim();
+    value["verifier"]["judge"] = json!({"same_source": false});
+    let report = check(&value);
+    assert!(!report.valid);
+    let finding = report
+        .findings
+        .iter()
+        .find(|finding| finding.code == "E_JUDGE_AUTHORITY")
+        .expect("missing advisory_only is E_JUDGE_AUTHORITY");
+    assert_eq!(finding.path, "/verifier/judge/advisory_only");
+    assert!(
+        finding.message.contains("missing"),
+        "message must distinguish missing from false: {}",
+        finding.message
+    );
+    assert_eq!(cap(&report, "judge.authority"), Some("REJECT"));
+    assert_eq!(report.effective_grade, "REJECT");
+}
+
+/// J-05 fail-closed encoding on improvement claims: `same_source` only feeds
+/// the C-chain `judge.same_source` C1 cap, so an unreported value cannot be
+/// checked there and is treated as a JudgeAuthorityViolation. The rule wording
+/// still awaits the owner signature on R1-7; this test pins the implemented
+/// mechanical behavior.
+#[test]
+fn judge_same_source_absent_fails_closed() {
+    let mut value = claim();
+    value["verifier"]["judge"] = json!({"advisory_only": true});
+    let report = check(&value);
+    assert!(!report.valid);
+    let finding = report
+        .findings
+        .iter()
+        .find(|finding| finding.code == "E_JUDGE_AUTHORITY")
+        .expect("missing same_source is E_JUDGE_AUTHORITY on an improvement claim");
+    assert_eq!(finding.path, "/verifier/judge/same_source");
+    assert!(
+        finding.message.contains("missing"),
+        "message must say the field is missing: {}",
+        finding.message
+    );
+    assert_eq!(cap(&report, "judge.authority"), Some("REJECT"));
+    assert_eq!(cap(&report, "judge.same_source"), None);
+    assert_eq!(report.effective_grade, "REJECT");
+}
+
+/// The missing-`same_source` fail-closed rule is improvement-only: a
+/// diagnostic claim has no C chain, so there is no `judge.same_source` cap to
+/// protect, and J-05 is unsigned. A diagnostic claim with a compliant
+/// advisory-only judge but no `same_source` stays valid and keeps its D grade.
+#[test]
+fn judge_same_source_absent_on_diagnostic_is_lenient() {
+    let mut value = claim();
+    value["claim_family"] = json!("diagnostic");
+    value["declared_grade"] = json!("D1");
+    value["splits"] = json!([split("anchor", "digest-anchor")]);
+    value["verifier"] = json!({
+        "vq_status": "ADMITTED",
+        "same_source": false,
+        "vi_level": "VI2a",
+        "judge": {"advisory_only": true},
+    });
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(!has_error(&report, "E_JUDGE_AUTHORITY"));
+    assert_eq!(cap(&report, "judge.authority"), None);
+    assert_eq!(cap(&report, "judge.same_source"), None);
+    assert_eq!(report.effective_grade, "D1");
+}
+
+/// The authority REJECT and the `judge.same_source` C1 cap are independent:
+/// `advisory_only=false` + `same_source=true` reports the authority error and
+/// still records the C1 dimension, but `effective_grade` is REJECT.
+#[test]
+fn judge_authority_and_same_source_cap_coexist() {
+    let mut value = claim();
+    value["verifier"]["judge"] = json!({"advisory_only": false, "same_source": true});
+    let report = check(&value);
+    assert!(!report.valid);
+    assert_eq!(report.effective_grade, "REJECT");
+    assert_eq!(cap(&report, "judge.authority"), Some("REJECT"));
+    assert_eq!(cap(&report, "judge.same_source"), Some("C1"));
+    let finding = report
+        .findings
+        .iter()
+        .find(|finding| finding.code == "E_JUDGE_AUTHORITY")
+        .expect("advisory_only=false is E_JUDGE_AUTHORITY");
+    assert_eq!(finding.path, "/verifier/judge/advisory_only");
+}
+
+#[test]
+fn judge_shape_errors_are_typed() {
+    let mut value = claim();
+    value["verifier"]["judge"] = json!("advisory");
+    let error = check_error(&value);
+    assert!(
+        error.contains("/verifier/judge"),
+        "unexpected error: {error}"
+    );
+
+    let mut value = claim();
+    value["verifier"]["judge"] = json!({"advisory_only": "true", "same_source": false});
+    let error = check_error(&value);
+    assert!(
+        error.contains("/verifier/judge/advisory_only"),
+        "unexpected error: {error}"
+    );
+
+    let mut value = claim();
+    value["verifier"]["judge"] = json!({"advisory_only": true, "same_source": 0});
+    let error = check_error(&value);
+    assert!(
+        error.contains("/verifier/judge/same_source"),
+        "unexpected error: {error}"
+    );
+
+    // A typed input error exits 1 and produces no report.
+    let dir = TempDir::new().expect("temp dir");
+    let path = write_claim(&dir, "judge-shape.json", &value);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 1);
+    assert!(
+        output.stdout.is_empty(),
+        "typed input errors must not print a report"
+    );
+}
+
+#[test]
+fn judge_same_source_true_caps_c1_without_invalidating() {
+    let mut value = claim();
+    value["verifier"]["judge"] = json!({"advisory_only": true, "same_source": true});
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(cap(&report, "judge.same_source"), Some("C1"));
+    assert_eq!(report.effective_grade, "C1");
+    assert!(!has_error(&report, "E_JUDGE_AUTHORITY"));
+}
+
+#[test]
+fn judge_compliant_adds_no_cap_or_finding() {
+    let base = check(&claim());
+    let mut value = claim();
+    value["verifier"]["judge"] = compliant_judge();
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(report.effective_grade, base.effective_grade);
+    assert_eq!(finding_codes(&report), finding_codes(&base));
+    assert_eq!(report.caps.len(), base.caps.len());
+    assert!(
+        !report
+            .caps
+            .iter()
+            .any(|cap| cap.dimension.starts_with("judge.")),
+        "a compliant judge adds no judge.* cap: {:?}",
+        report.caps
+    );
+    assert_ne!(
+        report.request_digest, base.request_digest,
+        "judge presence and its two signals enter the digest"
+    );
+}
+
+#[test]
+fn judge_and_anchor_combination() {
+    let mut value = anchor_claim();
+    value["verifier"]["judge"] = compliant_judge();
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(
+        report.effective_grade, "C2",
+        "the anchor decides the grade; a compliant judge neither grants nor lowers it"
+    );
+    assert_eq!(anchor_section(&report).status, "ok");
+    assert!(
+        !report
+            .caps
+            .iter()
+            .any(|cap| cap.dimension.starts_with("judge."))
+    );
+
+    // The same claim with a non-advisory judge is REJECT, overriding the
+    // anchor outcome.
+    value["verifier"]["judge"] = json!({"advisory_only": false, "same_source": false});
+    let report = check(&value);
+    assert!(!report.valid);
+    assert_eq!(report.effective_grade, "REJECT");
+    assert_eq!(cap(&report, "judge.authority"), Some("REJECT"));
+}
+
+#[test]
+fn judge_and_verifier_same_source_caps_coexist() {
+    let mut value = claim();
+    value["verifier"]["same_source"] = json!(true);
+    value["verifier"]["judge"] = json!({"advisory_only": true, "same_source": true});
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(cap(&report, "verifier.same_source"), Some("C1"));
+    assert_eq!(cap(&report, "judge.same_source"), Some("C1"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(
+        report
+            .caps
+            .iter()
+            .filter(|cap| cap.dimension.ends_with("same_source"))
+            .count(),
+        2,
+        "two independent same-source dimensions must coexist: {:?}",
+        report.caps
+    );
+}
+
+/// The advisory-only authority REJECT is family-neutral: `advisory_only=false`
+/// is a JudgeAuthorityViolation on a diagnostic claim too. The missing
+/// `same_source` rule is improvement-only (see
+/// `judge_same_source_absent_on_diagnostic_is_lenient`), and
+/// `judge.same_source=true` is a C-chain cap that diagnostic claims never
+/// receive.
+#[test]
+fn judge_authority_is_family_neutral() {
+    let mut value = claim();
+    value["claim_family"] = json!("diagnostic");
+    value["declared_grade"] = json!("D1");
+    value["splits"] = json!([split("anchor", "digest-anchor")]);
+    value["verifier"] = json!({
+        "vq_status": "ADMITTED",
+        "same_source": false,
+        "vi_level": "VI2a",
+        "judge": {"advisory_only": false, "same_source": false},
+    });
+    let report = check(&value);
+    assert!(!report.valid);
+    assert_eq!(cap(&report, "judge.authority"), Some("REJECT"));
+    assert_eq!(report.effective_grade, "REJECT");
+
+    // A same-source judge is a C-chain cap only, so diagnostic claims stay
+    // valid and keep their D grade.
+    value["verifier"]["judge"] = json!({"advisory_only": true, "same_source": true});
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(cap(&report, "judge.same_source"), None);
+    assert_eq!(report.effective_grade, "D1");
+}
+
+#[test]
+fn judge_false_exits_1_and_caps_only_exits_0() {
+    let dir = TempDir::new().expect("temp dir");
+
+    let mut violation = claim();
+    violation["verifier"]["judge"] = json!({"advisory_only": false, "same_source": false});
+    let path = write_claim(&dir, "judge-violation.json", &violation);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 1);
+    let value = json_stdout(&output);
+    assert_eq!(value["valid"], false);
+    assert_eq!(value["effective_grade"], "REJECT");
+    assert!(
+        value["caps"]
+            .as_array()
+            .expect("caps")
+            .iter()
+            .any(|cap| cap["dimension"] == "judge.authority" && cap["cap"] == "REJECT"),
+        "JSON caps must name judge.authority=REJECT"
+    );
+    assert!(
+        value["findings"]
+            .as_array()
+            .expect("findings")
+            .iter()
+            .any(|finding| finding["code"] == "E_JUDGE_AUTHORITY"),
+        "JSON findings must name E_JUDGE_AUTHORITY"
+    );
+
+    let mut caps_only = claim();
+    caps_only["verifier"]["judge"] = json!({"advisory_only": true, "same_source": true});
+    let path = write_claim(&dir, "judge-caps-only.json", &caps_only);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 0);
+    let value = json_stdout(&output);
+    assert_eq!(value["valid"], true);
+    assert_eq!(value["effective_grade"], "C1");
+    assert!(
+        value["caps"]
+            .as_array()
+            .expect("caps")
+            .iter()
+            .any(|cap| cap["dimension"] == "judge.same_source" && cap["cap"] == "C1"),
+        "JSON caps must name judge.same_source=C1"
+    );
+}
+
+#[test]
+fn judge_fields_change_request_digest() {
+    let base = check(&claim());
+
+    let mut compliant = claim();
+    compliant["verifier"]["judge"] = compliant_judge();
+    let compliant = check(&compliant);
+
+    let mut non_advisory = claim();
+    non_advisory["verifier"]["judge"] = json!({"advisory_only": false, "same_source": false});
+    let non_advisory = check(&non_advisory);
+    assert_ne!(
+        compliant.request_digest, non_advisory.request_digest,
+        "advisory_only is a digested signal"
+    );
+
+    let mut same_source = claim();
+    same_source["verifier"]["judge"] = json!({"advisory_only": true, "same_source": true});
+    assert_ne!(
+        compliant.request_digest,
+        check(&same_source).request_digest,
+        "judge.same_source is a digested signal"
+    );
+
+    // Calibration contents, ids and jvr never enter the digest.
+    let mut decorated = claim();
+    decorated["verifier"]["judge"] = json!({
+        "advisory_only": true,
+        "same_source": false,
+        "calibration": {
+            "gold_set": {"pairs": 50},
+            "metrics": {"far": 0.03, "frr": 0.05},
+            "thresholds": {"frozen_at": "2026-09-01"}
+        }
+    });
+    assert_eq!(
+        compliant.request_digest,
+        check(&decorated).request_digest,
+        "judge.calibration must not enter the digest"
+    );
+
+    let mut ids = claim();
+    ids["verifier"]["verifier_id"] = json!("verifier-1");
+    ids["verifier"]["calibration_id"] = json!("calibration-1");
+    ids["verifier"]["visibility_receipt_digest"] = json!("sha256:visibility");
+    assert_eq!(
+        base.request_digest,
+        check(&ids).request_digest,
+        "verifier_id/calibration_id/visibility_receipt_digest are not digested"
+    );
+
+    // Explicit null fields inside the judge object are absent by convention,
+    // so they hash like the same field being omitted.
+    let mut absent_same_source = claim();
+    absent_same_source["verifier"]["judge"] = json!({"advisory_only": true});
+    let mut null_same_source = claim();
+    null_same_source["verifier"]["judge"] = json!({"advisory_only": true, "same_source": null});
+    assert_eq!(
+        check(&absent_same_source).request_digest,
+        check(&null_same_source).request_digest,
+        "a null judge field hashes like an absent one (both fail closed)"
+    );
+}
+
+/// `jvr` is explicitly deferred in this batch: J-09 (the error code and cap
+/// level for a non-diagnostic JVR) is unsigned, and implementing it requires
+/// a same-batch schema change that adds `diagnostic_only` and rewrites the
+/// `--res1-check does not read it` description. The schema still says the
+/// checker does not read `jvr`, so this test records the agreed no-op, not an
+/// enforcement of design §5.8. When the owner signs J-09 this test flips to
+/// the `E_JVR_NOT_DIAGNOSTIC` + `jvr.diagnostic_only` REJECT negative, and the
+/// schema changes in that same batch.
+#[test]
+fn jvr_is_still_not_read() {
+    let base = check(&claim());
+    let mut with_jvr = claim();
+    with_jvr["verifier"]["jvr"] = json!({"diagnostic_only": false});
+    let report = check(&with_jvr);
+    assert_eq!(
+        base.request_digest, report.request_digest,
+        "jvr must not enter the digest in this batch"
+    );
+    assert_eq!(base.valid, report.valid);
+    assert_eq!(base.effective_grade, report.effective_grade);
+    assert_eq!(base.caps.len(), report.caps.len());
+    assert_eq!(finding_codes(&base), finding_codes(&report));
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|finding| finding.code.starts_with("E_JVR_"))
+    );
+    assert!(
+        !report
+            .caps
+            .iter()
+            .any(|cap| cap.dimension.starts_with("jvr."))
+    );
+}
+
+#[test]
+fn defeater_target_ref_can_address_the_judge_block() {
+    // Defeaters resolve against the same normalized view that feeds
+    // request_digest, so a new claim can point at the projected judge field.
+    let mut value = claim();
+    value["verifier"]["judge"] = compliant_judge();
+    value["defeaters"] = json!([defeater(
+        "d-judge",
+        "/verifier/judge/advisory_only",
+        "active"
+    )]);
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(!has_error(&report, "E_DEFEATER_TARGET_UNRESOLVED"));
+
+    // A claim without judge keeps its previous behavior: the pointer does not
+    // resolve because nothing is projected into the normalized verifier.
+    let mut absent = claim();
+    absent["defeaters"] = json!([defeater(
+        "d-judge",
+        "/verifier/judge/advisory_only",
+        "active"
+    )]);
+    let report = check(&absent);
+    assert!(has_error(&report, "E_DEFEATER_TARGET_UNRESOLVED"));
+}

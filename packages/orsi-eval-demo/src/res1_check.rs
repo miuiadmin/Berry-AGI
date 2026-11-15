@@ -47,6 +47,20 @@
 //!   (`VI0` also records `mechanism_only`, and `VI2b` records same-UID process
 //!   isolation); `VI2a` caps C2 and `VI3` caps C3. `VI4` is the C4 external
 //!   anchor condition and imposes no lower cap.
+//! - `verifier.judge` (optional, v0.1 advisory-only): `advisory_only != true`
+//!   (explicit false or missing) is `E_JUDGE_AUTHORITY` plus a family-neutral
+//!   `judge.authority` REJECT cap. A missing `same_source` is the same error
+//!   and cap only on improvement claims, because `same_source` only feeds the
+//!   C-chain `judge.same_source` C1 cap; a diagnostic claim has no C chain to
+//!   cap, and a family-neutral REJECT for it is not owner-signed. A compliant
+//!   judge adds no finding and no cap and never changes `effective_grade`; the
+//!   checker cannot detect a judge-produced verdict or a calibration-driven
+//!   grade increase. `judge.calibration`, `verifier_id` and `calibration_id`
+//!   are never read. `jvr` is also unread in this batch: J-09 (the error/cap
+//!   level for a non-diagnostic JVR) is unsigned and would require a schema
+//!   change, so the design's v0.1 `diagnostic_only` rule is not enforced by
+//!   this checker here. Only the judge's presence and its two booleans enter
+//!   `request_digest`, so a claim without judge keeps its previous digest.
 //! - `splits`: a declared C1+ needs a `gate`; C2+ needs `gate` + `anchor`;
 //!   C3+ needs `gate` + `anchor` + `transfer`. A missing `gate` caps at
 //!   `UNSCORED`, a missing `anchor` at C1 and a missing `transfer` at C2,
@@ -877,6 +891,19 @@ struct Verifier {
     vq_status: VqStatus,
     same_source: bool,
     vi_level: ViLevel,
+    judge: Option<Judge>,
+}
+
+/// The optional `verifier.judge` block. The v0.1 judge is advisory-only, so
+/// the checker reads exactly two signals: `advisory_only` (must be true) and
+/// `same_source` (must be reported). `Option<bool>` keeps the
+/// explicit-false/absent distinction that `optional_bool` would collapse into
+/// `false`. `judge.calibration`, `verifier_id` and `calibration_id` are not
+/// read and never enter the digest.
+#[derive(Debug, Clone, Copy)]
+struct Judge {
+    advisory_only: Option<bool>,
+    same_source: Option<bool>,
 }
 
 /// Read and check one local JSON claim. No file is written.
@@ -963,6 +990,37 @@ fn check_value_with_path(
                 format!(
                     "recursion_degree=d1 requires a one-shot ApprovalGrant; approval_mode=`{mode}` is not `one_shot` and cannot satisfy the d1 track"
                 ),
+            ));
+        }
+    }
+    // v0.1 judge authority is advisory-only (`2026-11-13-res1-design.md`
+    // section 5.5). The checker can read only two proxy signals: a judge that
+    // is not `advisory_only=true` (explicit false or missing, fail-closed) and
+    // an improvement judge that omits `same_source`. Both are
+    // `JudgeAuthorityViolation`; the REJECT cap lives in `cap_findings`. A
+    // judge that produces a verdict or raises a grade through calibration is
+    // not mechanically detectable from the schema, so no finding claims to
+    // have caught that. The missing-`same_source` rule is improvement-only:
+    // `same_source` only feeds the C-chain `judge.same_source` C1 cap, so a
+    // diagnostic claim has nothing to cap, and extending the unsigned J-05
+    // fail-closed rule to it would be a family-neutral policy change.
+    if let Some(judge) = claim.verifier.judge {
+        if judge.advisory_only != Some(true) {
+            findings.push(error(
+                "E_JUDGE_AUTHORITY",
+                "/verifier/judge/advisory_only",
+                match judge.advisory_only {
+                    Some(false) => "verifier.judge.advisory_only=false violates the v0.1 advisory-only boundary: a judge may not change task/candidate verdicts or the Gate, and a JudgeAuthorityViolation is REJECT",
+                    Some(true) => unreachable!("advisory_only=true is compliant"),
+                    None => "verifier.judge.advisory_only is missing (fail-closed): the v0.1 judge must declare advisory_only=true, and an unreported authority is treated as a JudgeAuthorityViolation and REJECT",
+                },
+            ));
+        }
+        if claim.family == ClaimFamily::Improvement && judge.same_source.is_none() {
+            findings.push(error(
+                "E_JUDGE_AUTHORITY",
+                "/verifier/judge/same_source",
+                "verifier.judge.same_source is missing (fail-closed on improvement claims): whether the judge shares a model/provider/prompt lineage with the candidate must be reported; same_source=true caps C1 and forces human review, so an unreported value cannot be checked",
             ));
         }
     }
@@ -1272,6 +1330,7 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
         ViLevel::parse,
     )
     .map_err(|message| invalid(path, "/verifier/vi_level", message))?;
+    let judge = parse_judge(path, verifier_object, "/verifier")?;
 
     // `defeaters`, `re_grade` and `re_assessment` are optional and are checked
     // as findings in `check_defeaters`/`check_re_grade`/`check_re_assessment`.
@@ -1313,6 +1372,7 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
             vq_status,
             same_source,
             vi_level,
+            judge,
         },
         evidence_level,
         anchor,
@@ -1754,6 +1814,34 @@ fn parse_evaluation_points(
         points.push(point);
     }
     Ok(points)
+}
+
+/// Parse the optional `verifier.judge` object. An absent key and a JSON null
+/// are both `None`, matching the `execution_role` convention, so `judge: null`
+/// cannot masquerade as a non-compliant judge. A non-object is a typed error;
+/// the two consumed booleans keep their explicit/absent state so the checker
+/// can distinguish `advisory_only=false` (a violation) from a missing field
+/// (fail-closed) instead of collapsing both into `false`.
+fn parse_judge(
+    path: &Path,
+    object: &Map<String, Value>,
+    base: &str,
+) -> Result<Option<Judge>, CheckError> {
+    let Some(raw) = object.get("judge").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let Some(judge) = raw.as_object() else {
+        return Err(invalid(
+            path,
+            &format!("{base}/judge"),
+            "field `judge` must be a JSON object",
+        ));
+    };
+    let judge_base = format!("{base}/judge");
+    Ok(Some(Judge {
+        advisory_only: optional_bool_value(path, judge, &judge_base, "advisory_only")?,
+        same_source: optional_bool_value(path, judge, &judge_base, "same_source")?,
+    }))
 }
 
 /// Parse the optional top-level `anchor` object. Shape, enum and range errors
@@ -3171,6 +3259,21 @@ fn cap_findings(claim: &Claim) -> Vec<CapReport> {
                 "verifier.same_source=true caps the claim at C1",
             ));
         }
+        // The judge is a second instrument, not a co-verifier: a same-source
+        // judge caps C1 and forces human review, but it never grants a grade
+        // and never lowers one on its own. The dimension is fully qualified so
+        // it cannot mask the verifier's own same_source C1.
+        if claim
+            .verifier
+            .judge
+            .is_some_and(|judge| judge.same_source == Some(true))
+        {
+            caps.push(cap(
+                "judge.same_source",
+                "C1",
+                "verifier.judge.same_source=true caps the claim at C1 and forces human review; the judge remains advisory-only in v0.1 and cannot raise effective_grade",
+            ));
+        }
         if matches!(
             claim.verifier.vq_status,
             VqStatus::Conditional | VqStatus::Unmeasured | VqStatus::Rejected
@@ -3350,6 +3453,26 @@ fn cap_findings(claim: &Claim) -> Vec<CapReport> {
             "budget.usage_match",
             "UNSCORED",
             "budget.usage_match=unknown means usage cannot be checked; the claim is UNSCORED",
+        ));
+    }
+
+    // Judge authority is family-neutral for the advisory-only boundary: on
+    // both the C and D chains a non-advisory judge is a
+    // JudgeAuthorityViolation and REJECT. A missing `same_source` is
+    // improvement-only, because it guards a C-chain cap and a diagnostic claim
+    // has no C chain; extending the unsigned J-05 rule to diagnostic claims
+    // would be an unsigned family-neutral REJECT. The error findings share one
+    // authority dimension; a compliant judge adds no cap, and
+    // `judge.same_source` is a separate C-chain dimension.
+    let judge_authority_violation = claim.verifier.judge.is_some_and(|judge| {
+        judge.advisory_only != Some(true)
+            || (claim.family == ClaimFamily::Improvement && judge.same_source.is_none())
+    });
+    if judge_authority_violation {
+        caps.push(cap(
+            "judge.authority",
+            "REJECT",
+            "the v0.1 judge is advisory-only: advisory_only != true, or on an improvement claim an unreported same_source, is a JudgeAuthorityViolation and the claim is REJECT; a judge-produced verdict or calibration-driven grade increase is not mechanically detectable",
         ));
     }
 
@@ -3552,13 +3675,18 @@ fn normalize_claim(value: &Value) -> Value {
     if let Some(splits) = object.get("splits").filter(|value| !value.is_null()) {
         normalized.insert("splits".to_string(), normalize_splits(splits));
     }
-    for (key, keys) in [
-        ("budget", &["design_match", "usage_match"][..]),
-        ("verifier", &["vq_status", "same_source", "vi_level"][..]),
-    ] {
-        if let Some(value) = object.get(key).filter(|value| !value.is_null()) {
-            normalized.insert(key.to_string(), project_object(value, keys));
-        }
+    if let Some(budget) = object.get("budget").filter(|value| !value.is_null()) {
+        normalized.insert(
+            "budget".to_string(),
+            project_object(budget, &["design_match", "usage_match"]),
+        );
+    }
+    // The verifier keeps its three required keys byte-for-byte; an optional
+    // judge block adds only its presence and the two consumed booleans, so a
+    // claim without judge (or with an explicit judge: null) keeps its
+    // previous digest. Calibration, ids, jvr and unknown keys never enter.
+    if let Some(verifier) = object.get("verifier").filter(|value| !value.is_null()) {
+        normalized.insert("verifier".to_string(), normalize_verifier(verifier));
     }
     if let Some(defeaters) = object.get("defeaters").filter(|value| !value.is_null()) {
         let normalized_defeaters = normalize_defeaters(defeaters);
@@ -3583,6 +3711,38 @@ fn normalize_claim(value: &Value) -> Value {
     // opt-in boundary and must not change a legacy claim's digest.
     if let Some(anchor) = object.get("anchor").filter(|value| !value.is_null()) {
         normalized.insert("anchor".to_string(), normalize_anchor(anchor));
+    }
+    Value::Object(normalized)
+}
+
+/// Canonical form of the `verifier` object. The three required fields are
+/// copied as-is. An optional `judge` object contributes only its presence and
+/// the two signals the checker consumes, and only when present and non-null:
+/// an absent, `null` or default judge never writes a `judge` key, so `judge`
+/// is a present-only projection (a compliant judge still differs from no
+/// judge because presence and the two booleans are hashed). Calibration,
+/// `verifier_id`, `calibration_id`, `jvr` and schema-undeclared keys never
+/// enter the digest.
+fn normalize_verifier(value: &Value) -> Value {
+    let Some(object) = value.as_object() else {
+        return value.clone();
+    };
+    let mut normalized = Map::new();
+    copy_known(
+        object,
+        &mut normalized,
+        &["vq_status", "same_source", "vi_level"],
+    );
+    if let Some(judge) = object.get("judge").filter(|value| !value.is_null())
+        && let Some(judge) = judge.as_object()
+    {
+        let mut projected = Map::new();
+        for key in ["advisory_only", "same_source"] {
+            if let Some(field) = judge.get(key).filter(|value| !value.is_null()) {
+                projected.insert(key.to_string(), field.clone());
+            }
+        }
+        normalized.insert("judge".to_string(), Value::Object(projected));
     }
     Value::Object(normalized)
 }
@@ -3928,7 +4088,7 @@ fn caveats() -> Vec<String> {
             .to_string(),
         "ApprovalGrant shape only: a d1 improvement claim must carry a one-shot change.approval_grant (owner, scope, max_uses, expires_at, rollback_ref; approval_mode absent or one_shot). A d1 without one, or with approval_mode other than one_shot, is E_D1_NO_APPROVAL_GRANT / E_D1_APPROVAL_MODE and also appends a change.approval_grant REJECT cap, so effective_grade becomes REJECT while valid stays false. The grant's authenticity, its correspondence to a real M3 ApprovalGrant and the d2 R3 authorization are not verified."
             .to_string(),
-        "full RES-1 cap matrix not implemented: only the dimensions in this checker are applied (profile, evidence_level, budget design/usage, verifier same_source/VQ/VI, split roles and digest overlap, recursion degree with impact_radius floors, diagnostic budget/anchor gates, C4 closed); judge authority, contamination, anchor thresholds outside the opt-in anchor object, main-effect precision, horizon, safety gates, verification_budget and independent D2 recheck are not modeled."
+        "full RES-1 cap matrix not implemented: only the dimensions in this checker are applied (profile, evidence_level, budget design/usage, verifier same_source/VQ/VI, judge advisory-only authority and judge.same_source, split roles and digest overlap, recursion degree with impact_radius floors, diagnostic budget/anchor gates, C4 closed); contamination, anchor thresholds outside the opt-in anchor object, main-effect precision, horizon, safety gates, verification_budget and independent D2 recheck are not modeled. Judge coverage is proxy-only: a judge that produces a verdict or that raises a grade through calibration is not mechanically detectable, and judge.calibration contents are never read."
             .to_string(),
         "lineage_parent_not_resolved=true: lineage identity is checked inside one claim only (generation defaults to 0 with a 1000000 maximum; generation>0 requires a non-blank parent_claim_id different from claim_id, and generation=0 must omit it). The parent claim is not loaded or resolved, so cross-claim lineage chains, cycles across generations and parent approval are not verified."
             .to_string(),

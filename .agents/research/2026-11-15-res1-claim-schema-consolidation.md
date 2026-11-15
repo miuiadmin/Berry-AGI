@@ -443,7 +443,7 @@ fixture 断言：读 fixture 调 `check_value`，断言 `valid`、`effective_gra
 
 `node .agents/tools/check-docs.mjs --strict`
 
-前三条必须全绿；`check-docs --strict` 必须 0 告警。d1 cap 落地后 `res1_check.rs` 的 116 项、`res1_schema.rs` 的 27 项与 golden 的 7 个表驱动测试都必须仍通过（golden 的期望值按 §4.3 改）；全包 833、workspace 994（2026-11-15 实测）。
+前三条必须全绿；`check-docs --strict` 必须 0 告警。d1 cap 落地后 `res1_check.rs` 的 133 项、`res1_schema.rs` 的 27 项与 golden 的 8 个表驱动测试都必须仍通过（golden 的期望值按 §4.3 改）；全包 851、workspace 1012（2026-11-15 实测）。
 
 ## 相关
 
