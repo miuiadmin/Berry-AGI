@@ -1,0 +1,61 @@
+{
+  "schema_version": "res1-claim-1",
+  "claim_id": "res1-c1-fixture-001",
+  "claim_family": "improvement",
+  "profile": "full",
+  "declared_grade": "C1",
+  "measured_at": "2026-11-01",
+  "expires_at": "2027-11-01",
+  "change": {
+    "case_id": "case-c1-fixture-001",
+    "baseline_digest": "sha256:baseline",
+    "candidate_digest": "sha256:candidate",
+    "diff_scope": [
+      "skills/foo/SKILL.md"
+    ],
+    "mutation_kind": "single",
+    "recursion_degree": "d0",
+    "impact_radius": "R1",
+    "external_anchor": false
+  },
+  "splits": [
+    {
+      "split_id": "gate-1",
+      "role": "gate",
+      "task_set_digest": "sha256:gate-digest"
+    }
+  ],
+  "budget": {
+    "design_match": "not_checked",
+    "usage_match": "not_checked",
+    "run_count": 3,
+    "seeds": [
+      101,
+      102,
+      103
+    ],
+    "seed_namespace": "fixture-seed-ns"
+  },
+  "verifier": {
+    "vq_status": "ADMITTED",
+    "same_source": false,
+    "vi_level": "VI4"
+  },
+  "evidence_level": "production",
+  "loop_id": "loop-fixture-001",
+  "intervention_id": "intervention-fixture-0001",
+  "loop_context_digest": "sha256:loop-context",
+  "feedback_from_claim_ids": [
+    "res1-c1-fixture-000"
+  ],
+  "iteration_outcome": {
+    "outcome": "accepted",
+    "reason": "gate passed with no anchor regression",
+    "hypothesis": "the declared skill change improves the gate split"
+  },
+  "condition_binding": {
+    "condition_digest": "sha256:condition",
+    "base_model": "fixture-base-model",
+    "post_training_condition": "none"
+  }
+}

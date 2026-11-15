@@ -677,6 +677,11 @@ fn d1_without_external_anchor_caps_c1() {
     assert!(report.valid, "unexpected findings: {:?}", report.findings);
     assert_eq!(report.effective_grade, "C2");
     assert_eq!(cap(&report, "change.recursion_degree"), None);
+    assert_eq!(
+        cap(&report, "change.approval_grant"),
+        None,
+        "a complete grant must not add a REJECT cap"
+    );
 }
 
 #[test]
@@ -688,6 +693,9 @@ fn d1_without_approval_grant_is_rejected() {
     let report = check(&value);
     assert!(!report.valid);
     assert!(has_error(&report, "E_D1_NO_APPROVAL_GRANT"));
+    assert_eq!(cap(&report, "change.approval_grant"), Some("REJECT"));
+    assert_eq!(report.effective_grade, "REJECT");
+    assert_eq!(report.declared_grade, "C2");
 
     // A malformed grant is a typed input error, not a silent pass.
     let mut value = claim();
@@ -706,6 +714,64 @@ fn d1_without_approval_grant_is_rejected() {
     value["change"]["approval_grant"] = Value::Null;
     let report = check(&value);
     assert!(report.valid, "unexpected findings: {:?}", report.findings);
+}
+
+#[test]
+fn d1_approval_mode_must_be_one_shot() {
+    // A structurally complete grant that is not one-shot cannot satisfy d1.
+    for mode in ["allow_session", "policy_amendment", "standing_policy"] {
+        let mut grant = approval_grant();
+        grant["approval_mode"] = json!(mode);
+        let mut value = claim();
+        value["change"]["recursion_degree"] = json!("d1");
+        value["change"]["impact_radius"] = json!("R2");
+        value["change"]["external_anchor"] = json!(true);
+        value["change"]["approval_grant"] = grant;
+        let report = check(&value);
+        assert!(!report.valid, "approval_mode={mode} must not satisfy d1");
+        assert!(
+            has_error(&report, "E_D1_APPROVAL_MODE"),
+            "findings: {:?}",
+            report.findings
+        );
+        assert_eq!(cap(&report, "change.approval_grant"), Some("REJECT"));
+        assert_eq!(report.effective_grade, "REJECT");
+    }
+
+    // An absent mode and an explicit one_shot both satisfy the d1 track.
+    for mode in [None, Some("one_shot")] {
+        let mut grant = approval_grant();
+        if let Some(mode) = mode {
+            grant["approval_mode"] = json!(mode);
+        }
+        let mut value = claim();
+        value["change"]["recursion_degree"] = json!("d1");
+        value["change"]["impact_radius"] = json!("R2");
+        value["change"]["external_anchor"] = json!(true);
+        value["change"]["approval_grant"] = grant;
+        let report = check(&value);
+        assert!(
+            report.valid,
+            "mode={mode:?} must satisfy d1: {:?}",
+            report.findings
+        );
+        assert_eq!(report.effective_grade, "C2");
+        assert_eq!(cap(&report, "change.approval_grant"), None);
+    }
+
+    // A non-string approval_mode is a typed input error.
+    let mut grant = approval_grant();
+    grant["approval_mode"] = json!(true);
+    let mut value = claim();
+    value["change"]["recursion_degree"] = json!("d1");
+    value["change"]["impact_radius"] = json!("R2");
+    value["change"]["external_anchor"] = json!(true);
+    value["change"]["approval_grant"] = grant;
+    let error = check_error(&value);
+    assert!(
+        error.contains("/change/approval_grant/approval_mode"),
+        "unexpected error: {error}"
+    );
 }
 
 #[test]
@@ -1268,6 +1334,10 @@ fn diagnostic_d1_is_not_the_d_path() {
     let report = check(&value);
     assert!(!report.valid);
     assert!(has_error(&report, "E_DIAGNOSTIC_D1"));
+    // The d1 ApprovalGrant rule lives in the improvement branch only, so a
+    // diagnostic d1 claim gets the structural error and no REJECT cap.
+    assert_eq!(report.effective_grade, "D1");
+    assert_eq!(cap(&report, "change.approval_grant"), None);
 }
 
 #[test]
@@ -1325,6 +1395,7 @@ fn cli_valid_claim_exits_0_with_json_shape() {
             "defeater_summary",
             "effective_grade",
             "findings",
+            "lineage",
             "profile",
             "request_digest",
             "schema_version",
@@ -1339,7 +1410,18 @@ fn cli_valid_claim_exits_0_with_json_shape() {
     assert_eq!(value["declared_grade"], "C2");
     assert_eq!(value["effective_grade"], "C2");
     assert!(value["re_grade"].is_null(), "absent re_grade is omitted");
-    assert!(value["findings"].as_array().expect("findings").is_empty());
+    assert!(
+        value["anchor"].is_null(),
+        "absent anchor is omitted from the JSON report"
+    );
+    let findings = value["findings"].as_array().expect("findings");
+    assert_eq!(
+        findings.len(),
+        1,
+        "a C2 claim without an anchor object has exactly the opt-in warning: {findings:?}"
+    );
+    assert_eq!(findings[0]["code"], "W_ANCHOR_NOT_MODELED");
+    assert_eq!(findings[0]["severity"], "warning");
     assert_eq!(value["defeater_summary"]["total"], 0);
 }
 
@@ -1504,4 +1586,1440 @@ fn findings_carry_stable_codes_and_paths() {
             finding.code
         );
     }
+}
+
+fn with_generation(value: &mut Value, generation: i64, parent: Option<&str>) {
+    value["change"]["generation"] = json!(generation);
+    if let Some(parent) = parent {
+        value["change"]["parent_claim_id"] = json!(parent);
+    }
+}
+
+#[test]
+fn generation_zero_without_parent_is_valid() {
+    // A root claim omits both lineage fields; the report still carries a
+    // lineage object with generation 0.
+    let base = check(&claim());
+    assert!(base.valid, "unexpected findings: {:?}", base.findings);
+    assert_eq!(base.lineage.generation, 0);
+    assert_eq!(base.lineage.parent_claim_id, None);
+    assert!(!base.lineage.parent_resolved);
+    assert!(base.lineage.anchor_selection_checked);
+
+    // An explicit generation=0 is the same as the default, including the
+    // digest.
+    let mut value = claim();
+    value["change"]["generation"] = json!(0);
+    let explicit_zero = check(&value);
+    assert!(
+        explicit_zero.valid,
+        "unexpected findings: {:?}",
+        explicit_zero.findings
+    );
+    assert_eq!(explicit_zero.lineage.generation, 0);
+    assert_eq!(base.request_digest, explicit_zero.request_digest);
+
+    // Null generation and null parent are also the same as absent.
+    let mut nulls = claim();
+    nulls["change"]["generation"] = Value::Null;
+    nulls["change"]["parent_claim_id"] = Value::Null;
+    let nulls = check(&nulls);
+    assert!(nulls.valid, "unexpected findings: {:?}", nulls.findings);
+    assert_eq!(base.request_digest, nulls.request_digest);
+}
+
+#[test]
+fn generation_one_with_parent_is_valid() {
+    let mut value = claim();
+    with_generation(&mut value, 1, Some("claim-000"));
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(report.lineage.generation, 1);
+    assert_eq!(report.lineage.parent_claim_id.as_deref(), Some("claim-000"));
+    assert!(!report.lineage.parent_resolved);
+    assert!(report.lineage.anchor_selection_checked);
+    // Lineage does not change the grade.
+    assert_eq!(report.declared_grade, "C2");
+    assert_eq!(report.effective_grade, "C2");
+}
+
+#[test]
+fn generation_positive_missing_parent_is_error() {
+    let mut value = claim();
+    value["change"]["generation"] = json!(1);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_LINEAGE_PARENT"));
+    assert_eq!(
+        report
+            .findings
+            .iter()
+            .find(|finding| finding.code == "E_LINEAGE_PARENT")
+            .expect("lineage finding")
+            .path,
+        "/change/parent_claim_id"
+    );
+    assert_eq!(report.lineage.generation, 1);
+    assert_eq!(report.lineage.parent_claim_id, None);
+}
+
+#[test]
+fn generation_positive_empty_parent_is_error() {
+    let mut value = claim();
+    with_generation(&mut value, 2, Some(""));
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_LINEAGE_PARENT"));
+}
+
+#[test]
+fn generation_positive_blank_parent_is_error() {
+    let mut value = claim();
+    with_generation(&mut value, 2, Some("   "));
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_LINEAGE_PARENT"));
+}
+
+#[test]
+fn generation_positive_parent_equal_to_claim_id_is_error() {
+    let mut value = claim();
+    let claim_id = value["claim_id"].as_str().expect("claim id").to_string();
+    with_generation(&mut value, 1, Some(&claim_id));
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_LINEAGE_PARENT"));
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|finding| finding.code == "E_LINEAGE_PARENT"
+                && finding.message.contains("cannot be its own parent")),
+        "self-parent must be named: {:?}",
+        report.findings
+    );
+}
+
+#[test]
+fn generation_zero_with_parent_is_error() {
+    let mut value = claim();
+    value["change"]["parent_claim_id"] = json!("claim-000");
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_LINEAGE_ROOT_PARENT"));
+    assert!(!has_error(&report, "E_LINEAGE_PARENT"));
+    assert_eq!(report.lineage.generation, 0);
+    assert_eq!(report.lineage.parent_claim_id.as_deref(), Some("claim-000"));
+}
+
+#[test]
+fn anchor_selection_eligible_true_is_error() {
+    let mut value = claim();
+    // splits[1] is the literal role=anchor split.
+    value["splits"][1]["selection_eligible"] = json!(true);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_SELECTABLE"));
+    assert_eq!(
+        report
+            .findings
+            .iter()
+            .find(|finding| finding.code == "E_ANCHOR_SELECTABLE")
+            .expect("anchor finding")
+            .path,
+        "/splits/1"
+    );
+    // Lineage/anchor rules never change the grade.
+    assert_eq!(report.effective_grade, "C2");
+
+    // A sealed split with execution_role=anchor is the same anchor shape.
+    let mut value = claim();
+    value["splits"] = json!([
+        split("gate", "digest-gate"),
+        {
+            "split_id": "anchor-sealed-1",
+            "role": "sealed",
+            "execution_role": "anchor",
+            "task_set_digest": "digest-anchor",
+            "selection_eligible": true
+        },
+    ]);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_SELECTABLE"));
+    assert_eq!(report.effective_grade, "C2");
+}
+
+#[test]
+fn anchor_feeds_mutation_feedback_true_is_error() {
+    let mut value = claim();
+    value["splits"][1]["feeds_mutation_feedback"] = json!(true);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_FEEDS_FEEDBACK"));
+    assert_eq!(report.effective_grade, "C2");
+    assert_eq!(
+        report
+            .findings
+            .iter()
+            .find(|finding| finding.code == "E_ANCHOR_FEEDS_FEEDBACK")
+            .expect("anchor finding")
+            .path,
+        "/splits/1"
+    );
+
+    // The execution-role anchor shape is checked the same way.
+    let mut value = claim();
+    value["splits"] = json!([
+        split("gate", "digest-gate"),
+        {
+            "split_id": "anchor-sealed-1",
+            "role": "sealed",
+            "execution_role": "anchor",
+            "task_set_digest": "digest-anchor",
+            "feeds_mutation_feedback": true
+        },
+    ]);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_FEEDS_FEEDBACK"));
+}
+
+#[test]
+fn anchor_default_flags_are_valid_and_match_explicit_false_digest() {
+    let base = check(&claim());
+
+    let mut explicit = claim();
+    explicit["splits"][1]["selection_eligible"] = json!(false);
+    explicit["splits"][1]["feeds_mutation_feedback"] = json!(false);
+    let explicit = check(&explicit);
+    assert!(
+        explicit.valid,
+        "unexpected findings: {:?}",
+        explicit.findings
+    );
+    assert_eq!(
+        base.request_digest, explicit.request_digest,
+        "an anchor's default flags must hash the same as explicit false"
+    );
+
+    // Null behaves like absent for both flags.
+    let mut nulls = claim();
+    nulls["splits"][1]["selection_eligible"] = Value::Null;
+    nulls["splits"][1]["feeds_mutation_feedback"] = Value::Null;
+    let nulls = check(&nulls);
+    assert!(nulls.valid, "unexpected findings: {:?}", nulls.findings);
+    assert_eq!(base.request_digest, nulls.request_digest);
+}
+
+#[test]
+fn selection_eligible_defaults_to_true_only_on_train() {
+    let base = check(&claim());
+
+    // Gate is a held-out measurement split: absent and explicit false share
+    // the digest and are valid.
+    let mut false_gate = claim();
+    false_gate["splits"][0]["selection_eligible"] = json!(false);
+    let false_gate = check(&false_gate);
+    assert!(
+        false_gate.valid,
+        "unexpected findings: {:?}",
+        false_gate.findings
+    );
+    assert_eq!(base.request_digest, false_gate.request_digest);
+
+    // An explicit true is not an error on a non-anchor split, but it is a
+    // non-default value and therefore changes the digest.
+    let mut true_gate = claim();
+    true_gate["splits"][0]["selection_eligible"] = json!(true);
+    let true_gate = check(&true_gate);
+    assert!(
+        true_gate.valid,
+        "unexpected findings: {:?}",
+        true_gate.findings
+    );
+    assert_ne!(base.request_digest, true_gate.request_digest);
+
+    // Transfer, confirmation and sealed also default to non-selectable.
+    let mut transfer = claim();
+    transfer["declared_grade"] = json!("C3");
+    transfer["verifier"]["vi_level"] = json!("VI3");
+    transfer["splits"] = json!([
+        split("gate", "digest-gate"),
+        split("anchor", "digest-anchor"),
+        split("transfer", "digest-transfer"),
+    ]);
+    let transfer_default = check(&transfer);
+    assert!(
+        transfer_default.valid,
+        "unexpected findings: {:?}",
+        transfer_default.findings
+    );
+    transfer["splits"][2]["selection_eligible"] = json!(false);
+    let transfer_false = check(&transfer);
+    assert_eq!(
+        transfer_default.request_digest,
+        transfer_false.request_digest
+    );
+    transfer["splits"][2]["selection_eligible"] = json!(true);
+    let transfer_true = check(&transfer);
+    assert!(
+        transfer_true.valid,
+        "explicit true on a non-anchor transfer is not an error: {:?}",
+        transfer_true.findings
+    );
+    assert_ne!(
+        transfer_default.request_digest,
+        transfer_true.request_digest
+    );
+
+    let mut sealed = claim();
+    sealed["splits"][1]["role"] = json!("sealed");
+    let sealed_default = check(&sealed);
+    sealed["splits"][1]["selection_eligible"] = json!(true);
+    let sealed_true = check(&sealed);
+    assert!(
+        sealed_true.valid,
+        "explicit true on a non-anchor sealed split is not an error: {:?}",
+        sealed_true.findings
+    );
+    assert_ne!(sealed_default.request_digest, sealed_true.request_digest);
+
+    // Only train defaults to selectable: absent and explicit true share a
+    // digest, explicit false changes it.
+    let mut train = claim();
+    train["splits"]
+        .as_array_mut()
+        .expect("splits array")
+        .push(split("train", "digest-train"));
+    let train_default = check(&train);
+    assert!(
+        train_default.valid,
+        "unexpected findings: {:?}",
+        train_default.findings
+    );
+    train["splits"][2]["selection_eligible"] = json!(true);
+    let train_true = check(&train);
+    assert_eq!(train_default.request_digest, train_true.request_digest);
+    train["splits"][2]["selection_eligible"] = json!(false);
+    let train_false = check(&train);
+    assert_ne!(train_default.request_digest, train_false.request_digest);
+
+    // Non-anchor splits are not constrained on mutation feedback this round;
+    // explicit true is a non-default value for the digest.
+    let mut feedback = claim();
+    feedback["splits"][0]["feeds_mutation_feedback"] = json!(true);
+    let feedback = check(&feedback);
+    assert!(
+        feedback.valid,
+        "non-anchor mutation feedback is not an error: {:?}",
+        feedback.findings
+    );
+    assert_ne!(base.request_digest, feedback.request_digest);
+}
+
+#[test]
+fn lineage_fields_change_the_request_digest_and_unknown_fields_do_not() {
+    let base = check(&claim());
+
+    let mut generation = claim();
+    with_generation(&mut generation, 1, Some("claim-000"));
+    assert_ne!(base.request_digest, check(&generation).request_digest);
+
+    let mut other_parent = claim();
+    with_generation(&mut other_parent, 1, Some("claim-999"));
+    assert_ne!(
+        check(&generation).request_digest,
+        check(&other_parent).request_digest
+    );
+
+    let mut selection = claim();
+    selection["splits"][0]["selection_eligible"] = json!(true);
+    assert_ne!(base.request_digest, check(&selection).request_digest);
+
+    let mut unknown = claim();
+    unknown["future_field"] = json!("ignored");
+    unknown["change"]["future_change_field"] = json!(true);
+    unknown["splits"][1]["future_split_flag"] = json!(true);
+    assert_eq!(base.request_digest, check(&unknown).request_digest);
+}
+
+#[test]
+fn legacy_fixture_request_digest_is_stable() {
+    // The base fixture uses none of the S5 fields. Its canonical form must
+    // stay byte-for-byte identical to the pre-S5 normalization, so digests
+    // recorded before lineage/anchor support remain comparable.
+    assert_eq!(
+        check(&claim()).request_digest,
+        "0cf90557ad4d60fb2f82328b35773315a46214821f6db7ba9b739a859c01b0a8"
+    );
+}
+
+#[test]
+fn legacy_res1_check_1_report_deserializes_without_lineage() {
+    let report = check(&claim());
+    let mut value = serde_json::to_value(&report).expect("serialize report");
+    value
+        .as_object_mut()
+        .expect("report object")
+        .remove("lineage");
+    let decoded: CheckReport = serde_json::from_value(value).expect("legacy report deserializes");
+    assert_eq!(decoded.lineage.generation, 0);
+    assert_eq!(decoded.lineage.parent_claim_id, None);
+    assert!(!decoded.lineage.parent_resolved);
+    assert!(!decoded.lineage.anchor_selection_checked);
+}
+
+#[test]
+fn lineage_caveats_are_appended_after_the_existing_ones() {
+    let report = check(&claim());
+    assert_eq!(report.caveats.len(), 10);
+    assert!(report.caveats[0].starts_with("mechanical_only"));
+    assert!(report.caveats[6].starts_with("lineage_parent_not_resolved=true"));
+    assert!(report.caveats[7].starts_with("anchor_selection_checked=true"));
+    assert!(report.caveats[8].starts_with("anchor_checks_opt_in=true"));
+    assert!(report.caveats[9].starts_with("anchor_thresholds_from_claim=true"));
+}
+
+#[test]
+fn c4_with_generation_is_still_not_open() {
+    let mut value = claim();
+    value["profile"] = json!("external");
+    value["declared_grade"] = json!("C4");
+    with_generation(&mut value, 1, Some("claim-000"));
+    value["splits"] = json!([
+        split("gate", "digest-gate"),
+        split("anchor", "digest-anchor"),
+        split("transfer", "digest-transfer"),
+    ]);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_C4_NOT_OPEN"));
+    assert_eq!(report.lineage.generation, 1);
+}
+
+#[test]
+fn lineage_and_split_flag_type_errors_are_typed_errors() {
+    for generation in [json!(-1), json!(1.5), json!("1")] {
+        let mut value = claim();
+        value["change"]["generation"] = generation;
+        let error = check_error(&value);
+        assert!(
+            error.contains("/change/generation"),
+            "unexpected error: {error}"
+        );
+    }
+
+    let mut value = claim();
+    value["change"]["generation"] = json!(orsi_eval_demo::res1_check::MAX_GENERATION + 1);
+    let error = check_error(&value);
+    assert!(
+        error.contains("/change/generation"),
+        "unexpected error: {error}"
+    );
+
+    let mut value = claim();
+    value["change"]["parent_claim_id"] = json!(7);
+    let error = check_error(&value);
+    assert!(
+        error.contains("/change/parent_claim_id"),
+        "unexpected error: {error}"
+    );
+
+    let mut value = claim();
+    value["splits"][0]["selection_eligible"] = json!("yes");
+    let error = check_error(&value);
+    assert!(
+        error.contains("/splits/0/selection_eligible"),
+        "unexpected error: {error}"
+    );
+
+    let mut value = claim();
+    value["splits"][1]["feeds_mutation_feedback"] = json!(1);
+    let error = check_error(&value);
+    assert!(
+        error.contains("/splits/1/feeds_mutation_feedback"),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
+fn cli_reports_lineage_and_invalid_lineage_or_anchor_exits_1() {
+    let dir = TempDir::new().expect("temp dir");
+
+    let mut valid = claim();
+    with_generation(&mut valid, 1, Some("claim-000"));
+    let path = write_claim(&dir, "valid.json", &valid);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 0);
+    let value = json_stdout(&output);
+    assert_eq!(value["lineage"]["generation"], 1);
+    assert_eq!(value["lineage"]["parent_claim_id"], "claim-000");
+    assert_eq!(value["lineage"]["parent_resolved"], false);
+    assert_eq!(value["lineage"]["anchor_selection_checked"], true);
+
+    let mut invalid = claim();
+    invalid["change"]["generation"] = json!(1);
+    let path = write_claim(&dir, "invalid.json", &invalid);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 1);
+    let value = json_stdout(&output);
+    assert_eq!(value["valid"], false);
+    assert!(
+        value["findings"]
+            .as_array()
+            .expect("findings")
+            .iter()
+            .any(|finding| finding["code"] == "E_LINEAGE_PARENT"),
+        "JSON findings must name E_LINEAGE_PARENT"
+    );
+
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path")]);
+    assert_eq!(exit_code(&output), 1);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("E_LINEAGE_PARENT"),
+        "human output must name E_LINEAGE_PARENT:\n{stdout}"
+    );
+
+    let mut anchor_invalid = claim();
+    anchor_invalid["splits"][1]["selection_eligible"] = json!(true);
+    let path = write_claim(&dir, "anchor-invalid.json", &anchor_invalid);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 1);
+    let value = json_stdout(&output);
+    assert_eq!(value["valid"], false);
+    assert!(
+        value["findings"]
+            .as_array()
+            .expect("findings")
+            .iter()
+            .any(|finding| finding["code"] == "E_ANCHOR_SELECTABLE"),
+        "JSON findings must name E_ANCHOR_SELECTABLE"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// S2 anchor slice: opt-in anchor thresholds carried by the claim.
+// ---------------------------------------------------------------------------
+
+/// A fully specified anchor split: frozen with a receipt, sealed_read,
+/// real_task, both evaluation arms and zero overlap against the gate split.
+fn modeled_anchor_split() -> Value {
+    json!({
+        "split_id": "anchor-1",
+        "role": "anchor",
+        "task_set_digest": "digest-anchor",
+        "measured_n": 10,
+        "task_count": 12,
+        "freeze_state": "frozen",
+        "frozen_at": "2026-10-01",
+        "freeze_receipt": {
+            "kind": "sha256-manifest",
+            "digest": "sha256:freeze-receipt",
+            "recorded_at": "2026-10-01"
+        },
+        "same_code_count": 0,
+        "provenance_class": "real_task",
+        "exposure_status": "sealed_read",
+        "disjoint_from": [
+            {
+                "split_id": "gate-1",
+                "task_overlap_count": 0,
+                "checked_digest": "sha256:disjoint-gate"
+            }
+        ],
+        "evaluation_points": ["baseline", "candidate"]
+    })
+}
+
+fn anchor_object() -> Value {
+    json!({
+        "split_refs": ["anchor-1"],
+        "non_inferiority": {
+            "prereg": {
+                "prereg_id": "prereg-001",
+                "prereg_digest": "sha256:prereg",
+                "frozen_at": "2026-09-01"
+            },
+            "min_anchor_n": 5,
+            "margin_pp": 10,
+            "direction": "degradation_is_positive",
+            "method": "tost",
+            "rule": "point_only_rejects",
+            "point_estimate_pp": 0,
+            "upper_bound_pp": 5,
+            "regression_events": 0
+        }
+    })
+}
+
+/// The C2 base claim with a fully modeled anchor object.
+fn anchor_claim() -> Value {
+    let mut value = claim();
+    value["splits"] = json!([split("gate", "digest-gate"), modeled_anchor_split()]);
+    value["anchor"] = anchor_object();
+    value
+}
+
+/// A minimal anchor claim with every optional field at its semantic default;
+/// only `measured_n` (coverage) and the required numeric thresholds are set.
+/// The resulting evidence is heavily capped, but the digest is well defined.
+fn minimal_anchor_claim() -> Value {
+    let mut value = claim();
+    value["splits"] = json!([
+        split("gate", "digest-gate"),
+        {
+            "split_id": "anchor-1",
+            "role": "anchor",
+            "task_set_digest": "digest-anchor",
+            "measured_n": 5
+        },
+    ]);
+    value["anchor"] = json!({
+        "split_refs": ["anchor-1"],
+        "non_inferiority": {
+            "prereg": {
+                "prereg_id": "prereg-001",
+                "prereg_digest": "sha256:prereg",
+                "frozen_at": "2026-09-01"
+            },
+            "min_anchor_n": 5,
+            "margin_pp": 10,
+            "method": "tost",
+            "rule": "point_only_rejects",
+            "point_estimate_pp": 0,
+            "upper_bound_pp": 5
+        }
+    });
+    value
+}
+
+fn anchor_section(report: &CheckReport) -> &orsi_eval_demo::res1_check::AnchorReport {
+    report.anchor.as_ref().expect("anchor section is present")
+}
+
+#[test]
+fn anchor_modeled_claim_is_valid_and_keeps_c2() {
+    let report = check(&anchor_claim());
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(report.effective_grade, "C2");
+    let anchor = anchor_section(&report);
+    assert_eq!(anchor.count, 10);
+    assert_eq!(anchor.min_anchor_n, 5);
+    assert_eq!(anchor.margin_pp, 10.0);
+    assert_eq!(anchor.method, "tost");
+    assert_eq!(anchor.rule, "point_only_rejects");
+    assert_eq!(anchor.status, "ok");
+    assert!(anchor.caps.is_empty(), "caps: {:?}", anchor.caps);
+    assert_eq!(cap(&report, "anchor.underpowered"), None);
+    assert_eq!(cap(&report, "anchor.freeze"), None);
+}
+
+#[test]
+fn anchor_underpowered_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]["measured_n"] = json!(4);
+    let report = check(&value);
+    assert!(report.valid, "underpowered is a cap, not an error");
+    assert!(has_warning(&report, "W_ANCHOR_UNDERPOWERED"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.underpowered"), Some("C1"));
+    assert_eq!(anchor_section(&report).count, 4);
+    assert_eq!(anchor_section(&report).status, "capped");
+}
+
+#[test]
+fn anchor_coverage_meets_min_is_ok() {
+    let mut value = anchor_claim();
+    value["splits"][1]["measured_n"] = json!(5);
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(!has_warning(&report, "W_ANCHOR_UNDERPOWERED"));
+    assert_eq!(report.effective_grade, "C2");
+    assert_eq!(anchor_section(&report).count, 5);
+    assert_eq!(anchor_section(&report).status, "ok");
+}
+
+#[test]
+fn anchor_freeze_declared_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]["freeze_state"] = json!("declared");
+    let report = check(&value);
+    assert!(report.valid, "an unfrozen anchor is a cap, not an error");
+    assert!(has_warning(&report, "W_ANCHOR_UNFROZEN"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.freeze"), Some("C1"));
+    assert_eq!(anchor_section(&report).status, "capped");
+}
+
+#[test]
+fn anchor_frozen_at_after_measured_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]["frozen_at"] = json!("2026-11-02");
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_UNFROZEN"));
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|finding| finding.code == "W_ANCHOR_UNFROZEN"
+                && finding.message.contains("after measured_at")),
+        "the freeze finding must name the date order: {:?}",
+        report.findings
+    );
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.freeze"), Some("C1"));
+}
+
+#[test]
+fn anchor_missing_freeze_receipt_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]["freeze_receipt"] = Value::Null;
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_UNFROZEN"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.freeze"), Some("C1"));
+}
+
+#[test]
+fn anchor_same_code_caps_c1_mechanism_only() {
+    let mut value = anchor_claim();
+    value["splits"][1]["same_code_count"] = json!(2);
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_SAME_CODE"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.same_code"), Some("C1"));
+    assert!(
+        report.caps.iter().any(|cap| {
+            cap.dimension == "anchor.same_code" && cap.reason.contains("mechanism_only")
+        }),
+        "same-code must record mechanism_only: {:?}",
+        report.caps
+    );
+}
+
+#[test]
+fn anchor_synthetic_caps_c1_mechanism_only() {
+    let mut value = anchor_claim();
+    value["splits"][1]["provenance_class"] = json!("synthetic");
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_SYNTHETIC"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.synthetic"), Some("C1"));
+    assert!(
+        report.caps.iter().any(|cap| {
+            cap.dimension == "anchor.synthetic" && cap.reason.contains("mechanism_only")
+        }),
+        "synthetic anchors must record mechanism_only: {:?}",
+        report.caps
+    );
+}
+
+#[test]
+fn anchor_public_benchmark_proxy_caps_c1_direction_only() {
+    let mut value = anchor_claim();
+    value["splits"][1]["provenance_class"] = json!("public_benchmark_proxy");
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_PROXY"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.proxy"), Some("C1"));
+    assert!(
+        report.caps.iter().any(|cap| {
+            cap.dimension == "anchor.proxy" && cap.reason.contains("direction_only")
+        }),
+        "benchmark-proxy anchors must record direction_only: {:?}",
+        report.caps
+    );
+}
+
+#[test]
+fn anchor_exposure_not_sealed_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]["exposure_status"] = json!("gate_read");
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_EXPOSED"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.exposure"), Some("C1"));
+}
+
+#[test]
+fn anchor_gate_overlap_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]["disjoint_from"][0]["task_overlap_count"] = json!(2);
+    value["splits"][1]["disjoint_from"][0]["checked_digest"] = json!("digest-gate");
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_OVERLAP"));
+    assert!(!has_warning(&report, "W_ANCHOR_DISJOINT_STALE"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.overlap.gate"), Some("C1"));
+}
+
+#[test]
+fn anchor_transfer_overlap_caps_c2() {
+    let mut value = anchor_claim();
+    value["declared_grade"] = json!("C3");
+    value["verifier"]["vi_level"] = json!("VI3");
+    value["splits"] = json!([
+        split("gate", "digest-gate"),
+        modeled_anchor_split(),
+        split("transfer", "digest-transfer"),
+    ]);
+    value["splits"][1]["disjoint_from"] = json!([
+        {
+            "split_id": "gate-1",
+            "task_overlap_count": 0,
+            "checked_digest": "digest-gate"
+        },
+        {
+            "split_id": "transfer-1",
+            "task_overlap_count": 2,
+            "checked_digest": "digest-transfer"
+        },
+    ]);
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(has_warning(&report, "W_ANCHOR_OVERLAP"));
+    assert!(!has_warning(&report, "W_ANCHOR_DISJOINT_STALE"));
+    assert_eq!(report.effective_grade, "C2");
+    assert_eq!(cap(&report, "anchor.overlap.transfer"), Some("C2"));
+}
+
+#[test]
+fn anchor_single_arm_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]["evaluation_points"] = json!(["baseline"]);
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_SINGLE_ARM"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.single_arm"), Some("C1"));
+}
+
+#[test]
+fn anchor_point_regression_point_only_rejects() {
+    let mut value = anchor_claim();
+    value["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(12);
+    value["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(12);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_REGRESSION"));
+    assert_eq!(report.effective_grade, "REJECT");
+    assert_eq!(cap(&report, "anchor.regression"), Some("REJECT"));
+    assert_eq!(anchor_section(&report).status, "rejected");
+}
+
+#[test]
+fn anchor_upper_only_point_rule_caps_c1() {
+    let mut value = anchor_claim();
+    value["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(9);
+    value["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(12);
+    let report = check(&value);
+    assert!(
+        report.valid,
+        "point_only_rejects does not reject on the upper bound"
+    );
+    assert!(has_warning(&report, "W_ANCHOR_UPPER_ONLY"));
+    assert!(!has_error(&report, "E_ANCHOR_REGRESSION"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.upper_bound"), Some("C1"));
+    assert!(
+        report.caps.iter().any(|cap| {
+            cap.dimension == "anchor.upper_bound" && cap.reason.contains("direction_only")
+        }),
+        "upper-only must record direction_only: {:?}",
+        report.caps
+    );
+}
+
+#[test]
+fn anchor_point_regression_point_or_upper_rejects() {
+    let mut value = anchor_claim();
+    value["anchor"]["non_inferiority"]["rule"] = json!("point_or_upper_rejects");
+    value["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(12);
+    value["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(12);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_REGRESSION"));
+    assert_eq!(report.effective_grade, "REJECT");
+    assert_eq!(cap(&report, "anchor.regression"), Some("REJECT"));
+}
+
+#[test]
+fn anchor_upper_only_point_or_upper_rejects() {
+    let mut value = anchor_claim();
+    value["anchor"]["non_inferiority"]["rule"] = json!("point_or_upper_rejects");
+    value["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(9);
+    value["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(12);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_REGRESSION"));
+    assert_eq!(report.effective_grade, "REJECT");
+    assert_eq!(cap(&report, "anchor.regression"), Some("REJECT"));
+}
+
+#[test]
+fn anchor_within_margin_keeps_declared() {
+    let mut value = anchor_claim();
+    value["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(9);
+    value["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(10);
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(!has_error(&report, "E_ANCHOR_REGRESSION"));
+    assert!(!has_warning(&report, "W_ANCHOR_UPPER_ONLY"));
+    assert_eq!(report.effective_grade, "C2");
+}
+
+#[test]
+fn anchor_exact_events_above_coverage_is_error() {
+    let mut value = anchor_claim();
+    value["anchor"]["non_inferiority"]["method"] = json!("exact_zero_event_upper");
+    value["anchor"]["non_inferiority"]["regression_events"] = json!(11);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_EVENTS"));
+    assert_eq!(anchor_section(&report).status, "rejected");
+
+    // Exactly at the coverage is not an error: the zero-event bound is
+    // evaluated by the claim's own method, not by the checker.
+    let mut boundary = anchor_claim();
+    boundary["anchor"]["non_inferiority"]["method"] = json!("exact_zero_event_upper");
+    boundary["anchor"]["non_inferiority"]["regression_events"] = json!(10);
+    let report = check(&boundary);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+}
+
+#[test]
+fn anchor_tost_does_not_require_events() {
+    let mut value = anchor_claim();
+    value["anchor"]["non_inferiority"]
+        .as_object_mut()
+        .expect("non_inferiority object")
+        .remove("regression_events");
+    let report = check(&value);
+    assert!(report.valid, "tost has no regression_events requirement");
+    assert_eq!(report.effective_grade, "C2");
+
+    // Even an events value above the coverage is irrelevant under tost.
+    let mut value = anchor_claim();
+    value["anchor"]["non_inferiority"]["regression_events"] = json!(99);
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+}
+
+#[test]
+fn anchor_missing_frozen_at_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]["frozen_at"] = Value::Null;
+    let report = check(&value);
+    assert!(report.valid, "a missing freeze date is a cap, not an error");
+    assert!(has_warning(&report, "W_ANCHOR_UNFROZEN"));
+    assert!(
+        report.findings.iter().any(|finding| {
+            finding.code == "W_ANCHOR_UNFROZEN" && finding.message.contains("frozen_at is missing")
+        }),
+        "the freeze finding must name the missing date: {:?}",
+        report.findings
+    );
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.freeze"), Some("C1"));
+}
+
+#[test]
+fn anchor_freeze_receipt_recorded_at_after_measured_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]["freeze_receipt"]["recorded_at"] = json!("2026-11-02");
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_UNFROZEN"));
+    assert!(
+        report.findings.iter().any(|finding| {
+            finding.code == "W_ANCHOR_UNFROZEN"
+                && finding.message.contains("freeze_receipt.recorded_at")
+        }),
+        "the freeze finding must name the receipt timestamp: {:?}",
+        report.findings
+    );
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.freeze"), Some("C1"));
+}
+
+#[test]
+fn anchor_freeze_receipt_recorded_at_must_be_a_date() {
+    let mut value = anchor_claim();
+    value["splits"][1]["freeze_receipt"]["recorded_at"] = json!("not-a-date");
+    let error = check_error(&value);
+    assert!(
+        error.contains("/splits/1/freeze_receipt/recorded_at"),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
+fn anchor_task_count_boundaries() {
+    // Equal counts are allowed: every measured task is declared.
+    let mut equal = anchor_claim();
+    equal["splits"][1]["measured_n"] = json!(10);
+    equal["splits"][1]["task_count"] = json!(10);
+    let report = check(&equal);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(!has_error(&report, "E_ANCHOR_TASK_COUNT"));
+
+    // measured_n > task_count is impossible coverage.
+    let mut measured_over = anchor_claim();
+    measured_over["splits"][1]["task_count"] = json!(9);
+    let report = check(&measured_over);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_TASK_COUNT"));
+    assert!(
+        report.findings.iter().any(|finding| {
+            finding.code == "E_ANCHOR_TASK_COUNT" && finding.path == "/splits/1/task_count"
+        }),
+        "unexpected findings: {:?}",
+        report.findings
+    );
+
+    // task_count must also cover measured_n + same_code_count.
+    let mut same_code_over = anchor_claim();
+    same_code_over["splits"][1]["same_code_count"] = json!(2);
+    same_code_over["splits"][1]["task_count"] = json!(11);
+    let report = check(&same_code_over);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_TASK_COUNT"));
+
+    // task_count=0 stays unspecified, so an explicit default is not a rule.
+    let mut unspecified = minimal_anchor_claim();
+    unspecified["splits"][1]["task_count"] = json!(0);
+    unspecified["splits"][1]["measured_n"] = json!(100);
+    let report = check(&unspecified);
+    assert!(!has_error(&report, "E_ANCHOR_TASK_COUNT"));
+}
+
+#[test]
+fn anchor_disjoint_from_train_confirmation_and_sealed_caps_c1() {
+    for role in ["train", "confirmation", "sealed"] {
+        let mut value = anchor_claim();
+        value["splits"] = json!([
+            split("gate", "digest-gate"),
+            split(role, "digest-other"),
+            modeled_anchor_split(),
+        ]);
+        value["splits"][2]["disjoint_from"] = json!([
+            {
+                "split_id": "gate-1",
+                "task_overlap_count": 0,
+                "checked_digest": "digest-gate"
+            },
+            {
+                "split_id": format!("{role}-1"),
+                "task_overlap_count": 3,
+                "checked_digest": "digest-other"
+            },
+        ]);
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert!(has_warning(&report, "W_ANCHOR_OVERLAP"), "role {role}");
+        assert_eq!(report.effective_grade, "C1", "role {role}");
+        assert_eq!(
+            cap(&report, &format!("anchor.overlap.{role}")),
+            Some("C1"),
+            "role {role}"
+        );
+    }
+}
+
+#[test]
+fn anchor_unresolved_disjoint_ref_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]["disjoint_from"] = json!([
+        {
+            "split_id": "missing-1",
+            "task_overlap_count": 2,
+            "checked_digest": "digest-missing"
+        }
+    ]);
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_DISJOINT_REF"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.overlap.unresolved"), Some("C1"));
+}
+
+#[test]
+fn anchor_stale_checked_digest_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]["disjoint_from"][0]["task_overlap_count"] = json!(2);
+    // The fixture's checked_digest is `sha256:disjoint-gate`, while the gate
+    // split's task_set_digest is `digest-gate`.
+    let report = check(&value);
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_DISJOINT_STALE"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.overlap.stale"), Some("C1"));
+    assert_eq!(cap(&report, "anchor.overlap.gate"), Some("C1"));
+}
+
+#[test]
+fn anchor_digest_overlap_with_other_roles_caps_c1_without_disjoint_from() {
+    for role in ["train", "confirmation", "sealed"] {
+        let mut value = anchor_claim();
+        value["splits"] = json!([
+            split("gate", "digest-gate"),
+            modeled_anchor_split(),
+            split(role, "digest-anchor"),
+        ]);
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert!(has_warning(&report, "W_ANCHOR_OVERLAP"), "role {role}");
+        assert_eq!(report.effective_grade, "C1", "role {role}");
+        assert_eq!(
+            cap(&report, &format!("anchor.overlap.{role}")),
+            Some("C1"),
+            "role {role}"
+        );
+        assert_eq!(
+            cap(&report, &format!("splits.overlap.anchor_{role}")),
+            Some("C1"),
+            "role {role}"
+        );
+    }
+}
+
+#[test]
+fn anchor_interval_must_be_ordered() {
+    let mut point_above_upper = anchor_claim();
+    point_above_upper["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(12);
+    point_above_upper["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(8);
+    let error = check_error(&point_above_upper);
+    assert!(
+        error.contains("/anchor/non_inferiority/upper_bound_pp"),
+        "unexpected error: {error}"
+    );
+
+    let mut lower_above_point = anchor_claim();
+    lower_above_point["anchor"]["non_inferiority"]["lower_bound_pp"] = json!(1);
+    let error = check_error(&lower_above_point);
+    assert!(
+        error.contains("/anchor/non_inferiority/lower_bound_pp"),
+        "unexpected error: {error}"
+    );
+
+    // A degenerate but ordered interval is allowed; equality at the margin is
+    // not "above the margin".
+    let mut boundary = anchor_claim();
+    boundary["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(10);
+    boundary["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(10);
+    boundary["anchor"]["non_inferiority"]["lower_bound_pp"] = json!(10);
+    let report = check(&boundary);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(!has_error(&report, "E_ANCHOR_REGRESSION"));
+    assert!(!has_warning(&report, "W_ANCHOR_UPPER_ONLY"));
+    assert_eq!(report.effective_grade, "C2");
+}
+
+#[test]
+fn anchor_shape_and_range_errors_are_typed_errors() {
+    let mut non_object = anchor_claim();
+    non_object["anchor"] = json!("not-an-object");
+
+    let mut empty_refs = anchor_claim();
+    empty_refs["anchor"]["split_refs"] = json!([]);
+
+    let mut duplicate_refs = anchor_claim();
+    duplicate_refs["anchor"]["split_refs"] = json!(["anchor-1", "anchor-1"]);
+
+    let mut zero_min = anchor_claim();
+    zero_min["anchor"]["non_inferiority"]["min_anchor_n"] = json!(0);
+
+    let mut margin_out_of_range = anchor_claim();
+    margin_out_of_range["anchor"]["non_inferiority"]["margin_pp"] = json!(100);
+
+    let mut unknown_method = anchor_claim();
+    unknown_method["anchor"]["non_inferiority"]["method"] = json!("bogus");
+
+    let mut unknown_rule = anchor_claim();
+    unknown_rule["anchor"]["non_inferiority"]["rule"] = json!("bogus");
+
+    let mut wrong_direction = anchor_claim();
+    wrong_direction["anchor"]["non_inferiority"]["direction"] = json!("degradation_is_negative");
+
+    let mut point_out_of_range = anchor_claim();
+    point_out_of_range["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(101);
+
+    let mut upper_out_of_range = anchor_claim();
+    upper_out_of_range["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(-101);
+
+    let mut lower_out_of_range = anchor_claim();
+    lower_out_of_range["anchor"]["non_inferiority"]["lower_bound_pp"] = json!(101);
+
+    let mut missing_prereg = anchor_claim();
+    missing_prereg["anchor"]["non_inferiority"]
+        .as_object_mut()
+        .expect("non_inferiority object")
+        .remove("prereg");
+
+    let mut missing_split_refs = anchor_claim();
+    missing_split_refs["anchor"]
+        .as_object_mut()
+        .expect("anchor object")
+        .remove("split_refs");
+
+    let mut missing_min_anchor_n = anchor_claim();
+    missing_min_anchor_n["anchor"]["non_inferiority"]
+        .as_object_mut()
+        .expect("non_inferiority object")
+        .remove("min_anchor_n");
+
+    let mut missing_point = anchor_claim();
+    missing_point["anchor"]["non_inferiority"]
+        .as_object_mut()
+        .expect("non_inferiority object")
+        .remove("point_estimate_pp");
+
+    let mut non_numeric_margin = anchor_claim();
+    non_numeric_margin["anchor"]["non_inferiority"]["margin_pp"] = json!("ten");
+
+    let cases = [
+        (non_object, "/anchor"),
+        (empty_refs, "/anchor/split_refs"),
+        (duplicate_refs, "/anchor/split_refs/1"),
+        (missing_split_refs, "/anchor/split_refs"),
+        (zero_min, "/anchor/non_inferiority/min_anchor_n"),
+        (missing_min_anchor_n, "/anchor/non_inferiority/min_anchor_n"),
+        (margin_out_of_range, "/anchor/non_inferiority/margin_pp"),
+        (non_numeric_margin, "/anchor/non_inferiority/margin_pp"),
+        (unknown_method, "/anchor/non_inferiority/method"),
+        (unknown_rule, "/anchor/non_inferiority/rule"),
+        (wrong_direction, "/anchor/non_inferiority/direction"),
+        (
+            point_out_of_range,
+            "/anchor/non_inferiority/point_estimate_pp",
+        ),
+        (missing_point, "/anchor/non_inferiority/point_estimate_pp"),
+        (upper_out_of_range, "/anchor/non_inferiority/upper_bound_pp"),
+        (lower_out_of_range, "/anchor/non_inferiority/lower_bound_pp"),
+        (missing_prereg, "/anchor/non_inferiority/prereg"),
+    ];
+    for (value, path) in cases {
+        let error = check_error(&value);
+        assert!(error.contains(path), "expected {path} in: {error}");
+    }
+}
+
+#[test]
+fn diagnostic_anchor_warning_does_not_claim_a_c_cap() {
+    let mut value = claim();
+    value["claim_family"] = json!("diagnostic");
+    value["declared_grade"] = json!("D1");
+    value["splits"] = json!([split("gate", "digest-gate"), modeled_anchor_split()]);
+    value["splits"][1]["measured_n"] = json!(4);
+    value["anchor"] = anchor_object();
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(report.effective_grade, "D1");
+    assert!(has_warning(&report, "W_ANCHOR_UNDERPOWERED"));
+    let warning = report
+        .findings
+        .iter()
+        .find(|finding| finding.code == "W_ANCHOR_UNDERPOWERED")
+        .expect("underpowered warning");
+    assert!(
+        warning
+            .message
+            .contains("C cap not applied to diagnostic claims"),
+        "diagnostic warning must not claim a C cap: {}",
+        warning.message
+    );
+    assert!(
+        anchor_section(&report).caps.is_empty(),
+        "diagnostic anchor caps: {:?}",
+        anchor_section(&report).caps
+    );
+    assert_eq!(cap(&report, "anchor.underpowered"), None);
+    assert_eq!(anchor_section(&report).status, "warned");
+}
+
+#[test]
+fn anchor_missing_c2_warns_without_grade_change() {
+    let report = check(&claim());
+    assert!(report.valid);
+    assert!(has_warning(&report, "W_ANCHOR_NOT_MODELED"));
+    assert!(!has_error(&report, "W_ANCHOR_NOT_MODELED"));
+    assert_eq!(report.declared_grade, "C2");
+    assert_eq!(report.effective_grade, "C2");
+    assert!(report.anchor.is_none());
+    assert_eq!(cap(&report, "anchor.underpowered"), None);
+
+    // A C1 claim is below the opt-in boundary and gets no warning.
+    let mut c1 = claim();
+    c1["declared_grade"] = json!("C1");
+    c1["splits"] = json!([split("gate", "digest-gate")]);
+    let report = check(&c1);
+    assert!(!has_warning(&report, "W_ANCHOR_NOT_MODELED"));
+}
+
+#[test]
+fn anchor_present_c1_does_not_upgrade() {
+    let mut value = anchor_claim();
+    value["declared_grade"] = json!("C1");
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(report.declared_grade, "C1");
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(anchor_section(&report).status, "ok");
+}
+
+#[test]
+fn anchor_split_ref_accepts_sealed_execution_role() {
+    let mut value = anchor_claim();
+    let mut sealed_anchor = modeled_anchor_split();
+    sealed_anchor["role"] = json!("sealed");
+    sealed_anchor["execution_role"] = json!("anchor");
+    value["splits"] = json!([split("gate", "digest-gate"), sealed_anchor]);
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(report.effective_grade, "C2");
+    assert_eq!(anchor_section(&report).count, 10);
+    assert_eq!(anchor_section(&report).status, "ok");
+}
+
+#[test]
+fn anchor_split_ref_must_resolve_to_anchor() {
+    let mut value = anchor_claim();
+    value["anchor"]["split_refs"] = json!(["gate-1"]);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_SPLIT_REF"));
+    assert!(
+        report.findings.iter().any(|finding| {
+            finding.code == "E_ANCHOR_SPLIT_REF" && finding.path == "/anchor/split_refs/0"
+        }),
+        "unexpected findings: {:?}",
+        report.findings
+    );
+
+    let mut value = anchor_claim();
+    value["anchor"]["split_refs"] = json!(["missing-1"]);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_SPLIT_REF"));
+    assert_eq!(anchor_section(&report).count, 0);
+}
+
+#[test]
+fn anchor_defaults_match_absent_digest_and_non_defaults_change_it() {
+    // A claim without an anchor object keeps the legacy digest.
+    let base = check(&claim());
+    assert_ne!(base.request_digest, check(&anchor_claim()).request_digest);
+
+    // Every optional field written at its semantic default must hash the same
+    // as omitting it.
+    let minimal = check(&minimal_anchor_claim());
+    let mut explicit = minimal_anchor_claim();
+    explicit["anchor"]["non_inferiority"]["direction"] = json!("degradation_is_positive");
+    explicit["anchor"]["non_inferiority"]["regression_events"] = json!(0);
+    explicit["anchor"]["non_inferiority"]["lower_bound_pp"] = Value::Null;
+    explicit["splits"][1]["task_count"] = json!(0);
+    explicit["splits"][1]["freeze_state"] = json!("declared");
+    explicit["splits"][1]["frozen_at"] = Value::Null;
+    explicit["splits"][1]["freeze_receipt"] = Value::Null;
+    explicit["splits"][1]["same_code_count"] = json!(0);
+    explicit["splits"][1]["provenance_class"] = json!("real_task");
+    explicit["splits"][1]["exposure_status"] = json!("not_exposed");
+    explicit["splits"][1]["disjoint_from"] = json!([]);
+    explicit["splits"][1]["evaluation_points"] = json!([]);
+    assert_eq!(
+        minimal.request_digest,
+        check(&explicit).request_digest,
+        "semantic defaults must not change the digest"
+    );
+
+    // Non-default anchor fields do change it.
+    let mut margin = minimal_anchor_claim();
+    margin["anchor"]["non_inferiority"]["margin_pp"] = json!(11);
+    assert_ne!(minimal.request_digest, check(&margin).request_digest);
+
+    let mut measured = minimal_anchor_claim();
+    measured["splits"][1]["measured_n"] = json!(6);
+    assert_ne!(minimal.request_digest, check(&measured).request_digest);
+
+    let mut point = minimal_anchor_claim();
+    point["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(1);
+    assert_ne!(minimal.request_digest, check(&point).request_digest);
+
+    let mut provenance = minimal_anchor_claim();
+    provenance["splits"][1]["provenance_class"] = json!("synthetic");
+    assert_ne!(minimal.request_digest, check(&provenance).request_digest);
+
+    // Numeric spelling and evaluation-point order are canonicalized.
+    let mut float_margin = minimal_anchor_claim();
+    float_margin["anchor"]["non_inferiority"]["margin_pp"] = json!(10.0);
+    assert_eq!(minimal.request_digest, check(&float_margin).request_digest);
+
+    let mut ordered_points = minimal_anchor_claim();
+    ordered_points["splits"][1]["evaluation_points"] = json!(["baseline", "candidate"]);
+    let mut reversed_points = minimal_anchor_claim();
+    reversed_points["splits"][1]["evaluation_points"] = json!(["candidate", "baseline"]);
+    assert_eq!(
+        check(&ordered_points).request_digest,
+        check(&reversed_points).request_digest,
+        "evaluation-point order must not change the digest"
+    );
+}
+
+#[test]
+fn cli_reports_anchor_section_and_anchor_error_exits_1() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = write_claim(&dir, "anchor.json", &anchor_claim());
+    let path = path.to_str().expect("utf-8 path");
+    let output = run(&["--res1-check", path, "--json"]);
+    assert_eq!(exit_code(&output), 0);
+    let value = json_stdout(&output);
+    assert_eq!(value["anchor"]["count"], 10);
+    assert_eq!(value["anchor"]["min_anchor_n"], 5);
+    assert_eq!(value["anchor"]["margin_pp"], 10.0);
+    assert_eq!(value["anchor"]["method"], "tost");
+    assert_eq!(value["anchor"]["rule"], "point_only_rejects");
+    assert_eq!(value["anchor"]["status"], "ok");
+    assert!(
+        value["anchor"]["caps"]
+            .as_array()
+            .expect("anchor caps")
+            .is_empty()
+    );
+
+    let mut regression = anchor_claim();
+    regression["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(12);
+    regression["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(12);
+    let regression_path = write_claim(&dir, "regression.json", &regression);
+    let regression_path = regression_path.to_str().expect("utf-8 path");
+    let output = run(&["--res1-check", regression_path, "--json"]);
+    assert_eq!(exit_code(&output), 1);
+    let value = json_stdout(&output);
+    assert_eq!(value["valid"], false);
+    assert_eq!(value["effective_grade"], "REJECT");
+    assert_eq!(value["anchor"]["status"], "rejected");
+    assert!(
+        value["findings"]
+            .as_array()
+            .expect("findings")
+            .iter()
+            .any(|finding| finding["code"] == "E_ANCHOR_REGRESSION"),
+        "JSON findings must name E_ANCHOR_REGRESSION"
+    );
+
+    let output = run(&["--res1-check", regression_path]);
+    assert_eq!(exit_code(&output), 1);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("E_ANCHOR_REGRESSION"),
+        "human output must name E_ANCHOR_REGRESSION:\n{stdout}"
+    );
 }

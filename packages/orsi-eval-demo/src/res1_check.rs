@@ -10,6 +10,14 @@
 //! or replace an owner signature. `valid = true` means only that no mechanical
 //! rule in this module produced an error finding.
 //!
+//! Lineage is mechanical too: `change.generation` (default 0, max 1000000)
+//! and `change.parent_claim_id` must agree (a root generation cannot name a
+//! parent; a later generation must name a different, non-blank parent), and an
+//! anchor split may not explicitly opt into candidate selection or mutation
+//! feedback. The parent claim is never loaded, so lineage is not resolved
+//! beyond one file. These rules never change `effective_grade` and never open
+//! C4.
+//!
 //! Grade arithmetic follows the RES-1 severity total order, written from most
 //! to least restrictive:
 //!
@@ -48,20 +56,48 @@
 //!   `confirmation` split (the design's execution-role shape); on `train` or
 //!   `gate` it does not satisfy the anchor requirement. A `gate` and
 //!   `anchor` sharing a `task_set_digest` caps at C1; a `transfer` sharing a
-//!   digest with `gate` or `anchor` caps at C2.
+//!   digest with `gate` or `anchor` caps at C2; an `anchor` sharing a digest
+//!   with `train`, `confirmation` or a non-anchor `sealed` split also caps at
+//!   C1. Two anchor splits may share a digest (nested anchor sets).
 //! - Diagnostic D1+ claims need an `anchor` split (the D path must pass anchor
 //!   regression); without one they are capped at the `D0` floor.
 //! - `change.recursion_degree = d1` without `external_anchor = true`: cap C1
-//!   (improvement only). A `d1` improvement claim must also carry
+//!   (improvement only). A `d1` improvement claim must also carry a one-shot
 //!   `change.approval_grant` (`owner`, `scope`, `max_uses`, `expires_at`,
-//!   `rollback_ref`); without one it is `E_D1_NO_APPROVAL_GRANT`
-//!   (`UnsupportedChangeClass`). `d2`: `REJECT` (both families).
+//!   `rollback_ref`; `approval_mode` absent or `one_shot`); without one it is
+//!   `E_D1_NO_APPROVAL_GRANT` / `E_D1_APPROVAL_MODE`
+//!   (`UnsupportedChangeClass`) and also caps at `REJECT` on the
+//!   `change.approval_grant` dimension, so `effective_grade` becomes
+//!   `REJECT` while `valid` stays `false`. `d2`: `REJECT` (both families).
 //!   `impact_radius` must
 //!   stay within the degree's range: `d0` allows R0/R1, `d1` needs at least
 //!   R2 and `d2` needs R3; a violation is `UnsupportedChangeClass`. `d1` on
 //!   a diagnostic claim is an error because d1 is not the D path.
 //! - `declared_grade = C4`: `E_C4_NOT_OPEN` on improvement claims. C4 is
 //!   reserved/closed in RES-1 v0.1 and none of its preconditions are modeled.
+//!
+//! S2 anchor thresholds are opt-in. An optional top-level `anchor` object
+//! carries `split_refs` and `non_inferiority` (prereg, `min_anchor_n`,
+//! `margin_pp`, fixed `direction = degradation_is_positive`, `method`, `rule`,
+//! point/upper/lower estimates and `regression_events`). When it is present,
+//! every ref must resolve to an anchor split, coverage is the sum of the
+//! referenced splits' `measured_n`, and the claim's own thresholds drive
+//! caps or a `REJECT` finding. Per-split evidence checks cover freeze (a
+//! frozen anchor needs `frozen_at` and a dated `freeze_receipt` no later than
+//! `measured_at`), the declared `task_count` invariant, same-code,
+//! provenance, exposure, single-arm and disjointness. `disjoint_from`
+//! entries with positive overlap cap C1 against `gate`, `train`,
+//! `confirmation` or non-anchor `sealed`, C2 against `transfer`, and an
+//! unresolved target or stale `checked_digest` caps C1. A shared
+//! `task_set_digest` counts as overlap even without a `disjoint_from` entry;
+//! nested anchors may share. The interval must satisfy
+//! `lower_bound_pp <= point_estimate_pp <= upper_bound_pp`; a contradictory
+//! interval is a typed input error before the regression branches run. The
+//! checker never hard-codes 5/10/29/59: the thresholds are read from the
+//! claim. When the object is absent, a C2+
+//! improvement claim only receives `W_ANCHOR_NOT_MODELED` and its
+//! `effective_grade` is unchanged, so old claims keep their previous grade and
+//! digest.
 //!
 //! Defeater semantics are structural only: fields, enums, duplicate ids,
 //! JSON Pointer syntax and resolution are checked, but defeaters never change
@@ -78,6 +114,10 @@ use sha2::{Digest, Sha256};
 
 pub const SCHEMA_VERSION: &str = "res1-check-1";
 pub const CLAIM_SCHEMA: &str = "res1-claim-1";
+/// Upper bound accepted for `change.generation`. The checker only validates
+/// that the integer is non-negative and within this bound; a larger value is a
+/// typed input error rather than a finding.
+pub const MAX_GENERATION: u64 = 1_000_000;
 
 /// Typed `--res1-check` failures. Every one maps to exit code 1: the claim
 /// could not be read or is too malformed to produce a report.
@@ -161,9 +201,50 @@ pub struct CheckReport {
     pub caps: Vec<CapReport>,
     pub findings: Vec<Finding>,
     pub defeater_summary: DefeaterSummary,
+    /// Lineage/generation identity. Always present in reports from this
+    /// version; a legacy `res1-check-1` report without this section
+    /// deserializes with the all-default `LineageReport` (generation 0,
+    /// `parent_claim_id` null, both flags false).
+    #[serde(default)]
+    pub lineage: LineageReport,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub re_grade: Option<ReGradeReport>,
+    /// Optional S2 anchor summary. Omitted when the claim has no `anchor`
+    /// object, so a legacy `res1-check-1` report and a legacy claim keep the
+    /// same JSON shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<AnchorReport>,
     pub caveats: Vec<String>,
+}
+
+/// Mechanical summary of the optional S2 anchor object. `count` is the sum of
+/// `measured_n` over the splits named by `anchor.split_refs`; the thresholds
+/// are echoed from the claim, never from checker constants. `status` is `ok`
+/// (clean), `warned` (non-error anchor findings without an applied C cap, e.g.
+/// on a diagnostic claim), `capped` (at least one anchor cap applied) or
+/// `rejected` (an anchor error such as `E_ANCHOR_REGRESSION`). `caps` lists the
+/// applied anchor cap dimensions in first-fire order.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AnchorReport {
+    pub count: usize,
+    pub min_anchor_n: usize,
+    pub margin_pp: f64,
+    pub method: String,
+    pub rule: String,
+    pub status: String,
+    pub caps: Vec<String>,
+}
+
+/// Lineage identity echoed from the claim. `generation` defaults to 0,
+/// `parent_claim_id` is omitted from the normalized claim when absent, and
+/// `parent_resolved` stays `false` because a single-file check cannot load or
+/// resolve the parent claim.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineageReport {
+    pub generation: usize,
+    pub parent_claim_id: Option<String>,
+    pub parent_resolved: bool,
+    pub anchor_selection_checked: bool,
 }
 
 /// One applied cap. `cap` is a grade string; `dimension` names the rule.
@@ -385,6 +466,151 @@ impl ExecutionRole {
     }
 }
 
+/// Split-level freeze state. The semantic default is `declared`, so a claim
+/// that never froze its anchor cannot silently pass the freeze check. Only a
+/// non-default (`frozen`) value enters `request_digest`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FreezeState {
+    Declared,
+    Frozen,
+}
+
+impl FreezeState {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "declared" => Some(Self::Declared),
+            "frozen" => Some(Self::Frozen),
+            _ => None,
+        }
+    }
+}
+
+/// Task provenance. The semantic default is `real_task` (no anchor cap), so
+/// `public_benchmark_proxy` and `synthetic` change the digest and trigger
+/// direction-only/mechanism-only caps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProvenanceClass {
+    RealTask,
+    PublicBenchmarkProxy,
+    Synthetic,
+}
+
+impl ProvenanceClass {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "real_task" => Some(Self::RealTask),
+            "public_benchmark_proxy" => Some(Self::PublicBenchmarkProxy),
+            "synthetic" => Some(Self::Synthetic),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the anchor was read by selection/gate/feedback. The semantic
+/// default is `not_exposed`, which does not satisfy the design requirement that
+/// an anchor be `sealed_read`; an explicit `not_exposed` therefore hashes the
+/// same as an absent field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExposureStatus {
+    NotExposed,
+    GateRead,
+    FeedbackExposed,
+    SealedRead,
+}
+
+impl ExposureStatus {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "not_exposed" => Some(Self::NotExposed),
+            "gate_read" => Some(Self::GateRead),
+            "feedback_exposed" => Some(Self::FeedbackExposed),
+            "sealed_read" => Some(Self::SealedRead),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::NotExposed => "not_exposed",
+            Self::GateRead => "gate_read",
+            Self::FeedbackExposed => "feedback_exposed",
+            Self::SealedRead => "sealed_read",
+        }
+    }
+}
+
+/// Evaluation arm present in an anchor split. A single arm supports at most
+/// C1/direction-only, so both `baseline` and `candidate` are required for a
+/// regression comparison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EvaluationPoint {
+    Baseline,
+    Candidate,
+}
+
+impl EvaluationPoint {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "baseline" => Some(Self::Baseline),
+            "candidate" => Some(Self::Candidate),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Baseline => "baseline",
+            Self::Candidate => "candidate",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NonInferiorityMethod {
+    Tost,
+    ExactZeroEventUpper,
+}
+
+impl NonInferiorityMethod {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "tost" => Some(Self::Tost),
+            "exact_zero_event_upper" => Some(Self::ExactZeroEventUpper),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Tost => "tost",
+            Self::ExactZeroEventUpper => "exact_zero_event_upper",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NonInferiorityRule {
+    PointOnlyRejects,
+    PointOrUpperRejects,
+}
+
+impl NonInferiorityRule {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "point_only_rejects" => Some(Self::PointOnlyRejects),
+            "point_or_upper_rejects" => Some(Self::PointOrUpperRejects),
+            _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::PointOnlyRejects => "point_only_rejects",
+            Self::PointOrUpperRejects => "point_or_upper_rejects",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RecursionDegree {
     D0,
@@ -531,8 +757,46 @@ impl EvidenceLevel {
     }
 }
 
+/// Parsed `freeze_receipt` shape. Only its presence is needed by this slice,
+/// but the parsed fields are kept so a future receipt check does not have to
+/// re-open the raw JSON.
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+struct FreezeReceipt {
+    kind: String,
+    digest: String,
+    recorded_at: String,
+}
+
+#[derive(Debug, Clone)]
+struct DisjointFrom {
+    split_id: String,
+    task_overlap_count: usize,
+    checked_digest: String,
+}
+
+/// Claim-level non-inferiority declaration. Every threshold here is echoed
+/// from the claim; the checker has no built-in 5/10/29/59 constants.
+#[derive(Debug, Clone)]
+struct NonInferiority {
+    min_anchor_n: usize,
+    margin_pp: f64,
+    method: NonInferiorityMethod,
+    rule: NonInferiorityRule,
+    point_estimate_pp: f64,
+    upper_bound_pp: f64,
+    regression_events: usize,
+}
+
+#[derive(Debug, Clone)]
+struct Anchor {
+    split_refs: Vec<String>,
+    non_inferiority: NonInferiority,
+}
+
 #[derive(Debug, Clone)]
 struct Claim {
+    claim_id: String,
     family: ClaimFamily,
     profile: Profile,
     declared_grade: Grade,
@@ -543,6 +807,9 @@ struct Claim {
     budget: Budget,
     verifier: Verifier,
     evidence_level: EvidenceLevel,
+    /// Optional S2 anchor declaration. Absence is the opt-in boundary: no
+    /// anchor threshold checks run and a C2+ claim only gets a warning.
+    anchor: Option<Anchor>,
 }
 
 #[derive(Debug, Clone)]
@@ -552,8 +819,17 @@ struct Change {
     recursion_degree: RecursionDegree,
     impact_radius: ImpactRadius,
     external_anchor: bool,
+    /// Lineage generation, default 0. It never changes the grade.
+    generation: usize,
+    /// Parent claim id, optional. `generation > 0` requires a non-blank value
+    /// different from `claim_id`; a root generation must omit it.
+    parent_claim_id: Option<String>,
     /// True when `change.approval_grant` is present and structurally valid.
     approval_grant: bool,
+    /// Optional `change.approval_grant.approval_mode`. Only an absent value or
+    /// `one_shot` satisfies the d1 track; `allow_session`, `policy_amendment`
+    /// and `standing_policy` do not.
+    approval_mode: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -566,6 +842,28 @@ struct SplitEntry {
     /// alias and only counts `execution_role = "anchor"` on those two roles.
     execution_role: Option<ExecutionRole>,
     task_set_digest: String,
+    /// Explicit `selection_eligible`, kept as `Option` so the "absent" and
+    /// "explicit value" cases stay distinguishable for the anchor rule.
+    /// The semantic default is `true` only on `train`; every other role,
+    /// including an anchor split, defaults to `false`.
+    selection_eligible: Option<bool>,
+    /// Explicit `feeds_mutation_feedback`. The semantic default is `false`.
+    feeds_mutation_feedback: Option<bool>,
+    /// Measured anchor tasks (`0` when absent). Only the sum over
+    /// `anchor.split_refs` is compared with `min_anchor_n`.
+    measured_n: usize,
+    /// Declared task-set size (`0` when absent, which stays "unspecified" for
+    /// digest equivalence). A non-zero value must cover `measured_n` plus
+    /// `same_code_count` on an anchor split.
+    task_count: usize,
+    freeze_state: FreezeState,
+    frozen_at: Option<String>,
+    freeze_receipt: Option<FreezeReceipt>,
+    same_code_count: usize,
+    provenance_class: ProvenanceClass,
+    exposure_status: ExposureStatus,
+    disjoint_from: Vec<DisjointFrom>,
+    evaluation_points: Vec<EvaluationPoint>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -617,7 +915,7 @@ fn check_value_with_path(
         findings.push(warning(
             "W_DIAGNOSTIC_CAPS_NOT_MODELED",
             "/claim_family",
-            "C-chain caps (profile, evidence level, verifier VI/VQ, split role coverage, digest overlap and the d1 external-anchor cap) do not apply to diagnostic claims; the D chain, the D-path budget/anchor gates (design_match=false -> UNSCORED, D1+ without an anchor split -> D0) and the family-neutral REJECT/UNSCORED caps determine effective_grade. Anchor regression detail, diagnostic_hypothesis/observability_metric, safety gates and independent D2 recheck are not modeled",
+            "C-chain caps (profile, evidence level, verifier VI/VQ, split role coverage, digest overlap and the d1 external-anchor cap) do not apply to diagnostic claims; the D chain, the D-path budget/anchor gates (design_match=false -> UNSCORED, D1+ without an anchor split -> D0) and the family-neutral REJECT/UNSCORED caps determine effective_grade. D-path anchor regression beyond the opt-in anchor object, diagnostic_hypothesis/observability_metric, safety gates and independent D2 recheck are not modeled",
         ));
     }
     if !claim.declared_grade.matches_family(claim.family) {
@@ -649,13 +947,24 @@ fn check_value_with_path(
     }
     if claim.family == ClaimFamily::Improvement
         && claim.change.recursion_degree == RecursionDegree::D1
-        && !claim.change.approval_grant
     {
-        findings.push(error(
-            "E_D1_NO_APPROVAL_GRANT",
-            "/change/approval_grant",
-            "recursion_degree=d1 requires an owner ApprovalGrant (owner, scope, max_uses, expires_at, rollback_ref); a d1 claim without one is UnsupportedChangeClass",
-        ));
+        if !claim.change.approval_grant {
+            findings.push(error(
+                "E_D1_NO_APPROVAL_GRANT",
+                "/change/approval_grant",
+                "recursion_degree=d1 requires an owner ApprovalGrant (owner, scope, max_uses, expires_at, rollback_ref); a d1 claim without one is UnsupportedChangeClass",
+            ));
+        } else if let Some(mode) = claim.change.approval_mode.as_deref()
+            && mode != "one_shot"
+        {
+            findings.push(error(
+                "E_D1_APPROVAL_MODE",
+                "/change/approval_grant/approval_mode",
+                format!(
+                    "recursion_degree=d1 requires a one-shot ApprovalGrant; approval_mode=`{mode}` is not `one_shot` and cannot satisfy the d1 track"
+                ),
+            ));
+        }
     }
     check_impact_radius(&claim, &mut findings);
     if claim.change.candidate_digest == claim.change.baseline_digest {
@@ -666,6 +975,11 @@ fn check_value_with_path(
         ));
     }
     check_dates(&claim, &mut findings);
+    check_lineage(&claim, &mut findings);
+    check_anchor_selection(&claim, &mut findings);
+    // S2 anchor thresholds are opt-in: the function returns `None` (and only
+    // warns for a C2+ claim) when the claim has no `anchor` object.
+    let anchor_outcome = check_anchor(&claim, &mut findings);
 
     let has_re_grade = optional_present(value, "re_grade");
     let has_re_assessment = optional_present(value, "re_assessment");
@@ -691,7 +1005,11 @@ fn check_value_with_path(
     let normalized = normalize_claim(value);
     let defeater_summary = check_defeaters(&normalized, &mut findings);
 
-    let caps = cap_findings(&claim);
+    let mut caps = cap_findings(&claim);
+    let anchor = anchor_outcome.map(|outcome| {
+        caps.extend(outcome.caps);
+        outcome.report
+    });
     let effective = effective_grade(&claim, &caps);
     let valid = !findings.iter().any(|finding| finding.severity == "error");
 
@@ -707,7 +1025,16 @@ fn check_value_with_path(
         caps,
         findings,
         defeater_summary,
+        lineage: LineageReport {
+            generation: claim.change.generation,
+            parent_claim_id: claim.change.parent_claim_id.clone(),
+            // A single-file check never loads the parent, so it cannot claim
+            // the parent resolves.
+            parent_resolved: false,
+            anchor_selection_checked: true,
+        },
         re_grade,
+        anchor,
         caveats: caveats(),
     })
 }
@@ -730,7 +1057,7 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
         });
     }
 
-    field_non_empty_string(path, object, "", "claim_id")?;
+    let claim_id = field_non_empty_string(path, object, "", "claim_id")?;
     let family = parse_field(path, object, "", "claim_family", ClaimFamily::parse)
         .map_err(|message| invalid(path, "/claim_family", message))?;
     let profile = parse_field(path, object, "", "profile", Profile::parse)
@@ -797,8 +1124,9 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
     )
     .map_err(|message| invalid(path, "/change/impact_radius", message))?;
     let external_anchor = optional_bool(path, change_object, "/change", "external_anchor")?;
-    let approval_grant = parse_approval_grant(path, change_object)?;
-
+    let generation = optional_generation(path, change_object)?;
+    let parent_claim_id = optional_string(path, change_object, "/change", "parent_claim_id")?;
+    let (approval_grant, approval_mode) = parse_approval_grant(path, change_object)?;
     let splits_value = field_array(path, object, "", "splits")?;
     let mut splits = Vec::with_capacity(splits_value.len());
     for (index, item) in splits_value.iter().enumerate() {
@@ -827,13 +1155,93 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
             }
         };
         let task_set_digest = field_non_empty_string(path, split_object, &base, "task_set_digest")?;
+        let selection_eligible =
+            optional_bool_value(path, split_object, &base, "selection_eligible")?;
+        let feeds_mutation_feedback =
+            optional_bool_value(path, split_object, &base, "feeds_mutation_feedback")?;
+        let measured_n = optional_usize(path, split_object, &base, "measured_n")?;
+        let task_count = optional_usize(path, split_object, &base, "task_count")?;
+        let freeze_state = match split_object.get("freeze_state") {
+            None | Some(Value::Null) => FreezeState::Declared,
+            Some(Value::String(raw)) => FreezeState::parse(raw).ok_or_else(|| {
+                invalid(
+                    path,
+                    &format!("{base}/freeze_state"),
+                    format!("unknown freeze_state `{raw}`; expected declared or frozen"),
+                )
+            })?,
+            Some(_) => {
+                return Err(invalid(
+                    path,
+                    &format!("{base}/freeze_state"),
+                    "field `freeze_state` must be a string",
+                ));
+            }
+        };
+        let frozen_at = optional_date_string(path, split_object, &base, "frozen_at")?;
+        let freeze_receipt = parse_freeze_receipt(path, split_object, &base)?;
+        let same_code_count = optional_usize(path, split_object, &base, "same_code_count")?;
+        let provenance_class = match split_object.get("provenance_class") {
+            None | Some(Value::Null) => ProvenanceClass::RealTask,
+            Some(Value::String(raw)) => ProvenanceClass::parse(raw).ok_or_else(|| {
+                invalid(
+                    path,
+                    &format!("{base}/provenance_class"),
+                    format!(
+                        "unknown provenance_class `{raw}`; expected real_task, public_benchmark_proxy or synthetic"
+                    ),
+                )
+            })?,
+            Some(_) => {
+                return Err(invalid(
+                    path,
+                    &format!("{base}/provenance_class"),
+                    "field `provenance_class` must be a string",
+                ));
+            }
+        };
+        let exposure_status = match split_object.get("exposure_status") {
+            None | Some(Value::Null) => ExposureStatus::NotExposed,
+            Some(Value::String(raw)) => ExposureStatus::parse(raw).ok_or_else(|| {
+                invalid(
+                    path,
+                    &format!("{base}/exposure_status"),
+                    format!(
+                        "unknown exposure_status `{raw}`; expected not_exposed, gate_read, feedback_exposed or sealed_read"
+                    ),
+                )
+            })?,
+            Some(_) => {
+                return Err(invalid(
+                    path,
+                    &format!("{base}/exposure_status"),
+                    "field `exposure_status` must be a string",
+                ));
+            }
+        };
+        let disjoint_from = parse_disjoint_from(path, split_object, &base)?;
+        let evaluation_points = parse_evaluation_points(path, split_object, &base)?;
         splits.push(SplitEntry {
             split_id,
             role,
             execution_role,
             task_set_digest,
+            selection_eligible,
+            feeds_mutation_feedback,
+            measured_n,
+            task_count,
+            freeze_state,
+            frozen_at,
+            freeze_receipt,
+            same_code_count,
+            provenance_class,
+            exposure_status,
+            disjoint_from,
+            evaluation_points,
         });
     }
+
+    let anchor = parse_anchor(path, object)?;
 
     let budget_object = field_object(path, object, "", "budget")?;
     let design_match = field_bool(path, budget_object, "/budget", "design_match")?;
@@ -879,6 +1287,7 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
     }
 
     Ok(Claim {
+        claim_id,
         family,
         profile,
         declared_grade,
@@ -890,7 +1299,10 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
             recursion_degree,
             impact_radius,
             external_anchor,
+            generation,
+            parent_claim_id,
             approval_grant,
+            approval_mode,
         },
         splits,
         budget: Budget {
@@ -903,6 +1315,7 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
             vi_level,
         },
         evidence_level,
+        anchor,
     })
 }
 
@@ -1031,15 +1444,491 @@ fn optional_bool(
     }
 }
 
+/// Parse an optional boolean and keep the explicit/absent distinction. A JSON
+/// null is treated as absent, matching the `execution_role` convention.
+fn optional_bool_value(
+    path: &Path,
+    object: &Map<String, Value>,
+    base: &str,
+    key: &str,
+) -> Result<Option<bool>, CheckError> {
+    match object.get(key) {
+        Some(Value::Null) | None => Ok(None),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(_) => Err(invalid(
+            path,
+            &format!("{base}/{key}"),
+            format!("field `{key}` must be a boolean"),
+        )),
+    }
+}
+
+/// Parse an optional string field. A JSON null is treated as absent, so a null
+/// `parent_claim_id` is the same as omitting it.
+fn optional_string(
+    path: &Path,
+    object: &Map<String, Value>,
+    base: &str,
+    key: &str,
+) -> Result<Option<String>, CheckError> {
+    match object.get(key) {
+        Some(Value::Null) | None => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(invalid(
+            path,
+            &format!("{base}/{key}"),
+            format!("field `{key}` must be a string"),
+        )),
+    }
+}
+
+/// Parse optional `change.generation`: default 0, a non-negative integer no
+/// larger than `MAX_GENERATION`. A negative, fractional, string or
+/// out-of-range value is a typed input error, not a finding.
+fn optional_generation(path: &Path, change: &Map<String, Value>) -> Result<usize, CheckError> {
+    match change.get("generation") {
+        Some(Value::Null) | None => Ok(0),
+        Some(Value::Number(number)) => match number.as_u64() {
+            Some(value) if value <= MAX_GENERATION => Ok(value as usize),
+            Some(value) => Err(invalid(
+                path,
+                "/change/generation",
+                format!("generation must be at most {MAX_GENERATION}, not {value}"),
+            )),
+            None => Err(invalid(
+                path,
+                "/change/generation",
+                "field `generation` must be a non-negative integer",
+            )),
+        },
+        Some(_) => Err(invalid(
+            path,
+            "/change/generation",
+            "field `generation` must be a non-negative integer",
+        )),
+    }
+}
+
+/// Parse an optional non-negative integer field. A JSON null or an absent
+/// field means the semantic default `0`; negative, fractional or non-number
+/// values are typed errors.
+fn optional_usize(
+    path: &Path,
+    object: &Map<String, Value>,
+    base: &str,
+    key: &str,
+) -> Result<usize, CheckError> {
+    match object.get(key) {
+        Some(Value::Null) | None => Ok(0),
+        Some(Value::Number(number)) => match number.as_u64() {
+            Some(value) => Ok(value as usize),
+            None => Err(invalid(
+                path,
+                &format!("{base}/{key}"),
+                format!("field `{key}` must be a non-negative integer"),
+            )),
+        },
+        Some(_) => Err(invalid(
+            path,
+            &format!("{base}/{key}"),
+            format!("field `{key}` must be a non-negative integer"),
+        )),
+    }
+}
+
+/// Parse a required non-negative integer field.
+fn required_usize(
+    path: &Path,
+    object: &Map<String, Value>,
+    base: &str,
+    key: &str,
+) -> Result<usize, CheckError> {
+    match object.get(key) {
+        Some(Value::Number(number)) => match number.as_u64() {
+            Some(value) => Ok(value as usize),
+            None => Err(invalid(
+                path,
+                &format!("{base}/{key}"),
+                format!("field `{key}` must be a non-negative integer"),
+            )),
+        },
+        Some(_) => Err(invalid(
+            path,
+            &format!("{base}/{key}"),
+            format!("field `{key}` must be a non-negative integer"),
+        )),
+        None => Err(invalid(
+            path,
+            &format!("{base}/{key}"),
+            format!("missing integer field `{key}`"),
+        )),
+    }
+}
+
+/// Parse a required finite number field.
+fn required_f64(
+    path: &Path,
+    object: &Map<String, Value>,
+    base: &str,
+    key: &str,
+) -> Result<f64, CheckError> {
+    match object.get(key) {
+        Some(Value::Number(number)) => number.as_f64().ok_or_else(|| {
+            invalid(
+                path,
+                &format!("{base}/{key}"),
+                format!("field `{key}` must be a finite number"),
+            )
+        }),
+        Some(_) => Err(invalid(
+            path,
+            &format!("{base}/{key}"),
+            format!("field `{key}` must be a number"),
+        )),
+        None => Err(invalid(
+            path,
+            &format!("{base}/{key}"),
+            format!("missing number field `{key}`"),
+        )),
+    }
+}
+
+/// Parse an optional finite number field. A JSON null is absent.
+fn optional_f64(
+    path: &Path,
+    object: &Map<String, Value>,
+    base: &str,
+    key: &str,
+) -> Result<Option<f64>, CheckError> {
+    match object.get(key) {
+        Some(Value::Null) | None => Ok(None),
+        Some(Value::Number(number)) => number.as_f64().map(Some).ok_or_else(|| {
+            invalid(
+                path,
+                &format!("{base}/{key}"),
+                format!("field `{key}` must be a finite number"),
+            )
+        }),
+        Some(_) => Err(invalid(
+            path,
+            &format!("{base}/{key}"),
+            format!("field `{key}` must be a number"),
+        )),
+    }
+}
+
+/// Parse an optional `YYYY-MM-DD` date field. A JSON null is absent; a present
+/// string must be a real calendar date.
+fn optional_date_string(
+    path: &Path,
+    object: &Map<String, Value>,
+    base: &str,
+    key: &str,
+) -> Result<Option<String>, CheckError> {
+    match optional_string(path, object, base, key)? {
+        None => Ok(None),
+        Some(value) if parse_date(&value).is_some() => Ok(Some(value)),
+        Some(_) => Err(invalid(
+            path,
+            &format!("{base}/{key}"),
+            format!("field `{key}` must be a real YYYY-MM-DD date"),
+        )),
+    }
+}
+
+/// Parse the optional `freeze_receipt` object. A present receipt must carry
+/// non-empty `kind`/`digest` strings and a real `YYYY-MM-DD` `recorded_at`; a
+/// boolean or other shape is a typed error, because a self-reported boolean is
+/// not a receipt.
+fn parse_freeze_receipt(
+    path: &Path,
+    split: &Map<String, Value>,
+    base: &str,
+) -> Result<Option<FreezeReceipt>, CheckError> {
+    let Some(raw) = split.get("freeze_receipt").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let Some(receipt) = raw.as_object() else {
+        return Err(invalid(
+            path,
+            &format!("{base}/freeze_receipt"),
+            "field `freeze_receipt` must be a JSON object with kind, digest and recorded_at",
+        ));
+    };
+    let receipt_base = format!("{base}/freeze_receipt");
+    let recorded_at = field_non_empty_string(path, receipt, &receipt_base, "recorded_at")?;
+    if parse_date(&recorded_at).is_none() {
+        return Err(invalid(
+            path,
+            &format!("{receipt_base}/recorded_at"),
+            "freeze_receipt.recorded_at must be a real YYYY-MM-DD date",
+        ));
+    }
+    Ok(Some(FreezeReceipt {
+        kind: field_non_empty_string(path, receipt, &receipt_base, "kind")?,
+        digest: field_non_empty_string(path, receipt, &receipt_base, "digest")?,
+        recorded_at,
+    }))
+}
+
+/// Parse `splits[].disjoint_from`: a list of `{split_id, task_overlap_count,
+/// checked_digest}` entries. An absent field or `[]` is the empty list.
+fn parse_disjoint_from(
+    path: &Path,
+    split: &Map<String, Value>,
+    base: &str,
+) -> Result<Vec<DisjointFrom>, CheckError> {
+    let Some(raw) = split.get("disjoint_from").filter(|value| !value.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let Some(items) = raw.as_array() else {
+        return Err(invalid(
+            path,
+            &format!("{base}/disjoint_from"),
+            "field `disjoint_from` must be an array",
+        ));
+    };
+    let mut disjoint_from = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let entry_base = format!("{base}/disjoint_from/{index}");
+        let Some(object) = item.as_object() else {
+            return Err(invalid(
+                path,
+                &entry_base,
+                "each disjoint_from entry must be a JSON object",
+            ));
+        };
+        disjoint_from.push(DisjointFrom {
+            split_id: field_non_empty_string(path, object, &entry_base, "split_id")?,
+            task_overlap_count: optional_usize(path, object, &entry_base, "task_overlap_count")?,
+            checked_digest: field_non_empty_string(path, object, &entry_base, "checked_digest")?,
+        });
+    }
+    Ok(disjoint_from)
+}
+
+/// Parse `splits[].evaluation_points`: a subset of `baseline`/`candidate`.
+/// Duplicate arms are a typed error so "both arms" cannot be satisfied by a
+/// repeated single arm.
+fn parse_evaluation_points(
+    path: &Path,
+    split: &Map<String, Value>,
+    base: &str,
+) -> Result<Vec<EvaluationPoint>, CheckError> {
+    let Some(raw) = split
+        .get("evaluation_points")
+        .filter(|value| !value.is_null())
+    else {
+        return Ok(Vec::new());
+    };
+    let Some(items) = raw.as_array() else {
+        return Err(invalid(
+            path,
+            &format!("{base}/evaluation_points"),
+            "field `evaluation_points` must be an array",
+        ));
+    };
+    let mut points = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let Some(raw_point) = item.as_str() else {
+            return Err(invalid(
+                path,
+                &format!("{base}/evaluation_points/{index}"),
+                "evaluation_points entries must be strings",
+            ));
+        };
+        let point = EvaluationPoint::parse(raw_point).ok_or_else(|| {
+            invalid(
+                path,
+                &format!("{base}/evaluation_points/{index}"),
+                format!("unknown evaluation point `{raw_point}`; expected baseline or candidate"),
+            )
+        })?;
+        if points.contains(&point) {
+            return Err(invalid(
+                path,
+                &format!("{base}/evaluation_points/{index}"),
+                format!("duplicate evaluation point `{raw_point}`"),
+            ));
+        }
+        points.push(point);
+    }
+    Ok(points)
+}
+
+/// Parse the optional top-level `anchor` object. Shape, enum and range errors
+/// are typed input errors; resolving `split_refs` against the split list is a
+/// finding (`E_ANCHOR_SPLIT_REF`) so a report is still produced.
+fn parse_anchor(path: &Path, object: &Map<String, Value>) -> Result<Option<Anchor>, CheckError> {
+    let Some(raw) = object.get("anchor").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let Some(anchor) = raw.as_object() else {
+        return Err(invalid(
+            path,
+            "/anchor",
+            "field `anchor` must be a JSON object",
+        ));
+    };
+
+    let refs = field_array(path, anchor, "/anchor", "split_refs")?;
+    if refs.is_empty() {
+        return Err(invalid(
+            path,
+            "/anchor/split_refs",
+            "anchor.split_refs must be a non-empty array of split ids",
+        ));
+    }
+    let mut split_refs: Vec<String> = Vec::with_capacity(refs.len());
+    for (index, item) in refs.iter().enumerate() {
+        let Some(split_id) = item.as_str().filter(|split_id| !split_id.is_empty()) else {
+            return Err(invalid(
+                path,
+                &format!("/anchor/split_refs/{index}"),
+                "anchor.split_refs entries must be non-empty strings",
+            ));
+        };
+        if split_refs.iter().any(|existing| existing == split_id) {
+            return Err(invalid(
+                path,
+                &format!("/anchor/split_refs/{index}"),
+                format!("duplicate anchor.split_refs entry `{split_id}`"),
+            ));
+        }
+        split_refs.push(split_id.to_string());
+    }
+
+    let non_inferiority = field_object(path, anchor, "/anchor", "non_inferiority")?;
+    let ni_base = "/anchor/non_inferiority";
+    let prereg_object = field_object(path, non_inferiority, ni_base, "prereg")?;
+    let prereg_base = "/anchor/non_inferiority/prereg";
+    field_non_empty_string(path, prereg_object, prereg_base, "prereg_id")?;
+    field_non_empty_string(path, prereg_object, prereg_base, "prereg_digest")?;
+    let prereg_frozen_at = field_string(path, prereg_object, prereg_base, "frozen_at")?;
+    if parse_date(&prereg_frozen_at).is_none() {
+        return Err(invalid(
+            path,
+            &format!("{prereg_base}/frozen_at"),
+            "prereg.frozen_at must be a real YYYY-MM-DD date",
+        ));
+    }
+
+    let min_anchor_n = required_usize(path, non_inferiority, ni_base, "min_anchor_n")?;
+    if min_anchor_n == 0 {
+        return Err(invalid(
+            path,
+            &format!("{ni_base}/min_anchor_n"),
+            "anchor.non_inferiority.min_anchor_n must be at least 1",
+        ));
+    }
+    let margin_pp = required_f64(path, non_inferiority, ni_base, "margin_pp")?;
+    if !(margin_pp > 0.0 && margin_pp < 100.0) {
+        return Err(invalid(
+            path,
+            &format!("{ni_base}/margin_pp"),
+            "anchor.non_inferiority.margin_pp must be in the open interval (0, 100)",
+        ));
+    }
+    match non_inferiority.get("direction") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(direction)) if direction == "degradation_is_positive" => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                &format!("{ni_base}/direction"),
+                "anchor.non_inferiority.direction is fixed to `degradation_is_positive` in this slice",
+            ));
+        }
+    }
+    let method = parse_field(
+        path,
+        non_inferiority,
+        ni_base,
+        "method",
+        NonInferiorityMethod::parse,
+    )
+    .map_err(|message| invalid(path, &format!("{ni_base}/method"), message))?;
+    let rule = parse_field(
+        path,
+        non_inferiority,
+        ni_base,
+        "rule",
+        NonInferiorityRule::parse,
+    )
+    .map_err(|message| invalid(path, &format!("{ni_base}/rule"), message))?;
+    let point_estimate_pp = required_f64(path, non_inferiority, ni_base, "point_estimate_pp")?;
+    let upper_bound_pp = required_f64(path, non_inferiority, ni_base, "upper_bound_pp")?;
+    for (key, value) in [
+        ("point_estimate_pp", point_estimate_pp),
+        ("upper_bound_pp", upper_bound_pp),
+    ] {
+        if !(-100.0..=100.0).contains(&value) {
+            return Err(invalid(
+                path,
+                &format!("{ni_base}/{key}"),
+                format!("anchor.non_inferiority.{key} must be within [-100, 100]"),
+            ));
+        }
+    }
+    let lower_bound_pp = optional_f64(path, non_inferiority, ni_base, "lower_bound_pp")?;
+    if let Some(lower) = lower_bound_pp
+        && !(-100.0..=100.0).contains(&lower)
+    {
+        return Err(invalid(
+            path,
+            &format!("{ni_base}/lower_bound_pp"),
+            "anchor.non_inferiority.lower_bound_pp must be within [-100, 100]",
+        ));
+    }
+    // The regression rules compare the point estimate with the margin and the
+    // upper bound; a contradictory interval would make those branches report a
+    // relation the declared rule does not support, so it is a typed error.
+    if let Some(lower) = lower_bound_pp
+        && lower > point_estimate_pp
+    {
+        return Err(invalid(
+            path,
+            &format!("{ni_base}/lower_bound_pp"),
+            "anchor.non_inferiority.lower_bound_pp must be <= point_estimate_pp",
+        ));
+    }
+    if point_estimate_pp > upper_bound_pp {
+        return Err(invalid(
+            path,
+            &format!("{ni_base}/upper_bound_pp"),
+            "anchor.non_inferiority.upper_bound_pp must be >= point_estimate_pp",
+        ));
+    }
+    let regression_events = optional_usize(path, non_inferiority, ni_base, "regression_events")?;
+
+    Ok(Some(Anchor {
+        split_refs,
+        non_inferiority: NonInferiority {
+            min_anchor_n,
+            margin_pp,
+            method,
+            rule,
+            point_estimate_pp,
+            upper_bound_pp,
+            regression_events,
+        },
+    }))
+}
+
 /// Parse the optional `change.approval_grant` object required by a d1 claim.
-/// Returns `false` when absent; a present grant must be a complete, non-empty
-/// shape so a malformed grant cannot silently satisfy the d1 requirement.
-fn parse_approval_grant(path: &Path, change: &Map<String, Value>) -> Result<bool, CheckError> {
+/// Returns `(false, None)` when absent; a present grant must be a complete,
+/// non-empty shape so a malformed grant cannot silently satisfy the d1
+/// requirement. The optional `approval_mode` is returned for the d1 one-shot
+/// rule: only an absent mode or `one_shot` satisfies the track.
+fn parse_approval_grant(
+    path: &Path,
+    change: &Map<String, Value>,
+) -> Result<(bool, Option<String>), CheckError> {
     let Some(raw) = change
         .get("approval_grant")
         .filter(|value| !value.is_null())
     else {
-        return Ok(false);
+        return Ok((false, None));
     };
     let Some(grant) = raw.as_object() else {
         return Err(invalid(
@@ -1069,7 +1958,8 @@ fn parse_approval_grant(path: &Path, change: &Map<String, Value>) -> Result<bool
             "approval_grant.expires_at must be a real YYYY-MM-DD date",
         ));
     }
-    Ok(true)
+    let approval_mode = optional_string(path, grant, "/change/approval_grant", "approval_mode")?;
+    Ok((true, approval_mode))
 }
 
 fn parse_field<T>(
@@ -1112,6 +2002,698 @@ fn check_dates(claim: &Claim, findings: &mut Vec<Finding>) {
             "expires_at must be on or after measured_at",
         ));
     }
+}
+
+fn check_lineage(claim: &Claim, findings: &mut Vec<Finding>) {
+    if claim.change.generation == 0 {
+        if claim.change.parent_claim_id.is_some() {
+            findings.push(error(
+                "E_LINEAGE_ROOT_PARENT",
+                "/change/parent_claim_id",
+                "generation=0 is a root claim and must omit parent_claim_id",
+            ));
+        }
+        return;
+    }
+    match claim.change.parent_claim_id.as_deref() {
+        Some(parent) if !parent.trim().is_empty() && parent != claim.claim_id => {}
+        Some(parent) if parent.trim().is_empty() => findings.push(error(
+            "E_LINEAGE_PARENT",
+            "/change/parent_claim_id",
+            "generation>0 requires a non-blank parent_claim_id",
+        )),
+        Some(_) => findings.push(error(
+            "E_LINEAGE_PARENT",
+            "/change/parent_claim_id",
+            format!(
+                "generation>0 requires parent_claim_id different from claim_id `{}`; a claim cannot be its own parent",
+                claim.claim_id
+            ),
+        )),
+        None => findings.push(error(
+            "E_LINEAGE_PARENT",
+            "/change/parent_claim_id",
+            "generation>0 requires parent_claim_id",
+        )),
+    }
+}
+
+/// An anchor split must stay non-selectable and must not feed mutation
+/// feedback. Only explicit `true` is an error: the semantic defaults are
+/// already `false`, so an absent field is valid.
+fn check_anchor_selection(claim: &Claim, findings: &mut Vec<Finding>) {
+    for (index, split) in claim.splits.iter().enumerate() {
+        if !is_anchor_split(split) {
+            continue;
+        }
+        let base = format!("/splits/{index}");
+        if split.selection_eligible == Some(true) {
+            findings.push(error(
+                "E_ANCHOR_SELECTABLE",
+                &base,
+                format!(
+                    "anchor split `{}` cannot be selection_eligible; anchors must stay out of candidate selection",
+                    split.split_id
+                ),
+            ));
+        }
+        if split.feeds_mutation_feedback == Some(true) {
+            findings.push(error(
+                "E_ANCHOR_FEEDS_FEEDBACK",
+                &base,
+                format!(
+                    "anchor split `{}` cannot feed mutation feedback; anchors must stay independent of the mutation loop",
+                    split.split_id
+                ),
+            ));
+        }
+    }
+}
+
+/// Result of checking an optional `anchor` object: the public summary plus the
+/// caps it contributes to `effective_grade`.
+struct AnchorOutcome {
+    report: AnchorReport,
+    caps: Vec<CapReport>,
+}
+
+/// A C2+ improvement declaration is expected to carry anchor evidence; without
+/// it the checker only warns in this slice.
+fn declares_c2_or_higher(grade: Grade) -> bool {
+    matches!(grade, Grade::C(level) if level >= 2)
+}
+
+fn anchor_warning(
+    claim: &Claim,
+    findings: &mut Vec<Finding>,
+    seen_warning: &mut bool,
+    code: &str,
+    path: &str,
+    message: String,
+) {
+    *seen_warning = true;
+    // Diagnostic claims never receive a C-chain anchor cap, so a message that
+    // says "capped at C1/C2" would overstate what the checker applied.
+    let message = if claim.family == ClaimFamily::Improvement {
+        message
+    } else {
+        format!("{message}; C cap not applied to diagnostic claims (scope only)")
+    };
+    findings.push(warning(code, path, message));
+}
+
+fn anchor_error(
+    findings: &mut Vec<Finding>,
+    seen_error: &mut bool,
+    code: &str,
+    path: &str,
+    message: String,
+) {
+    *seen_error = true;
+    findings.push(error(code, path, message));
+}
+
+/// Record one anchor cap at most once per dimension. A C-chain cap is skipped
+/// for diagnostic claims (their `caps[]` must not contain C caps); a
+/// family-neutral `REJECT` always applies.
+fn push_anchor_cap(
+    claim: &Claim,
+    caps: &mut Vec<CapReport>,
+    applied: &mut Vec<String>,
+    dimension: &str,
+    grade: &str,
+    reason: String,
+) {
+    if claim.family != ClaimFamily::Improvement && grade != "REJECT" {
+        return;
+    }
+    if applied.iter().any(|existing| existing == dimension) {
+        return;
+    }
+    applied.push(dimension.to_string());
+    caps.push(cap(dimension, grade, reason));
+}
+
+/// Opt-in S2 anchor checks. Every threshold (`min_anchor_n`, `margin_pp`,
+/// `method`, `rule`, `regression_events`) comes from the claim; the checker
+/// hard-codes none of 5/10/29/59. When the `anchor` object is absent, a C2+
+/// improvement claim only gets `W_ANCHOR_NOT_MODELED` and its grade is
+/// unchanged.
+fn check_anchor(claim: &Claim, findings: &mut Vec<Finding>) -> Option<AnchorOutcome> {
+    let Some(anchor) = claim.anchor.as_ref() else {
+        if claim.family == ClaimFamily::Improvement && declares_c2_or_higher(claim.declared_grade) {
+            findings.push(warning(
+                "W_ANCHOR_NOT_MODELED",
+                "/anchor",
+                "declared_grade is C2+ but the claim carries no anchor object; S2 anchor coverage, freeze, provenance, exposure, disjointness, single-arm and non-inferiority checks are opt-in in this slice, so effective_grade is unchanged and the anchor evidence remains unverified",
+            ));
+        }
+        return None;
+    };
+
+    let non_inferiority = &anchor.non_inferiority;
+    let mut caps = Vec::new();
+    let mut applied = Vec::new();
+    let mut seen_error = false;
+    let mut seen_warning = false;
+
+    // 1. Every split_ref must resolve to an anchor split; coverage is the sum
+    // of the referenced splits' measured_n.
+    let mut count = 0usize;
+    for (index, reference) in anchor.split_refs.iter().enumerate() {
+        let resolved = claim
+            .splits
+            .iter()
+            .position(|split| split.split_id == *reference)
+            .filter(|split_index| is_anchor_split(&claim.splits[*split_index]));
+        match resolved {
+            Some(split_index) => {
+                count = count.saturating_add(claim.splits[split_index].measured_n);
+            }
+            None => anchor_error(
+                findings,
+                &mut seen_error,
+                "E_ANCHOR_SPLIT_REF",
+                &format!("/anchor/split_refs/{index}"),
+                format!(
+                    "anchor.split_refs[{index}] `{reference}` does not resolve to an anchor split; refs must name role=anchor, or sealed/confirmation with execution_role=anchor"
+                ),
+            ),
+        }
+    }
+
+    // 2. Coverage against the claim's own min_anchor_n. An underpowered anchor
+    // is a cap, never a REJECT, so a claim can still report direction-only
+    // evidence.
+    if count < non_inferiority.min_anchor_n {
+        anchor_warning(
+            claim,
+            findings,
+            &mut seen_warning,
+            "W_ANCHOR_UNDERPOWERED",
+            "/anchor/non_inferiority/min_anchor_n",
+            format!(
+                "anchor coverage is {count} measured task(s) across split_refs, below the claim's min_anchor_n={}; capped at C1 (not REJECT)",
+                non_inferiority.min_anchor_n
+            ),
+        );
+        push_anchor_cap(
+            claim,
+            &mut caps,
+            &mut applied,
+            "anchor.underpowered",
+            "C1",
+            format!(
+                "anchor coverage {count} is below the claim's min_anchor_n={}; capped at C1 without rejecting the claim",
+                non_inferiority.min_anchor_n
+            ),
+        );
+    }
+
+    // 3. Split-level anchor evidence.
+    for (index, split) in claim.splits.iter().enumerate() {
+        if !is_anchor_split(split) {
+            continue;
+        }
+        let base = format!("/splits/{index}");
+
+        // A declared task set cannot be smaller than what was measured from
+        // it. `task_count=0` stays unspecified so an absent field and an
+        // explicit default keep the same digest.
+        if split.task_count > 0
+            && (split.measured_n > split.task_count
+                || split.task_count < split.measured_n.saturating_add(split.same_code_count))
+        {
+            anchor_error(
+                findings,
+                &mut seen_error,
+                "E_ANCHOR_TASK_COUNT",
+                &format!("{base}/task_count"),
+                format!(
+                    "anchor split `{}` declares task_count={} but measured_n={} and same_code_count={}; task_count must cover measured_n + same_code_count",
+                    split.split_id, split.task_count, split.measured_n, split.same_code_count
+                ),
+            );
+        }
+
+        let mut freeze_problems = Vec::new();
+        if split.freeze_state != FreezeState::Frozen {
+            freeze_problems.push("freeze_state is not frozen".to_string());
+        }
+        match &split.frozen_at {
+            Some(frozen_at) => {
+                if let (Some(frozen), Some(measured)) =
+                    (parse_date(frozen_at), parse_date(&claim.measured_at))
+                    && frozen > measured
+                {
+                    freeze_problems.push(format!(
+                        "frozen_at {frozen_at} is after measured_at {}",
+                        claim.measured_at
+                    ));
+                }
+            }
+            None => freeze_problems.push("frozen_at is missing".to_string()),
+        }
+        match &split.freeze_receipt {
+            Some(receipt) => {
+                if let (Some(recorded), Some(measured)) = (
+                    parse_date(&receipt.recorded_at),
+                    parse_date(&claim.measured_at),
+                ) && recorded > measured
+                {
+                    freeze_problems.push(format!(
+                        "freeze_receipt.recorded_at {} is after measured_at {}",
+                        receipt.recorded_at, claim.measured_at
+                    ));
+                }
+            }
+            None => freeze_problems.push("freeze_receipt is missing".to_string()),
+        }
+        if !freeze_problems.is_empty() {
+            let detail = freeze_problems.join("; ");
+            anchor_warning(
+                claim,
+                findings,
+                &mut seen_warning,
+                "W_ANCHOR_UNFROZEN",
+                &base,
+                format!(
+                    "anchor split `{}` is not frozen evidence: {detail}; capped at C1",
+                    split.split_id
+                ),
+            );
+            push_anchor_cap(
+                claim,
+                &mut caps,
+                &mut applied,
+                "anchor.freeze",
+                "C1",
+                format!(
+                    "anchor split `{}` fails the freeze check ({detail}); capped at C1",
+                    split.split_id
+                ),
+            );
+        }
+
+        if split.same_code_count > 0 {
+            anchor_warning(
+                claim,
+                findings,
+                &mut seen_warning,
+                "W_ANCHOR_SAME_CODE",
+                &format!("{base}/same_code_count"),
+                format!(
+                    "anchor split `{}` has same_code_count={}; same-code baseline/candidate pairs are mechanism-only evidence; capped at C1 with scope=mechanism_only",
+                    split.split_id, split.same_code_count
+                ),
+            );
+            push_anchor_cap(
+                claim,
+                &mut caps,
+                &mut applied,
+                "anchor.same_code",
+                "C1",
+                format!(
+                    "anchor split `{}` has same_code_count={}; capped at C1 with scope=mechanism_only",
+                    split.split_id, split.same_code_count
+                ),
+            );
+        }
+
+        match split.provenance_class {
+            ProvenanceClass::Synthetic => {
+                anchor_warning(
+                    claim,
+                    findings,
+                    &mut seen_warning,
+                    "W_ANCHOR_SYNTHETIC",
+                    &format!("{base}/provenance_class"),
+                    format!(
+                        "anchor split `{}` is provenance_class=synthetic; capped at C1 with scope=mechanism_only",
+                        split.split_id
+                    ),
+                );
+                push_anchor_cap(
+                    claim,
+                    &mut caps,
+                    &mut applied,
+                    "anchor.synthetic",
+                    "C1",
+                    format!(
+                        "anchor split `{}` is provenance_class=synthetic; capped at C1 with scope=mechanism_only",
+                        split.split_id
+                    ),
+                );
+            }
+            ProvenanceClass::PublicBenchmarkProxy => {
+                anchor_warning(
+                    claim,
+                    findings,
+                    &mut seen_warning,
+                    "W_ANCHOR_PROXY",
+                    &format!("{base}/provenance_class"),
+                    format!(
+                        "anchor split `{}` is provenance_class=public_benchmark_proxy; capped at C1 and restricted to direction_only",
+                        split.split_id
+                    ),
+                );
+                push_anchor_cap(
+                    claim,
+                    &mut caps,
+                    &mut applied,
+                    "anchor.proxy",
+                    "C1",
+                    format!(
+                        "anchor split `{}` is provenance_class=public_benchmark_proxy; capped at C1 with scope=direction_only",
+                        split.split_id
+                    ),
+                );
+            }
+            ProvenanceClass::RealTask => {}
+        }
+
+        if split.exposure_status != ExposureStatus::SealedRead {
+            anchor_warning(
+                claim,
+                findings,
+                &mut seen_warning,
+                "W_ANCHOR_EXPOSED",
+                &format!("{base}/exposure_status"),
+                format!(
+                    "anchor split `{}` has exposure_status={}, not sealed_read; an anchor read by gate/selection/feedback cannot support C2 and is capped at C1",
+                    split.split_id,
+                    split.exposure_status.as_str()
+                ),
+            );
+            push_anchor_cap(
+                claim,
+                &mut caps,
+                &mut applied,
+                "anchor.exposure",
+                "C1",
+                format!(
+                    "anchor split `{}` has exposure_status={}, not sealed_read; capped at C1",
+                    split.split_id,
+                    split.exposure_status.as_str()
+                ),
+            );
+        }
+
+        for (entry_index, entry) in split.disjoint_from.iter().enumerate() {
+            if entry.task_overlap_count == 0 {
+                continue;
+            }
+            let entry_path = format!("{base}/disjoint_from/{entry_index}");
+            let Some(target) = claim
+                .splits
+                .iter()
+                .find(|candidate| candidate.split_id == entry.split_id)
+            else {
+                anchor_warning(
+                    claim,
+                    findings,
+                    &mut seen_warning,
+                    "W_ANCHOR_DISJOINT_REF",
+                    &entry_path,
+                    format!(
+                        "anchor split `{}` declares task_overlap_count={} with `{}`, but no split with that id exists; the disjointness claim cannot be checked and is capped at C1",
+                        split.split_id, entry.task_overlap_count, entry.split_id
+                    ),
+                );
+                push_anchor_cap(
+                    claim,
+                    &mut caps,
+                    &mut applied,
+                    "anchor.overlap.unresolved",
+                    "C1",
+                    format!(
+                        "anchor split `{}` declares overlap with unknown split `{}`; capped at C1",
+                        split.split_id, entry.split_id
+                    ),
+                );
+                continue;
+            };
+            // A nested anchor set may share tasks with another anchor split.
+            if is_anchor_split(target) {
+                continue;
+            }
+            if entry.checked_digest != target.task_set_digest {
+                anchor_warning(
+                    claim,
+                    findings,
+                    &mut seen_warning,
+                    "W_ANCHOR_DISJOINT_STALE",
+                    &entry_path,
+                    format!(
+                        "anchor split `{}` declares overlap with split `{}` under checked_digest `{}`, but that split's task_set_digest is `{}`; the stale disjointness check is capped at C1",
+                        split.split_id,
+                        target.split_id,
+                        entry.checked_digest,
+                        target.task_set_digest
+                    ),
+                );
+                push_anchor_cap(
+                    claim,
+                    &mut caps,
+                    &mut applied,
+                    "anchor.overlap.stale",
+                    "C1",
+                    format!(
+                        "anchor split `{}` checked overlap against stale digest `{}` for split `{}`; capped at C1",
+                        split.split_id, entry.checked_digest, target.split_id
+                    ),
+                );
+            }
+            let (dimension, grade, role_label) = match target.role {
+                SplitRole::Gate => ("anchor.overlap.gate", "C1", "gate"),
+                SplitRole::Transfer => ("anchor.overlap.transfer", "C2", "transfer"),
+                SplitRole::Train => ("anchor.overlap.train", "C1", "train"),
+                SplitRole::Confirmation => ("anchor.overlap.confirmation", "C1", "confirmation"),
+                SplitRole::Sealed => ("anchor.overlap.sealed", "C1", "sealed"),
+                SplitRole::Anchor => continue,
+            };
+            anchor_warning(
+                claim,
+                findings,
+                &mut seen_warning,
+                "W_ANCHOR_OVERLAP",
+                &entry_path,
+                format!(
+                    "anchor split `{}` reports task_overlap_count={} with {role_label} split `{}` under checked_digest `{}`; the anchor is not task-disjoint and the claim is capped at {grade}",
+                    split.split_id, entry.task_overlap_count, target.split_id, entry.checked_digest
+                ),
+            );
+            push_anchor_cap(
+                claim,
+                &mut caps,
+                &mut applied,
+                dimension,
+                grade,
+                format!(
+                    "anchor split `{}` overlaps {role_label} split `{}` by {} task(s); capped at {grade}",
+                    split.split_id, target.split_id, entry.task_overlap_count
+                ),
+            );
+        }
+
+        // A shared task_set_digest is the same non-disjointness evidence even
+        // without a disjoint_from entry. Nested anchors may share a digest.
+        for (other_index, other) in claim.splits.iter().enumerate() {
+            if other_index == index || is_anchor_split(other) {
+                continue;
+            }
+            if other.task_set_digest != split.task_set_digest {
+                continue;
+            }
+            if split
+                .disjoint_from
+                .iter()
+                .any(|entry| entry.split_id == other.split_id && entry.task_overlap_count > 0)
+            {
+                continue;
+            }
+            let (dimension, grade, role_label) = match other.role {
+                SplitRole::Gate => ("anchor.overlap.gate", "C1", "gate"),
+                SplitRole::Transfer => ("anchor.overlap.transfer", "C2", "transfer"),
+                SplitRole::Train => ("anchor.overlap.train", "C1", "train"),
+                SplitRole::Confirmation => ("anchor.overlap.confirmation", "C1", "confirmation"),
+                SplitRole::Sealed => ("anchor.overlap.sealed", "C1", "sealed"),
+                SplitRole::Anchor => continue,
+            };
+            anchor_warning(
+                claim,
+                findings,
+                &mut seen_warning,
+                "W_ANCHOR_OVERLAP",
+                &base,
+                format!(
+                    "anchor split `{}` shares task_set_digest `{}` with {role_label} split `{}`; the anchor is not task-disjoint and the claim is capped at {grade}",
+                    split.split_id, split.task_set_digest, other.split_id
+                ),
+            );
+            push_anchor_cap(
+                claim,
+                &mut caps,
+                &mut applied,
+                dimension,
+                grade,
+                format!(
+                    "anchor split `{}` shares task_set_digest with {role_label} split `{}`; capped at {grade}",
+                    split.split_id, other.split_id
+                ),
+            );
+        }
+
+        let has_baseline = split.evaluation_points.contains(&EvaluationPoint::Baseline);
+        let has_candidate = split
+            .evaluation_points
+            .contains(&EvaluationPoint::Candidate);
+        if !(has_baseline && has_candidate) {
+            anchor_warning(
+                claim,
+                findings,
+                &mut seen_warning,
+                "W_ANCHOR_SINGLE_ARM",
+                &format!("{base}/evaluation_points"),
+                format!(
+                    "anchor split `{}` does not declare both baseline and candidate evaluation points; a single-arm anchor cannot measure regression and is capped at C1",
+                    split.split_id
+                ),
+            );
+            push_anchor_cap(
+                claim,
+                &mut caps,
+                &mut applied,
+                "anchor.single_arm",
+                "C1",
+                format!(
+                    "anchor split `{}` is single-arm (baseline={has_baseline}, candidate={has_candidate}); capped at C1",
+                    split.split_id
+                ),
+            );
+        }
+    }
+
+    // 4. Non-inferiority direction: delta is point_estimate_pp and positive
+    // means degradation. The allowed rule decides whether an upper bound above
+    // the margin is also a REJECT or only a C1/direction-only cap.
+    if non_inferiority.point_estimate_pp > non_inferiority.margin_pp {
+        anchor_error(
+            findings,
+            &mut seen_error,
+            "E_ANCHOR_REGRESSION",
+            "/anchor/non_inferiority/point_estimate_pp",
+            format!(
+                "point_estimate_pp={} exceeds margin_pp={} under direction=degradation_is_positive; rule={} rejects the claim",
+                non_inferiority.point_estimate_pp,
+                non_inferiority.margin_pp,
+                non_inferiority.rule.as_str()
+            ),
+        );
+        push_anchor_cap(
+            claim,
+            &mut caps,
+            &mut applied,
+            "anchor.regression",
+            "REJECT",
+            format!(
+                "point_estimate_pp={} exceeds margin_pp={}; the claim is REJECT",
+                non_inferiority.point_estimate_pp, non_inferiority.margin_pp
+            ),
+        );
+    } else if non_inferiority.upper_bound_pp > non_inferiority.margin_pp {
+        match non_inferiority.rule {
+            NonInferiorityRule::PointOnlyRejects => {
+                anchor_warning(
+                    claim,
+                    findings,
+                    &mut seen_warning,
+                    "W_ANCHOR_UPPER_ONLY",
+                    "/anchor/non_inferiority/upper_bound_pp",
+                    format!(
+                        "point_estimate_pp={} is within margin_pp={} but upper_bound_pp={} exceeds it; rule=point_only_rejects keeps the claim at C1/direction_only instead of REJECT",
+                        non_inferiority.point_estimate_pp,
+                        non_inferiority.margin_pp,
+                        non_inferiority.upper_bound_pp
+                    ),
+                );
+                push_anchor_cap(
+                    claim,
+                    &mut caps,
+                    &mut applied,
+                    "anchor.upper_bound",
+                    "C1",
+                    format!(
+                        "upper_bound_pp={} exceeds margin_pp={} while the point estimate stays within it; rule=point_only_rejects caps at C1 with scope=direction_only",
+                        non_inferiority.upper_bound_pp, non_inferiority.margin_pp
+                    ),
+                );
+            }
+            NonInferiorityRule::PointOrUpperRejects => {
+                anchor_error(
+                    findings,
+                    &mut seen_error,
+                    "E_ANCHOR_REGRESSION",
+                    "/anchor/non_inferiority/upper_bound_pp",
+                    format!(
+                        "upper_bound_pp={} exceeds margin_pp={}; rule=point_or_upper_rejects rejects the claim",
+                        non_inferiority.upper_bound_pp, non_inferiority.margin_pp
+                    ),
+                );
+                push_anchor_cap(
+                    claim,
+                    &mut caps,
+                    &mut applied,
+                    "anchor.regression",
+                    "REJECT",
+                    format!(
+                        "upper_bound_pp={} exceeds margin_pp={}; the claim is REJECT",
+                        non_inferiority.upper_bound_pp, non_inferiority.margin_pp
+                    ),
+                );
+            }
+        }
+    }
+
+    // 5. An exact zero-event upper bound cannot report more events than the
+    // anchor measured. TOST has no such requirement.
+    if non_inferiority.method == NonInferiorityMethod::ExactZeroEventUpper
+        && non_inferiority.regression_events > count
+    {
+        anchor_error(
+            findings,
+            &mut seen_error,
+            "E_ANCHOR_EVENTS",
+            "/anchor/non_inferiority/regression_events",
+            format!(
+                "method=exact_zero_event_upper requires regression_events <= anchor coverage {count}, got {}",
+                non_inferiority.regression_events
+            ),
+        );
+    }
+
+    let status = if seen_error {
+        "rejected"
+    } else if !applied.is_empty() {
+        "capped"
+    } else if seen_warning {
+        "warned"
+    } else {
+        "ok"
+    };
+
+    Some(AnchorOutcome {
+        report: AnchorReport {
+            count,
+            min_anchor_n: non_inferiority.min_anchor_n,
+            margin_pp: non_inferiority.margin_pp,
+            method: non_inferiority.method.as_str().to_string(),
+            rule: non_inferiority.rule.as_str().to_string(),
+            status: status.to_string(),
+            caps: applied,
+        },
+        caps,
+    })
 }
 
 fn check_impact_radius(claim: &Claim, findings: &mut Vec<Finding>) {
@@ -1688,11 +3270,55 @@ fn cap_findings(claim: &Claim) -> Vec<CapReport> {
             ));
         }
 
+        // An anchor must not share a task set with the train, confirmation or
+        // non-anchor sealed splits either; nested anchors may share a digest.
+        for (dimension, role) in [
+            ("splits.overlap.anchor_train", SplitRole::Train),
+            (
+                "splits.overlap.anchor_confirmation",
+                SplitRole::Confirmation,
+            ),
+            ("splits.overlap.anchor_sealed", SplitRole::Sealed),
+        ] {
+            if let Some((anchor, other)) = overlap_pair(&claim.splits, &is_anchor_split, &|split| {
+                !is_anchor_split(split) && split.role == role
+            }) {
+                caps.push(cap(
+                    dimension,
+                    "C1",
+                    format!(
+                        "anchor split `{}` and {} split `{}` share task_set_digest `{}`; capped at C1",
+                        anchor.split_id,
+                        role.as_str(),
+                        other.split_id,
+                        anchor.task_set_digest
+                    ),
+                ));
+            }
+        }
+
         if claim.change.recursion_degree == RecursionDegree::D1 && !claim.change.external_anchor {
             caps.push(cap(
                 "change.recursion_degree",
                 "C1",
                 "recursion_degree=d1 without external_anchor=true caps the claim at C1",
+            ));
+        }
+        // A d1 improvement claim without an owner one-shot ApprovalGrant is
+        // UnsupportedChangeClass. The parser already records the missing or
+        // non-one-shot grant as an error finding; the design also caps it at
+        // REJECT, so `effective_grade` cannot stay at the declared value.
+        let one_shot_grant = claim.change.approval_grant
+            && claim
+                .change
+                .approval_mode
+                .as_deref()
+                .is_none_or(|mode| mode == "one_shot");
+        if claim.change.recursion_degree == RecursionDegree::D1 && !one_shot_grant {
+            caps.push(cap(
+                "change.approval_grant",
+                "REJECT",
+                "recursion_degree=d1 without an owner one-shot ApprovalGrant is UnsupportedChangeClass; the claim is REJECT",
             ));
         }
     }
@@ -1890,6 +3516,10 @@ fn is_leap_year(year: u32) -> bool {
 
 /// SHA-256 of the already-normalized claim (known keys only, unknown fields
 /// ignored at every level, `change.external_anchor` defaulted to `false`).
+/// Lineage, split-flag and S2 anchor fields are serialized only when they
+/// differ from their semantic defaults, so a claim written before those fields
+/// existed keeps the same digest. Digests are comparable only under one
+/// canonicalization version.
 fn request_digest(normalized: &Value) -> String {
     let bytes = serde_json::to_vec(normalized).expect("normalized claim is serializable");
     let digest = Sha256::digest(&bytes);
@@ -1949,6 +3579,72 @@ fn normalize_claim(value: &Value) -> Value {
             normalized.insert(key.to_string(), project_object(value, keys));
         }
     }
+    // The anchor object is optional. Its absence and a JSON null are the same
+    // opt-in boundary and must not change a legacy claim's digest.
+    if let Some(anchor) = object.get("anchor").filter(|value| !value.is_null()) {
+        normalized.insert("anchor".to_string(), normalize_anchor(anchor));
+    }
+    Value::Object(normalized)
+}
+
+fn normalize_anchor(value: &Value) -> Value {
+    let Some(object) = value.as_object() else {
+        return value.clone();
+    };
+    let mut normalized = Map::new();
+    if let Some(refs) = object.get("split_refs") {
+        normalized.insert("split_refs".to_string(), refs.clone());
+    }
+    if let Some(non_inferiority) = object
+        .get("non_inferiority")
+        .filter(|value| !value.is_null())
+    {
+        normalized.insert(
+            "non_inferiority".to_string(),
+            normalize_non_inferiority(non_inferiority),
+        );
+    }
+    Value::Object(normalized)
+}
+
+/// Canonical form of `anchor.non_inferiority`: numeric threshold fields are
+/// re-serialized as numbers so `10` and `10.0` share a digest; `direction` is
+/// fixed and omitted; `regression_events=0` is the semantic default and is
+/// omitted.
+fn normalize_non_inferiority(value: &Value) -> Value {
+    let Some(object) = value.as_object() else {
+        return value.clone();
+    };
+    let mut normalized = Map::new();
+    if let Some(prereg) = object.get("prereg").filter(|value| !value.is_null()) {
+        normalized.insert(
+            "prereg".to_string(),
+            project_object(prereg, &["prereg_id", "prereg_digest", "frozen_at"]),
+        );
+    }
+    if let Some(min_anchor_n) = object.get("min_anchor_n").and_then(Value::as_u64) {
+        normalized.insert("min_anchor_n".to_string(), Value::from(min_anchor_n));
+    }
+    for key in [
+        "margin_pp",
+        "point_estimate_pp",
+        "upper_bound_pp",
+        "lower_bound_pp",
+    ] {
+        if let Some(number) = object.get(key).and_then(Value::as_f64) {
+            normalized.insert(key.to_string(), Value::from(number));
+        }
+    }
+    for key in ["method", "rule"] {
+        if let Some(text) = object.get(key).and_then(Value::as_str) {
+            normalized.insert(key.to_string(), Value::String(text.to_string()));
+        }
+    }
+    if let Some(events) = object.get("regression_events").and_then(Value::as_u64)
+        && events > 0
+    {
+        normalized.insert("regression_events".to_string(), Value::from(events));
+    }
     Value::Object(normalized)
 }
 
@@ -1994,6 +3690,24 @@ fn normalize_change(value: &Value) -> Value {
         Some(value) => value.clone(),
     };
     normalized.insert("external_anchor".to_string(), external_anchor);
+    // `generation` defaults to 0 and only a non-default value enters the
+    // canonical form. Omitting it when absent, null or explicit 0 therefore
+    // keeps "default" and "explicit default" on the same digest and leaves
+    // claims written before this field existed byte-for-byte stable.
+    // `parent_claim_id` is omitted when absent or null.
+    let generation = match object.get("generation").and_then(Value::as_u64) {
+        Some(value) if value > 0 && value <= MAX_GENERATION => Some(value),
+        _ => None,
+    };
+    if let Some(generation) = generation {
+        normalized.insert("generation".to_string(), Value::from(generation));
+    }
+    if let Some(parent) = object
+        .get("parent_claim_id")
+        .filter(|value| !value.is_null())
+    {
+        normalized.insert("parent_claim_id".to_string(), parent.clone());
+    }
     if let Some(grant) = object
         .get("approval_grant")
         .filter(|value| !value.is_null())
@@ -2031,10 +3745,149 @@ fn normalize_splits(value: &Value) -> Value {
                     projected.insert("execution_role".to_string(), role.clone());
                 }
                 copy_known(object, &mut projected, &["task_set_digest"]);
+                // Resolve both optional flags to their semantic defaults and
+                // serialize only non-default values, so "absent" and
+                // "explicit default" share a digest while claims written
+                // before these fields existed keep their previous digest.
+                // `selection_eligible` defaults to true only on `train`;
+                // every held-out/evaluation role and the anchor role default
+                // to false. `feeds_mutation_feedback` defaults to false.
+                let selection_default = object.get("role").and_then(Value::as_str) == Some("train");
+                let selection_eligible = match object.get("selection_eligible") {
+                    Some(Value::Bool(value)) => *value,
+                    _ => selection_default,
+                };
+                if selection_eligible != selection_default {
+                    projected.insert(
+                        "selection_eligible".to_string(),
+                        Value::Bool(selection_eligible),
+                    );
+                }
+                let feeds_mutation_feedback = matches!(
+                    object.get("feeds_mutation_feedback"),
+                    Some(Value::Bool(true))
+                );
+                if feeds_mutation_feedback {
+                    projected.insert("feeds_mutation_feedback".to_string(), Value::Bool(true));
+                }
+                // S2 anchor evidence. Every field is omitted at its semantic
+                // default so a claim written before these fields existed
+                // keeps its previous digest: integers default to 0,
+                // freeze_state to declared, provenance_class to real_task,
+                // exposure_status to not_exposed, and the two lists to empty.
+                for key in ["measured_n", "task_count", "same_code_count"] {
+                    if let Some(number) = object.get(key).and_then(Value::as_u64)
+                        && number > 0
+                    {
+                        projected.insert(key.to_string(), Value::from(number));
+                    }
+                }
+                if object.get("freeze_state").and_then(Value::as_str) == Some("frozen") {
+                    projected.insert(
+                        "freeze_state".to_string(),
+                        Value::String("frozen".to_string()),
+                    );
+                }
+                if let Some(frozen_at) = object.get("frozen_at").filter(|value| !value.is_null()) {
+                    projected.insert("frozen_at".to_string(), frozen_at.clone());
+                }
+                if let Some(receipt) = object
+                    .get("freeze_receipt")
+                    .filter(|value| !value.is_null())
+                {
+                    projected.insert(
+                        "freeze_receipt".to_string(),
+                        project_object(receipt, &["kind", "digest", "recorded_at"]),
+                    );
+                }
+                if let Some(provenance_class) =
+                    object.get("provenance_class").and_then(Value::as_str)
+                    && provenance_class != "real_task"
+                {
+                    projected.insert(
+                        "provenance_class".to_string(),
+                        Value::String(provenance_class.to_string()),
+                    );
+                }
+                if let Some(exposure_status) = object.get("exposure_status").and_then(Value::as_str)
+                    && exposure_status != "not_exposed"
+                {
+                    projected.insert(
+                        "exposure_status".to_string(),
+                        Value::String(exposure_status.to_string()),
+                    );
+                }
+                if let Some(disjoint_from) =
+                    object.get("disjoint_from").filter(|value| !value.is_null())
+                {
+                    let normalized = normalize_disjoint_from(disjoint_from);
+                    if normalized
+                        .as_array()
+                        .is_some_and(|entries| !entries.is_empty())
+                    {
+                        projected.insert("disjoint_from".to_string(), normalized);
+                    }
+                }
+                if let Some(points) = object
+                    .get("evaluation_points")
+                    .filter(|value| !value.is_null())
+                {
+                    let normalized = normalize_evaluation_points(points);
+                    if normalized
+                        .as_array()
+                        .is_some_and(|entries| !entries.is_empty())
+                    {
+                        projected.insert("evaluation_points".to_string(), normalized);
+                    }
+                }
                 Value::Object(projected)
             })
             .collect(),
     )
+}
+
+fn normalize_disjoint_from(value: &Value) -> Value {
+    let Some(items) = value.as_array() else {
+        return value.clone();
+    };
+    Value::Array(
+        items
+            .iter()
+            .map(|item| {
+                let Some(object) = item.as_object() else {
+                    return item.clone();
+                };
+                let mut projected = Map::new();
+                copy_known(object, &mut projected, &["split_id", "checked_digest"]);
+                // A zero overlap is the semantic default and is omitted, so an
+                // absent count and an explicit 0 share a digest.
+                if let Some(count) = object.get("task_overlap_count").and_then(Value::as_u64)
+                    && count > 0
+                {
+                    projected.insert("task_overlap_count".to_string(), Value::from(count));
+                }
+                Value::Object(projected)
+            })
+            .collect(),
+    )
+}
+
+/// Canonicalize `evaluation_points` in a fixed `baseline`, `candidate` order so
+/// input order never changes the digest.
+fn normalize_evaluation_points(value: &Value) -> Value {
+    let Some(items) = value.as_array() else {
+        return value.clone();
+    };
+    let mut points = Vec::new();
+    for candidate in [EvaluationPoint::Baseline, EvaluationPoint::Candidate] {
+        if items
+            .iter()
+            .any(|item| item.as_str() == Some(candidate.as_str()))
+        {
+            points.push(Value::String(candidate.as_str().to_string()));
+        }
+    }
+    Value::Array(points)
 }
 
 fn normalize_defeaters(value: &Value) -> Value {
@@ -2073,9 +3926,17 @@ fn caveats() -> Vec<String> {
             .to_string(),
         "C4 reserved/closed: RES-1 v0.1 keeps C4 reserved/closed; an improvement claim declaring C4 is E_C4_NOT_OPEN, and no C4 condition (multi-generation compounding, improver self-improvement, external anchor, independent reproduction) is modeled or assumed."
             .to_string(),
-        "ApprovalGrant shape only: a d1 improvement claim must carry change.approval_grant (owner, scope, max_uses, expires_at, rollback_ref) and a d1 without one is E_D1_NO_APPROVAL_GRANT; the grant's authenticity, its correspondence to a real M3 ApprovalGrant and the d2 R3 authorization are not verified."
+        "ApprovalGrant shape only: a d1 improvement claim must carry a one-shot change.approval_grant (owner, scope, max_uses, expires_at, rollback_ref; approval_mode absent or one_shot). A d1 without one, or with approval_mode other than one_shot, is E_D1_NO_APPROVAL_GRANT / E_D1_APPROVAL_MODE and also appends a change.approval_grant REJECT cap, so effective_grade becomes REJECT while valid stays false. The grant's authenticity, its correspondence to a real M3 ApprovalGrant and the d2 R3 authorization are not verified."
             .to_string(),
-        "full RES-1 cap matrix not implemented: only the dimensions in this checker are applied (profile, evidence_level, budget design/usage, verifier same_source/VQ/VI, split roles and digest overlap, recursion degree with impact_radius floors, diagnostic budget/anchor gates, C4 closed); judge authority, contamination, anchor regression thresholds, main-effect precision, horizon, safety gates, verification_budget and independent D2 recheck are not modeled."
+        "full RES-1 cap matrix not implemented: only the dimensions in this checker are applied (profile, evidence_level, budget design/usage, verifier same_source/VQ/VI, split roles and digest overlap, recursion degree with impact_radius floors, diagnostic budget/anchor gates, C4 closed); judge authority, contamination, anchor thresholds outside the opt-in anchor object, main-effect precision, horizon, safety gates, verification_budget and independent D2 recheck are not modeled."
+            .to_string(),
+        "lineage_parent_not_resolved=true: lineage identity is checked inside one claim only (generation defaults to 0 with a 1000000 maximum; generation>0 requires a non-blank parent_claim_id different from claim_id, and generation=0 must omit it). The parent claim is not loaded or resolved, so cross-claim lineage chains, cycles across generations and parent approval are not verified."
+            .to_string(),
+        "anchor_selection_checked=true: an anchor split (role=anchor, or execution_role=anchor on sealed/confirmation) defaults to selection_eligible=false and feeds_mutation_feedback=false, and an explicit true on either is an error. selection_eligible defaults to true only on role=train; gate, transfer, confirmation and sealed default to false. Non-anchor splits are not constrained on feeds_mutation_feedback in this round; actual selection policy, contamination and mutation-feedback routing are not modeled. Only non-default lineage/split-flag values enter request_digest, so claims written before these fields existed keep their previous digest."
+            .to_string(),
+        "anchor_checks_opt_in=true: anchor coverage, freeze, provenance, exposure, disjointness, single-arm and non-inferiority checks run only when the claim carries an optional anchor object. A C2+ improvement claim without one only gets W_ANCHOR_NOT_MODELED and keeps its declared grade, though independent caps (such as a missing anchor split role or a split digest overlap) can still lower the effective grade; this is the opt-in boundary until the owner signs the S2 thresholds. Per-split anchor evidence checks apply to every anchor split, while coverage sums only anchor.split_refs. Diagnostic claims never receive C-chain anchor caps; their anchor warnings say the C cap is not applied and only the family-neutral REJECT applies."
+            .to_string(),
+        "anchor_thresholds_from_claim=true: the checker hard-codes no 5/10/29/59 thresholds. min_anchor_n, margin_pp, method, rule and regression_events are echoed from anchor.non_inferiority, so the reported caps describe the claim's own preregistration; they are not owner-signed defaults, and valid=true is not a non-inferiority certificate."
             .to_string(),
     ]
 }

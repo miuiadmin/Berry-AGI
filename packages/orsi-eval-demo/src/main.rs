@@ -22,6 +22,8 @@ use orsi_eval_demo::model::{EvalReport, Split, SplitSummary};
 use orsi_eval_demo::provenance::Provenance;
 use orsi_eval_demo::real_smoke;
 use orsi_eval_demo::report_io;
+use orsi_eval_demo::res1_anchor_manifest;
+use orsi_eval_demo::res1_anchor_sim;
 use orsi_eval_demo::res1_check;
 use orsi_eval_demo::res1_plan;
 use orsi_eval_demo::selection_suite;
@@ -116,6 +118,20 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let res1_anchor_manifest = match path_flag(&args, "--res1-anchor-manifest") {
+        Ok(res1_anchor_manifest) => res1_anchor_manifest,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
+    let res1_anchor_sim = match path_flag(&args, "--res1-anchor-sim") {
+        Ok(res1_anchor_sim) => res1_anchor_sim,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::exit(2);
+        }
+    };
     let fetch_target = match directory_flag(&args, "--fetch-bfcl") {
         Ok(fetch_target) => fetch_target,
         Err(message) => {
@@ -176,6 +192,40 @@ fn main() {
             std::process::exit(2);
         }
         run_res1_plan(plan_path, json);
+        return;
+    }
+
+    if let Some(frame_path) = res1_anchor_manifest.as_deref() {
+        if let Some(conflict) = res1_anchor_manifest_conflict(&args) {
+            eprintln!(
+                "--res1-anchor-manifest cannot be combined with {conflict}; it only reads one local JSON anchor frame"
+            );
+            std::process::exit(2);
+        }
+        if let Some(extra) = res1_anchor_manifest_extra_positional(&args) {
+            eprintln!(
+                "--res1-anchor-manifest reads exactly one JSON anchor frame; unexpected positional argument `{extra}`"
+            );
+            std::process::exit(2);
+        }
+        run_res1_anchor_manifest(frame_path, json);
+        return;
+    }
+
+    if let Some(sim_path) = res1_anchor_sim.as_deref() {
+        if let Some(conflict) = res1_anchor_sim_conflict(&args) {
+            eprintln!(
+                "--res1-anchor-sim cannot be combined with {conflict}; it only reads one local JSON simulation request"
+            );
+            std::process::exit(2);
+        }
+        if let Some(extra) = res1_anchor_sim_extra_positional(&args) {
+            eprintln!(
+                "--res1-anchor-sim reads exactly one JSON simulation request; unexpected positional argument `{extra}`"
+            );
+            std::process::exit(2);
+        }
+        run_res1_anchor_sim(sim_path, json);
         return;
     }
 
@@ -1773,6 +1823,8 @@ const KNOWN_FLAGS: &[&str] = &[
     "--predictions",
     "--real",
     "--real-suite",
+    "--res1-anchor-manifest",
+    "--res1-anchor-sim",
     "--res1-check",
     "--res1-plan",
     "--run-all",
@@ -2266,6 +2318,24 @@ fn res1_check_conflict(args: &[String]) -> Option<&'static str> {
     })
 }
 
+/// `--res1-anchor-manifest` is a standalone read-only command. Only `--json`
+/// may accompany it; every other known flag would run a suite, write a file,
+/// fetch data or read a different report, so it is a usage error (exit 2).
+fn res1_anchor_manifest_conflict(args: &[String]) -> Option<&'static str> {
+    KNOWN_FLAGS.iter().copied().find(|&flag| {
+        flag != "--res1-anchor-manifest" && flag != "--json" && args.iter().any(|arg| arg == flag)
+    })
+}
+
+/// `--res1-anchor-sim` is a standalone read-only command. Only `--json` may
+/// accompany it; every other known flag would run a suite, write a file, fetch
+/// data or read a different report, so it is a usage error (exit 2).
+fn res1_anchor_sim_conflict(args: &[String]) -> Option<&'static str> {
+    KNOWN_FLAGS.iter().copied().find(|&flag| {
+        flag != "--res1-anchor-sim" && flag != "--json" && args.iter().any(|arg| arg == flag)
+    })
+}
+
 /// `--res1-check` takes exactly one path value and no positional arguments.
 fn res1_check_extra_positional(args: &[String]) -> Option<&str> {
     extra_positional_after(args, "--res1-check")
@@ -2277,6 +2347,18 @@ fn res1_check_extra_positional(args: &[String]) -> Option<&str> {
 /// only when it directly follows `--res1-plan`.
 fn res1_plan_extra_positional(args: &[String]) -> Option<&str> {
     extra_positional_after(args, "--res1-plan")
+}
+
+/// `--res1-anchor-manifest` takes exactly one path value and no positional
+/// arguments.
+fn res1_anchor_manifest_extra_positional(args: &[String]) -> Option<&str> {
+    extra_positional_after(args, "--res1-anchor-manifest")
+}
+
+/// `--res1-anchor-sim` takes exactly one path value and no positional
+/// arguments.
+fn res1_anchor_sim_extra_positional(args: &[String]) -> Option<&str> {
+    extra_positional_after(args, "--res1-anchor-sim")
 }
 
 fn extra_positional_after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
@@ -2344,6 +2426,108 @@ fn run_res1_check(path: &Path, json: bool) {
     if !report.valid {
         std::process::exit(1);
     }
+}
+
+fn run_res1_anchor_manifest(path: &Path, json: bool) {
+    let report = match res1_anchor_manifest::manifest_path(path) {
+        Ok(report) => report,
+        Err(error) => {
+            eprintln!("RES-1 anchor manifest failed: {error}");
+            std::process::exit(1);
+        }
+    };
+    if json {
+        print_json(&report);
+    } else {
+        print_res1_anchor_manifest(&report);
+    }
+    if report.manifests.iter().any(|manifest| !manifest.is_ok()) {
+        std::process::exit(1);
+    }
+}
+
+fn print_res1_anchor_manifest(report: &res1_anchor_manifest::ManifestReport) {
+    println!(
+        "RES-1 anchor manifest: {} ({})",
+        report.source, report.schema_version
+    );
+    println!(
+        "frame: {}; frame_digest: {}",
+        report.frame_id, report.frame_digest
+    );
+    for manifest in &report.manifests {
+        let families = if manifest.families.is_empty() {
+            "-".to_string()
+        } else {
+            manifest.families.join(",")
+        };
+        let overlaps = if manifest.disjointness.is_empty() {
+            "-".to_string()
+        } else {
+            manifest
+                .disjointness
+                .iter()
+                .map(|entry| format!("{}:{}", entry.split_id, entry.task_overlap_count))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        println!(
+            "n={} status={} available={} families={} overlap={}",
+            manifest.n, manifest.status, manifest.available_n, families, overlaps
+        );
+    }
+    for caveat in &report.caveats {
+        println!("caveat: {caveat}");
+    }
+    println!();
+    println!(
+        "deterministic selection only: not a measurement, not a statistical proof, and not an owner signature"
+    );
+}
+
+fn run_res1_anchor_sim(path: &Path, json: bool) {
+    let report = match res1_anchor_sim::sim_path(path) {
+        Ok(report) => report,
+        Err(error) => {
+            eprintln!("RES-1 anchor simulation failed: {error}");
+            std::process::exit(1);
+        }
+    };
+    if json {
+        print_json(&report);
+    } else {
+        print_res1_anchor_sim(&report);
+    }
+}
+
+fn print_res1_anchor_sim(report: &res1_anchor_sim::SimReport) {
+    println!(
+        "RES-1 anchor simulation: {} ({})",
+        report.source, report.schema_version
+    );
+    println!("request_digest: {}", report.request_digest);
+    for cell in &report.cells {
+        println!(
+            "n={} delta={}pp rule={} model={} reject={:.4} c1={:.4} c2={:.4} mean_point={:.2}pp mean_upper={:.2}pp status={}",
+            cell.n,
+            cell.delta_pp,
+            cell.rule,
+            cell.model_id,
+            cell.reject_rate,
+            cell.c1_rate,
+            cell.c2_rate,
+            cell.mean_point_pp,
+            cell.mean_upper_pp,
+            cell.status
+        );
+    }
+    for caveat in &report.caveats {
+        println!("caveat: {caveat}");
+    }
+    println!();
+    println!(
+        "simulation of injected models only: not a measurement, not a power proof, and not an owner-signed threshold"
+    );
 }
 
 fn print_res1_check(report: &res1_check::CheckReport) {
