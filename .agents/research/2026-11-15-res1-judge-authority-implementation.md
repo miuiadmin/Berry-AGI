@@ -2,7 +2,7 @@
 
 Type: survey
 Status: current
-Updated: 2026-11-15
+Updated: 2026-11-16
 
 一句话说明：`--res1-check` 已按本文落地可选 `verifier.judge` 的机械检查——只读 `advisory_only` 与 `same_source`、只让它们进入 digest、advisory 违规产出 `E_JUDGE_AUTHORITY` 与家族中立 `judge.authority` REJECT、improvement 上 `same_source=true` 产出 `judge.same_source` C1，并保证无 judge 的旧 claim 的 digest/findings/caps/effective_grade 不变；`jvr` 与 judge calibration 的数值与状态语义仍待 owner 签署，本批不实现。
 
@@ -40,7 +40,7 @@ Updated: 2026-11-15
 
 - **J-11 judge 形状错误。** `judge` 非 object、`advisory_only`/`same_source` 非 bool 时是 typed `CheckError`，不产出报告，CLI exit 1。**设计已规定**：schema 要求 `judge` 为 object/null、两个字段为 bool（`res1-claim-1.schema.json:1213`–`1231`），且这与 `anchor` 的「null 当缺省、非对象是 typed error」解析范式一致（`res1_check.rs:1762`–`1771`）。
 
-- **J-12 `verifier_id`、`calibration_id` 与 calibration 内部字段。** 不读、不进 digest、不产生 finding/cap。**设计已规定**：checker 只读 checker 真正消费的语义字段；`calibration` 标 `pending_s2`，没有签署阈值（`res1-claim-1.schema.json` judge 的 `x-orsi-status`），把 calibration 内容写进 digest 只会制造无判据的冻结。
+- **J-12 `verifier_id`、`calibration_id` 与 calibration 内部字段。** checker 仍不把 `calibration` 内容当作判据；但 2026-11-16 的 digest identity hardening 已把 present 且非 null 的 `verifier_id`/`calibration_id` 投影进 `request_digest`（与 `approval_mode`、`grant_ref` 同批），所以“身份字段不进 digest”的旧说法已被取代。`calibration` 的 gold_set/metrics/thresholds 仍不进 digest、不产生 finding/cap；`calibration` 标 `pending_s2`，没有签署阈值（`res1-claim-1.schema.json` judge 的 `x-orsi-status`）。
 
 **严重度。** `judge.authority` 的 REJECT 在 C 链与 D 链都取 rank 6，`judge.same_source` 的 C1 在 improvement 取 rank 3、对 diagnostic 返回 `None` 被 `effective_grade` 忽略（`res1_check.rs:397`–`408`、`:3443`–`3458`）；因此前两个 REJECT 家族中立、后一个 C1 只对 improvement 生成。
 
@@ -54,7 +54,7 @@ Updated: 2026-11-15
 
 **2.4 cap 层。** 在 `cap_findings`（`res1_check.rs:3132`）里加两处：第一，家族中立区（与 d2 的 REJECT 同级，`res1_check.rs:3356` 附近、`if improvement` 块外）在 `advisory_only != Some(true)`，或 improvement claim 的 `same_source.is_none()` 时 push `cap("judge.authority", "REJECT", ...)`（advisory-only 违规家族中立；缺 `same_source` 只对 improvement 生效），reason 说明 advisory-only 违规/同源未报与「v0.1 judge 不得产生 verdict」；同一 claim 的多条 authority 违规只生成一条 `judge.authority` cap。第二，improvement 块内、紧邻 `verifier.same_source` 的 C1（`res1_check.rs:3167`–`3172`）加 `if claim.verifier.judge.is_some_and(|judge| judge.same_source == Some(true))`，push `cap("judge.same_source", "C1", ...)`；不得复用 `verifier.same_source` 维度，否则 golden 的 `cap()` 按 dimension 取第一条匹配（`tests/res1_golden.rs:153`–`159`）会把两台仪器的 cap 混成一条并隐藏另一条。
 
-**2.5 digest。** 把 `normalize_claim` 的固定 verifier 投影（`res1_check.rs:3557`）替换为 `normalize_verifier`：先 `copy_known` 复制 `vq_status`/`same_source`/`vi_level`，再在 `judge` 存在且非 null 时插入一个只含「存在且非 null」的 `advisory_only`/`same_source` 的 `judge` 对象；绝不写 `judge: null` 或默认 judge 对象。`serde_json` 未开 `preserve_order`（workspace `Cargo.toml:18` 只用默认 feature），`Map` 序列化按键排序，缺席时不新增键，所以无 judge 的旧 claim 的规范化 JSON 与 digest 逐字节不变；两条硬编码 pin 必须继续成立：checker 测试的 `0cf90557ad4d60fb2f82328b35773315a46214821f6db7ba9b739a859c01b0a8`（`tests/res1_check.rs:1952`–`1956`）与 fixture 的 `a1e0a3fc8fb3b6637bbb11e72ab5181c515542bc3dba4ce546dabe08b0fa9e80`（`tests/res1_schema.rs:35`–`37`）。不进 digest 的字段：`judge.calibration` 全部内容、`verifier_id`、`calibration_id`、`jvr`（本批不读）、judge 下 schema 未声明的键。显式 `judge: null` 与缺省同 digest（照 `execution_role` 的 null 约定与 anchor 的 present-only 投影，`res1_check.rs:3584`）；合规 judge 因 presence 与两个字段进入 digest，所以「合规 judge」与「无 judge」digest 不同，这是 present-only 投影的直接结果，需要写进 README 与测试。
+**2.5 digest。** 把 `normalize_claim` 的固定 verifier 投影（`res1_check.rs:3557`）替换为 `normalize_verifier`：先 `copy_known` 复制 `vq_status`/`same_source`/`vi_level`，再在 `judge` 存在且非 null 时插入一个只含「存在且非 null」的 `advisory_only`/`same_source` 的 `judge` 对象；绝不写 `judge: null` 或默认 judge 对象。`serde_json` 未开 `preserve_order`（workspace `Cargo.toml:18` 只用默认 feature），`Map` 序列化按键排序，缺席时不新增键，所以无 judge 的旧 claim 的规范化 JSON 与 digest 逐字节不变；两条硬编码 pin 必须继续成立：checker 测试的 `0cf90557ad4d60fb2f82328b35773315a46214821f6db7ba9b739a859c01b0a8`（`tests/res1_check.rs:1952`–`1956`）与 fixture 的 `a1e0a3fc8fb3b6637bbb11e72ab5181c515542bc3dba4ce546dabe08b0fa9e80`（`tests/res1_schema.rs:35`–`37`）。不进 digest 的字段：`judge.calibration` 全部内容、`jvr`（本批不读）、judge 下 schema 未声明的键；`verifier_id`/`calibration_id` 自 2026-11-16 起在 present 且非 null 时进入 digest。显式 `judge: null` 与缺省同 digest（照 `execution_role` 的 null 约定与 anchor 的 present-only 投影，`res1_check.rs:3584`）；合规 judge 因 presence 与两个字段进入 digest，所以「合规 judge」与「无 judge」digest 不同，这是 present-only 投影的直接结果，需要写进 README 与测试。
 
 **2.6 报告形状与旧 claim 兼容。** 不新增顶层报告段：`CheckReport` 的 CLI key 列表被精确断言为 13 个固定键（`tests/res1_check.rs:1384`–`1405`），judge 状态只通过 `caps`/`findings` 表达；若日后要回显 judge，必须是 `Option` 加 `skip_serializing_if = "Option::is_none"`（照 `re_grade`/`anchor`，`res1_check.rs:210`–`216`），并同批改该测试。不新增 caveat，只改 `res1_check.rs:3931` 那句把 judge authority 列为未建模的文案（`caveats.len()==10` 不变）。无 judge 的旧 claim 走「`None` → 不解析、不 finding、不 cap、不进 digest」路径，所有既有 pinned digest、findings 数与 caps 顺序保持不变；diagnostic claim 上 `judge.authority` 仍生效（家族中立），`judge.same_source` 不生成 C cap；新旧 claim 的 defeater `target_ref` 都按同一份规范化 claim 解析，新 claim 因此可寻址 `/verifier/judge/advisory_only`，旧 claim 行为不变。
 

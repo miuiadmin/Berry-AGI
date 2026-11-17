@@ -2,7 +2,7 @@
 
 Type: survey
 Status: current
-Updated: 2026-11-14
+Updated: 2026-11-16
 
 一句话说明：对 RES-1 设计、证据、S1/S2、pilot、代码与外部约束做一次全面 readiness 审查，结论是当前只能按 draft 做 Lite/C0-C1 的只读机械检查与可行性规划，不能产出任何 C2/C3/C4 证据，也不能声称 schema 已冻结或标准已生效；16 项 owner 决策 0 签署。
 
@@ -24,7 +24,7 @@ Updated: 2026-11-14
 
 ### 0.4 边界
 
-本文是 readiness 快照，不是 owner 签署，也不是实测报告。A1 `--res1-anchor-manifest` 已完成独立审查；manifest↔claim digest 契约已修（`other_splits[].task_set_digest` 原样回显为 `disjointness[].checked_digest`，`task_set_digest` 改为纯任务集身份，`selection_digest` 绑定 frame/n），测试 44 项。
+本文是 readiness 快照，不是 owner 签署，也不是实测报告。A1 `--res1-anchor-manifest` 已完成独立审查；manifest↔claim digest 契约已修（`other_splits[].task_set_digest` 原样回显为 `disjointness[].checked_digest`，`task_set_digest` 改为纯任务集身份，`selection_digest` 绑定 frame/n），测试 44 项。2026-11-16 只同步了 §2 S2 anchor 行的缺 anchor cap 描述；矩阵其余行、owner 决策计数（0/16）与测试计数仍是 2026-11-14 快照，当前行为见 [checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md) 与 [评测器 README](../../packages/orsi-eval-demo/README.md)。
 
 ## 1. 结论
 
@@ -45,7 +45,7 @@ Updated: 2026-11-14
 | `--res1-plan` | `res1-plan-2` 零事件上界、margin 反推 n、exact McNemar、TOST/非劣、Holm、ceiling；68 测试 | 源码自述与测试名静态核对；本轮未重跑 | 所有代入值是假设/规划算术，未接实测 σ_d/discordance | R1-3/R1-6/R1-9 未签；B1 未跑 | 只当 feasibility check；B1 实测且 owner 签署后才引用数值 |
 | `--res1-check` 机械子集 | profile/evidence_level cap、budget、verifier、split role/overlap、d1/d2、日期、re-grade、defeater 结构、anchor opt-in；115 测试 | caveat 明说完整 §3.3 矩阵未实现；本轮未重跑 | `valid=true` 只表示机械规则无 error；d1 缺 Grant 只发 error，不追加 REJECT cap | contamination、judge、verification_budget、C4、完整 schema 未建模 | 补 caveat 与 C2+ 是否绑定测量报告的规则；扩展 verification_budget；d1 缺 grant 改 REJECT cap |
 | S1 canonical schema | S1 决策包提出十项 canonical 与字段表；无 JSON Schema 文件（schema 目录不存在） | S1 自称所有字段在签署前只是 `D`；defeater 在设计稿无家 | profile、budget、role=anchor、verification_budget、contamination/judge、plan_ref、Grant、defeater 十项待签 | R1-2/R1-7/R1-8/R1-13/R1-15 未签；§3.7 示例与 checker 冲突 | owner 签 §1.2 十项；写唯一 JSON Schema；重写 §3.7 为可过 schema+checker 的 fixture |
-| S2 anchor | `res1-check` 的 opt-in anchor 覆盖/冻结/同码/provenance/exposure/disjoint/single-arm/回归；`res1-anchor-manifest` 确定性 manifest；44 测试 | 缺 anchor 只 warning、effective_grade 不变；manifest digest 可复算；manifest→claim→check 端到端通过 | 5/10/29/59、margin、point-only vs point-or-upper、单/双侧、direction 全部未签 | 仓内只有 4 family/6 toy anchor，无 59 条；外部任务源与许可未定；R1-3/R1-6 未签 | owner 选 A/B/C 与 rule；统一 §3.3/§3.4/§5.2/§10.5；跑 A1 12 个 manifest 实测 |
+| S2 anchor | `res1-check` 的 opt-in anchor 覆盖/冻结/同码/provenance/exposure/disjoint/single-arm/回归；`res1-anchor-manifest` 确定性 manifest；44 测试 | 缺 anchor 发 `W_ANCHOR_NOT_MODELED` 并 cap `anchor.not_modeled` C1（effective_grade=C1）；manifest digest 可复算；manifest→claim→check 端到端通过 | 5/10/29/59、margin、point-only vs point-or-upper、单/双侧、direction 全部未签 | 仓内只有 4 family/6 toy anchor，无 59 条；外部任务源与许可未定；R1-3/R1-6 未签 | owner 选 A/B/C 与 rule；统一 §3.3/§3.4/§5.2/§10.5；跑 A1 12 个 manifest 实测 |
 | contamination | 设计 §6.1 四字段与 §6.7 cap；S2 T-05..T-07 公式与 14/14+0/29、29/29+0/59 | checker caveat 明说未建模；T-05/T-06 逐字含 0.80/0.10、0.90/0.05 | canonical enum、type→probe、analysis unit、14/29、0.80/0.10、29/59、0.90/0.05 全部未签 | 无 known-positive/negative fixture 与数据许可；C3 需独立 operator，默认不可达 | 先跑 CT1 Stage 1 反恒真门；owner 冻结 enum/映射；再取得有许可的 known-negative |
 | judge/JVR | 无 judge 实现；checker 无 `jvr` 字段（0 次）；设计 §5.5–§5.7 的 VQ/VI/JVR 全为 `D` | checker 中 `jvr` 0 次；T-09 的 gate κ 标为休眠 | FAR/FRR 10%/15%、15%/20%、κ 0.60/0.45、五层各 10 对、pair 定义、freeze 信任来源 | 无第二/第三标注者；600 calls 成本与标注工时未估；judge 只能 advisory | 保持 advisory_only；先跑 J1 Stage 1 gold 与 T0/T1 冻结；采购标注者后再跑 Stage 2-3 |
 | verification floor/成本 | 设计 §8.1 字段表与 §8.4 cap；checker 只做 budget design_match bool + usage known/unknown；无 floor 实体表 | §8.1 `verification_units` 只有 runs/hours/USD/count（缺 tokens）；required_minimum/provided 只在散文 | 单位、cache 分账、price provenance、provided 语义、human_minutes vs human_review_hours 未冻结 | 无单元成本实测；BudgetAuthority 只 Tokens/WallMs，USD 为 Unaccounted | owner 签 R1-11/R1-15；先跑 VF1 Stage 1-3；再装 floor 表 |

@@ -111,7 +111,10 @@ fn has_cap(report: &res1_check::CheckReport, dimension: &str) -> bool {
     report.caps.iter().any(|entry| entry.dimension == dimension)
 }
 
-/// A mechanically valid C2 improvement claim with a gate and an anchor split.
+/// A C2-declared improvement claim with a gate and an anchor split, used to
+/// test the manifest -> claim contract. It intentionally omits
+/// `provenance_class`/`exposure_status`/`evaluation_points` and usually carries
+/// an overlap, so its effective grade is C1; it is not a C2 evidence fixture.
 /// `checked_digest` and `overlap` are copied from an anchor manifest entry; the
 /// anchor split's freeze evidence is copied from the same manifest's
 /// `freeze_receipt`, so a manifest round trip never trips `W_ANCHOR_UNFROZEN`.
@@ -1143,10 +1146,15 @@ fn anchor_checks_are_opt_in_and_do_not_run_without_anchor_object() {
         "anchor checks must not run without an anchor object: {:?}",
         report.findings
     );
+    // The per-split checks still do not run, but a C2/C3 declaration without
+    // the top-level anchor object is anchor-NOT_RUN and is capped at C1.
     assert_eq!(
-        report.effective_grade,
-        claim["declared_grade"].as_str().expect("declared grade"),
-        "opt-in anchor absence must not change the declared grade"
+        report.effective_grade, "C1",
+        "a C2 anchor claim without an anchor object must be capped at C1"
+    );
+    assert!(
+        has_cap(&report, "anchor.not_modeled"),
+        "opt-in anchor absence must record the anchor.not_modeled C1 cap"
     );
 }
 

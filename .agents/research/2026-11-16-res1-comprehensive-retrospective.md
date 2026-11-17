@@ -2,7 +2,7 @@
 
 Type: survey
 Status: current
-Updated: 2026-11-16
+Updated: 2026-11-17
 
 一句话说明：本报告复盘 2026-11-14 至 2026-11-15 两个提交里的 RES-1 工作，结论是四个只读工具与一份 draft schema 已落地、RES-1 相关测试 374 项，但 owner 签署 0/17、C2+ 生产证据为 0（C3 只有 mechanism_demo 原始 grade，不构成 C3 证据；C4 无证据）、C2-eligible real_task anchor 为 0，且机械 C2 与证据 C2 仍被混读；本报告只做复盘，不改代码、不签规则、不把 draft 写成标准。
 
@@ -48,7 +48,7 @@ Updated: 2026-11-16
 
 但「做成了工具」不等于「做成了证据」：owner 决策仍是 0/17 签署，C2+ 生产证据为 0（C3 只有 mechanism_demo 原始 grade，不构成 C3 证据；C4 无证据），C2-eligible 的 real_task anchor 为 0，judge 未校准且 JVR 延后，C3 的 sealed、contamination、verification_budget 与 canonical 字段仍未建模，schema 没有 JSON Schema 校验器，四个输出 schema 只存在于 Rust struct 与 README。
 
-最危险的错觉是「`valid=true` 或 `effective_grade=C2` 等于证据 C2」：checker 在 claim 不带 anchor 对象时只发 warning、`min_anchor_n` 完全由 claim 自报、`exact_zero_event_upper` 不要求零事件、`provenance_class` 缺省为 `real_task`、C3 的 sealed 与 verification_budget 从不读取；一份畸形 claim 可以输出 `valid=true`、`effective_grade=C3` 与退出 0。
+最危险的错觉是「`valid=true` 或 `effective_grade=C2` 等于证据 C2」：缺顶层 anchor 的 C2/C3 claim 已被 `anchor.not_modeled` cap 到 C1，`exact_zero_event_upper` 已要求 `regression_events=0`（正数报 `E_ANCHOR_EVENTS` 并 cap `anchor.method` C1），anchor split 缺 provenance 已被 `anchor.provenance_missing` cap 到 C1；仍成立的是 `min_anchor_n` 与阈值完全由 claim 自报（不强制 5/10/29/59）、C3 的 sealed/verification_budget/contamination 从不读取，且 `valid=true` 本身不是证据。一份规避了这些机械 cap 的 claim 仍可能输出高 grade；旧行为（缺 anchor 只 warning、exact 不要求零事件、provenance 缺省不 cap）只作 9a4e2b9 前快照。
 
 第二危险的是文档状态：至少 8 份 RES-1 相关 survey 仍标 `Status: current`，但仍在说 schema 不存在、checker 没有 judge/anchor、golden 未做、测试数是 988/827/116/21/7；HEAD 实际是 1,012/851/133/27/8，check-docs 默认面又不扫根 README 与 package README，漂移长期不可见。
 
@@ -151,6 +151,8 @@ manifest 的 `target_sizes`、`tasks`、`other_splits` 与 sim 的 `models`、`d
 
 ### 4.4 fail-open 清单
 
+以下清单是 `e245eaa..HEAD`（2026-11-14 至 2026-11-15）的快照，不是当前行为；四条已落地项与仍开放项见本节末尾的 Implementation status。
+
 anchor 是 opt-in：claim 没有顶层 `anchor` 对象时，C2+ improvement 只发 `W_ANCHOR_NOT_MODELED`，`effective_grade` 不变；零 anchor 证据的 claim 可以输出 `valid=true`、`effective_grade=C2`（`packages/orsi-eval-demo/src/res1_check.rs:2225`–`:2234`）。
 
 anchor 覆盖门槛完全取 claim 自带的 `min_anchor_n`：checker 不强制 5/10/29/59，也不与 `--res1-plan` 的 `required_n` 交叉核对；1 条 anchor 可以配 `min_anchor_n=1` 通过（解析 `packages/orsi-eval-demo/src/res1_check.rs:1904`–`:1909`，比较 `:2276`–`:2296`，阈值来源自述 `:4099`）。
@@ -176,6 +178,8 @@ C4 声明只报 `E_C4_NOT_OPEN`，不追加 cap；`valid=false` 与 `effective_g
 schema 与 checker 的 judge 条件不一致：checker 只对 improvement 要求 `judge.same_source`，schema 的 judge 对象对所有 family 都 required `[advisory_only, same_source]`；defeater 的 `evidence_refs` 在 schema 是 `minLength: 1`，checker 接受空字符串（checker `packages/orsi-eval-demo/src/res1_check.rs:1019`–`:1024`、`:3458`–`:3466`、`:3118`–`:3124`）。
 
 `request_digest` 没有 `canonicalization_version` 字段；跨 checker 版本的规范化变化会产生不可检测的 digest 漂移（`packages/orsi-eval-demo/src/res1_check.rs:3646`、`:3830`）。
+
+**Implementation status（2026-11-16）。** 本清单中的四条已在 `--res1-check` 落地 fail-closed 修复，设计语义未改：(1) C2/C3 improvement 缺顶层 `anchor` 对象不再保留 C2，而是保留 `W_ANCHOR_NOT_MODELED` 并追加 `anchor.not_modeled` C1；C4 不被该 cap 重新分类，仍只由 `E_C4_NOT_OPEN` 处理。(2) anchor split 缺省或 null 的 `provenance_class` 不再按宽松 `real_task` 放行，而是追加 `W_ANCHOR_PROVENANCE_MISSING` 与 `anchor.provenance_missing` C1；显式 `real_task` 不 cap 且与缺省同 digest，规范化与旧 digest 不变。(3) `method=exact_zero_event_upper` 现在要求 `regression_events=0`，正数（含不超过覆盖数）报 `E_ANCHOR_EVENTS` 并追加 `anchor.method` C1，`method=tost` 仍忽略该字段。(4) `request_digest` 增加 present-only/default-aware 身份投影：非默认 `approval_mode`、present 非 null 的 `verifier_id`/`calibration_id` 与 `grant_ref` 三键进入 digest，不含这些字段的旧 claim digest（`0cf90557…`、`a1e0a3fc…`）逐字节不变。§2/§4 的 1,012/851/133 是 `9a4e2b9` 快照；fail-closed 批次后 workspace 1,023、包内 862、`res1_check` 144，覆盖与机械加固后为 workspace 1,044、包内 883、`res1_check` 163（2026-11-16 实测），详见 [fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md) 与 [机械加固 note](../notes/implemented/architecture/2026-11-16-res1-mechanical-hardening.md)。仍维持 fail-open 或未签的项：anchor coverage 的嵌套 task-set 去重、按 events/count 重算 CP、`min_anchor_n` 5/10/29/59 与 T-03 读法、sealed/contamination/`verification_budget`/VQ-VI receipt、C4 前置条件、`canonicalization_version` 落点，以及 identity 投影的 J-12 口径确认；这些仍需 owner 签署或外部资源，不在本批机械修复内。
 
 ### 4.5 代码质量
 
@@ -286,11 +290,11 @@ McNemar/Holm 只用严格 `p<alpha`，报告 S-4 写 Holm 用 `p≤α/k`；当 a
 
 ### 6.3 证据语义
 
-`exact_zero_event_upper` 不要求零事件；测试 `anchor_exact_events_above_coverage_is_error` 断言 `regression_events=10`、`count=10` 时 `valid=true`（声明 C2，测试未单独断言 effective_grade），但该方法的真实上界是 100%。
+`exact_zero_event_upper` 现在要求 `regression_events=0`：任何正数（含恰好等于覆盖数的 10）报 `E_ANCHOR_EVENTS` 并 cap `anchor.method` C1；测试 `anchor_exact_events_above_coverage_is_error` 断言 11/10/1 三种事件数都 invalid 并 cap `anchor.method` C1，只有 11 分支断言 `anchor.status=rejected`，10 分支另断言 `effective_grade=C1`，1 分支只断言 invalid、`E_ANCHOR_EVENTS` 与 `anchor.method` C1。旧断言「`regression_events=10`、`count=10` 时 `valid=true`（声明 C2）」是 9a4e2b9 前快照。
 
 anchor coverage 是嵌套 `measured_n` 之和；引用 5 条和 29 条嵌套 anchor 会得 34，唯一任务仍是 29，足以过 `min_anchor_n=29`。
 
-`prereg.frozen_at` 只校验格式，不与 `measured_at` 比较；claim 可以先测 anchor、后写预注册日期。
+`prereg.frozen_at` 现在与 `measured_at` 比较：晚于即 `E_DATE_ORDER`（`valid=false`、无 cap），但删除顶层 `anchor` 会同时擦掉该 error，已在 caveat/README 披露并加回归 pin；改判仍归 R1-3。
 
 `freeze_receipt.digest` 不与 `task_set_digest`/`selection_digest` 比对；任意带日期的 receipt 可以满足任意 anchor split。
 
@@ -298,7 +302,7 @@ anchor coverage 是嵌套 `measured_n` 之和；引用 5 条和 29 条嵌套 anc
 
 VQ/VI cap 只是枚举算术：checker 不读 G5/G6、no-write/no-read、独立 verifier receipt；`visibility_receipt_digest` 可选且不读。`vq_status=ADMITTED`、`vi_level=VI2a` 与 `same_source=false` 三个字段即可到 C2。
 
-judge 只读 `advisory_only`/`same_source`；`calibration`、`verifier_id`、`calibration_id` 与 `jvr` 从不读取；judge 产生 verdict 或校准抬高 grade 不可机械检测。
+judge 只读 `advisory_only`/`same_source`；calibration 与 `jvr` 仍不读取；`verifier_id`/`calibration_id` 不参与 finding/cap，但 present 非 null 时先按 schema 校验形状并作为身份绑定进入 digest，因此「从不读取」不再成立；judge 产生 verdict 或校准抬高 grade 不可机械检测。
 
 ### 6.4 仿真语义
 

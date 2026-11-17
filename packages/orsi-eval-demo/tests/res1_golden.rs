@@ -458,8 +458,8 @@ fn golden_negative_vectors() {
             id: "negative_anchor_selectable",
             value: anchor_selectable,
             valid: false,
-            effective: "C2",
-            caps: &[("profile", "C3")],
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.not_modeled", "C1")],
             expect_error: Some(("E_ANCHOR_SELECTABLE", "/splits/1")),
         },
         ExpectCase {
@@ -608,6 +608,14 @@ fn golden_boundary_vectors() {
         },
     ]);
 
+    // Lite and a missing top-level anchor are two independent C1 caps. The
+    // anchor split keeps the declaration structurally satisfied so the vector
+    // isolates `profile` and `anchor.not_modeled` from `splits.roles`.
+    let mut profile_lite_c2_missing_anchor = claim();
+    profile_lite_c2_missing_anchor["profile"] = json!("lite");
+    profile_lite_c2_missing_anchor["declared_grade"] = json!("C2");
+    profile_lite_c2_missing_anchor["splits"] = c2_splits();
+
     let cases = [
         ExpectCase {
             id: "boundary_expires_equals_measured",
@@ -637,8 +645,8 @@ fn golden_boundary_vectors() {
             id: "boundary_anchor_flags_explicit_false",
             value: anchor_flags_explicit_false,
             valid: true,
-            effective: "C2",
-            caps: &[("profile", "C3")],
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.not_modeled", "C1")],
             expect_error: None,
         },
         ExpectCase {
@@ -653,8 +661,8 @@ fn golden_boundary_vectors() {
             id: "boundary_sealed_anchor_execution_role",
             value: sealed_anchor,
             valid: true,
-            effective: "C2",
-            caps: &[("profile", "C3")],
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.not_modeled", "C1")],
             expect_error: None,
         },
         ExpectCase {
@@ -697,12 +705,20 @@ fn golden_boundary_vectors() {
             caps: &[("profile", "C3"), ("splits.roles", "C1")],
             expect_error: None,
         },
+        ExpectCase {
+            id: "boundary_profile_lite_c2_missing_anchor",
+            value: profile_lite_c2_missing_anchor,
+            valid: true,
+            effective: "C1",
+            caps: &[("profile", "C1"), ("anchor.not_modeled", "C1")],
+            expect_error: None,
+        },
     ];
 
     assert_eq!(
         cases.len(),
-        11,
-        "boundary vector table must hold 11 vectors"
+        12,
+        "boundary vector table must hold 12 vectors"
     );
 
     for case in &cases {
@@ -777,12 +793,13 @@ fn golden_positive_vectors() {
     let mut lite_c1 = claim();
     lite_c1["profile"] = json!("lite");
 
-    // 2. Full at C2.
+    // 2. Full at C2 without a top-level anchor object: capped at C1.
     let mut full_c2 = claim();
     full_c2["declared_grade"] = json!("C2");
     full_c2["splits"] = c2_splits();
 
-    // 3. External at C3 with control/responsibility independence.
+    // 3. External at C3 with control/responsibility independence, but no
+    //    anchor object, so the fail-closed anchor rule caps it at C1.
     let mut external_c3 = claim();
     external_c3["profile"] = json!("external");
     external_c3["declared_grade"] = json!("C3");
@@ -888,16 +905,20 @@ fn golden_positive_vectors() {
             id: "positive_full_c2",
             value: full_c2,
             valid: true,
-            effective: "C2",
-            caps: &[("profile", "C3")],
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.not_modeled", "C1")],
             expect_error: None,
         },
         ExpectCase {
             id: "positive_external_c3",
             value: external_c3,
             valid: true,
-            effective: "C3",
-            caps: &[("profile", "C4"), ("verifier.vi_level", "C3")],
+            effective: "C1",
+            caps: &[
+                ("profile", "C4"),
+                ("verifier.vi_level", "C3"),
+                ("anchor.not_modeled", "C1"),
+            ],
             expect_error: None,
         },
         ExpectCase {
@@ -920,8 +941,8 @@ fn golden_positive_vectors() {
             id: "positive_canonical_v1_root",
             value: canonical_v1,
             valid: true,
-            effective: "C2",
-            caps: &[("profile", "C3")],
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.not_modeled", "C1")],
             expect_error: None,
         },
         ExpectCase {
@@ -936,16 +957,16 @@ fn golden_positive_vectors() {
             id: "positive_anchor_non_selectable",
             value: anchor_non_selectable,
             valid: true,
-            effective: "C2",
-            caps: &[("profile", "C3")],
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.not_modeled", "C1")],
             expect_error: None,
         },
         ExpectCase {
             id: "positive_regrade_c3_to_c2",
             value: regrade_c3_to_c2,
             valid: true,
-            effective: "C3",
-            caps: &[("profile", "C3")],
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.not_modeled", "C1")],
             expect_error: None,
         },
         ExpectCase {
@@ -960,8 +981,8 @@ fn golden_positive_vectors() {
             id: "positive_unknown_fields_ignored",
             value: unknown_fields.clone(),
             valid: true,
-            effective: "C2",
-            caps: &[("profile", "C3")],
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.not_modeled", "C1")],
             expect_error: None,
         },
         ExpectCase {
@@ -976,8 +997,12 @@ fn golden_positive_vectors() {
             id: "positive_full_c3",
             value: full_c3,
             valid: true,
-            effective: "C3",
-            caps: &[("profile", "C3"), ("verifier.vi_level", "C3")],
+            effective: "C1",
+            caps: &[
+                ("profile", "C3"),
+                ("verifier.vi_level", "C3"),
+                ("anchor.not_modeled", "C1"),
+            ],
             expect_error: None,
         },
         ExpectCase {
@@ -992,8 +1017,8 @@ fn golden_positive_vectors() {
             id: "positive_confirmation_anchor",
             value: confirmation_anchor,
             valid: true,
-            effective: "C2",
-            caps: &[("profile", "C3")],
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.not_modeled", "C1")],
             expect_error: None,
         },
     ];
@@ -1026,9 +1051,10 @@ fn golden_positive_vectors() {
                 let re_grade = report.re_grade.as_ref().expect("re_grade present");
                 assert_eq!(re_grade.status, "ok", "[{}]", case.id);
                 // `re_grade` records migration intent; the current claim still
-                // declares C3, so `effective_grade` stays C3 and the target C2
-                // is not applied to this claim.
-                assert_eq!(report.effective_grade, "C3", "[{}]", case.id);
+                // declares C3 without a top-level anchor object, so the
+                // fail-closed anchor rule caps it at C1 and the target C2 is
+                // not applied to this claim.
+                assert_eq!(report.effective_grade, "C1", "[{}]", case.id);
             }
             "positive_legal_defeater" => {
                 assert_eq!(report.defeater_summary.total, 1, "[{}]", case.id);
@@ -1086,13 +1112,22 @@ fn profile_claim(profile: &str, declared: &str) -> Value {
         "C0" | "REJECT" | "UNSCORED" => value["splits"] = json!([]),
         "C1" => value["splits"] = json!([split("gate", "digest-gate")]),
         "C2" => {
-            value["splits"] = c2_splits();
+            value["splits"] = json!([split("gate", "digest-gate"), golden_anchor_split()]);
+            value["anchor"] = golden_anchor_object(5);
             value["verifier"]["vi_level"] = json!("VI2a");
         }
-        "C3" | "C4" => {
+        "C3" => {
+            value["splits"] = json!([
+                split("gate", "digest-gate"),
+                golden_anchor_split(),
+                split("transfer", "digest-transfer"),
+            ]);
+            value["anchor"] = golden_anchor_object(5);
+            value["verifier"]["vi_level"] = json!("VI3");
+        }
+        "C4" => {
             value["splits"] = full_splits();
-            let vi = if declared == "C4" { "VI4" } else { "VI3" };
-            value["verifier"]["vi_level"] = json!(vi);
+            value["verifier"]["vi_level"] = json!("VI4");
         }
         "D0" | "D1" => value["splits"] = json!([]),
         _ => {}
@@ -1569,7 +1604,8 @@ fn golden_s2_anchor_vectors() {
     anchor_upper_only["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(9);
     anchor_upper_only["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(12);
 
-    // 5. Exact zero-event bound with events == coverage is allowed.
+    // 5. Exact zero-event bound: events == coverage is already an error under
+    //    the zero-event definition; only regression_events=0 is allowed.
     let mut anchor_exact_at_coverage = golden_anchor_claim();
     anchor_exact_at_coverage["anchor"]["non_inferiority"]["method"] =
         json!("exact_zero_event_upper");
@@ -1592,12 +1628,24 @@ fn golden_s2_anchor_vectors() {
     let mut anchor_synthetic = golden_anchor_claim();
     anchor_synthetic["splits"][1]["provenance_class"] = json!("synthetic");
 
-    // 10. A C2 claim without an anchor object only warns; the grade and the
-    //     report shape stay unchanged.
+    // 10. A C2 claim without an anchor object is NOT_RUN: the warning is kept
+    //     but the declaration is capped at C1.
     let mut anchor_not_modeled = claim();
     anchor_not_modeled["declared_grade"] = json!("C2");
     anchor_not_modeled["splits"] = c2_splits();
     anchor_not_modeled["verifier"]["vi_level"] = json!("VI2a");
+
+    // 10b. An anchor split without provenance_class cannot support C2.
+    let mut anchor_provenance_missing = golden_anchor_claim();
+    anchor_provenance_missing["splits"][1]
+        .as_object_mut()
+        .expect("anchor split object")
+        .remove("provenance_class");
+
+    // 10c. A single regression event invalidates exact_zero_event_upper.
+    let mut anchor_exact_one = golden_anchor_claim();
+    anchor_exact_one["anchor"]["non_inferiority"]["method"] = json!("exact_zero_event_upper");
+    anchor_exact_one["anchor"]["non_inferiority"]["regression_events"] = json!(1);
 
     // 11. A declared positive overlap with the train split caps at C1.
     let mut anchor_train_overlap = golden_anchor_claim();
@@ -1696,21 +1744,43 @@ fn golden_s2_anchor_vectors() {
         ExpectCase {
             id: "boundary_anchor_exact_events_at_coverage",
             value: anchor_exact_at_coverage,
-            valid: true,
-            effective: "C2",
-            caps: &[("profile", "C3")],
-            expect_error: None,
+            valid: false,
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.method", "C1")],
+            expect_error: Some((
+                "E_ANCHOR_EVENTS",
+                "/anchor/non_inferiority/regression_events",
+            )),
         },
         ExpectCase {
             id: "negative_anchor_exact_events_over",
             value: anchor_exact_over,
             valid: false,
-            effective: "C2",
-            caps: &[("profile", "C3")],
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.method", "C1")],
             expect_error: Some((
                 "E_ANCHOR_EVENTS",
                 "/anchor/non_inferiority/regression_events",
             )),
+        },
+        ExpectCase {
+            id: "negative_anchor_exact_events_one",
+            value: anchor_exact_one,
+            valid: false,
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.method", "C1")],
+            expect_error: Some((
+                "E_ANCHOR_EVENTS",
+                "/anchor/non_inferiority/regression_events",
+            )),
+        },
+        ExpectCase {
+            id: "negative_anchor_provenance_missing",
+            value: anchor_provenance_missing,
+            valid: true,
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.provenance_missing", "C1")],
+            expect_error: None,
         },
         ExpectCase {
             id: "negative_anchor_split_ref_gate",
@@ -1739,11 +1809,11 @@ fn golden_s2_anchor_vectors() {
             expect_error: None,
         },
         ExpectCase {
-            id: "positive_anchor_not_modeled_warns_only",
+            id: "positive_anchor_not_modeled_caps_c1",
             value: anchor_not_modeled,
             valid: true,
-            effective: "C2",
-            caps: &[("profile", "C3")],
+            effective: "C1",
+            caps: &[("profile", "C3"), ("anchor.not_modeled", "C1")],
             expect_error: None,
         },
         ExpectCase {
@@ -1798,8 +1868,8 @@ fn golden_s2_anchor_vectors() {
 
     assert_eq!(
         cases.len(),
-        15,
-        "S2 anchor vector table must hold 15 vectors"
+        17,
+        "S2 anchor vector table must hold 17 vectors"
     );
 
     for case in &cases {
@@ -1860,13 +1930,29 @@ fn golden_s2_anchor_vectors() {
             "negative_anchor_synthetic" => {
                 assert!(has_warning(&report, "W_ANCHOR_SYNTHETIC"), "[{}]", case.id);
             }
-            "positive_anchor_not_modeled_warns_only" => {
+            "positive_anchor_not_modeled_caps_c1" => {
                 assert!(
                     has_warning(&report, "W_ANCHOR_NOT_MODELED"),
                     "[{}]",
                     case.id
                 );
                 assert!(report.anchor.is_none(), "[{}]", case.id);
+            }
+            "negative_anchor_provenance_missing" => {
+                assert!(
+                    has_warning(&report, "W_ANCHOR_PROVENANCE_MISSING"),
+                    "[{}]",
+                    case.id
+                );
+            }
+            "boundary_anchor_exact_events_at_coverage" | "negative_anchor_exact_events_one" => {
+                assert!(has_error_code(&report, "E_ANCHOR_EVENTS"), "[{}]", case.id);
+                assert_eq!(
+                    report.anchor.as_ref().expect("anchor section").status,
+                    "rejected",
+                    "[{}]",
+                    case.id
+                );
             }
             "negative_anchor_train_overlap" | "negative_anchor_train_digest_overlap" => {
                 assert!(has_warning(&report, "W_ANCHOR_OVERLAP"), "[{}]", case.id);
@@ -1917,14 +2003,11 @@ fn golden_s2_anchor_vectors() {
 }
 
 /// A C2 claim for the judge vectors: the judge sits above an otherwise
-/// mechanically valid C2 envelope, so a compliant judge changes nothing and a
-/// judge cap is visible in `effective_grade`.
+/// mechanically valid C2 envelope (gate+anchor splits with an opt-in anchor
+/// object and explicit real_task provenance), so a compliant judge changes
+/// nothing and a judge cap is visible in `effective_grade`.
 fn judge_claim() -> Value {
-    let mut value = claim();
-    value["declared_grade"] = json!("C2");
-    value["verifier"]["vi_level"] = json!("VI2a");
-    value["splits"] = c2_splits();
-    value
+    golden_anchor_claim()
 }
 
 /// Minimal diagnostic D1 claim with one anchor split. Used to pin that the

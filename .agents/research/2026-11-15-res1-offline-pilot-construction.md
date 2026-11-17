@@ -2,7 +2,7 @@
 
 Type: survey
 Status: current
-Updated: 2026-11-15
+Updated: 2026-11-17
 
 一句话说明：把 S2 pilot 的四条离线线拆成 10 个可执行 artifact 构造计划，逐项给出数据源、许可证边界、步骤、样本量、阻塞与验收标准；所有计划都是 `D` 级待签提案，没有构造任何 fixture、gold set 或实测数据。
 
@@ -131,9 +131,9 @@ S2 pilot 设计已经给出 A1/B1/C1D1/CT1/J1/VF1 六张卡，但「怎么真的
 
 **验收。** `cp_upper` 在 k=0 等于 `1−alpha^(1/n)`、k=n 返回 1、k>0 二分收敛；`n_req` 单侧/双侧与公式一致；52+24 golden 全过；M2 的 50/25/5% 通过；M1/M2/M4 的 MC 与 exact 满足 3SE 或 CP 覆盖；没有把 MC 写成 power proof。
 
-**阻塞。** owner 未签 N、q/k、F/m、K、r、aggregation、anchor_selection、rule semantics 与 8 轴定义；pilot 的 n 集与 `ZERO_EVENT_SIZES` 不一致；T-03 的 point_or_upper 语义自相矛盾；`exact_zero_event_upper` 不强制 zero events，checker 不重算 upper。
+**阻塞。** owner 未签 N、q/k、F/m、K、r、aggregation、anchor_selection、rule semantics 与 8 轴定义；pilot 的 n 集与 `ZERO_EVENT_SIZES` 不一致；T-03 的 point_or_upper 语义自相矛盾；checker 已要求 `method=exact_zero_event_upper` 的 `regression_events=0` 并 cap `anchor.method` C1，但仍不按 events/count 重算 point 与 upper。
 
-**当前状态。** 工作树已新增 `--res1-anchor-sim`，现覆盖 M1 `independent`、M2 `fixed_k` 与 M3-M5 `family_clustered`/`single_disaster`/`run_noise`（76 项集成测试 + 14 项模块内测试；包内 851、workspace 1012 项测试通过；fmt/clippy/check-docs 通过；logic/integration 两轮 review 与最终 verify 均通过）。M3-M5 的生成过程、schema 与未签参数见 [RES-1 anchor 仿真 M3-M5](2026-11-15-res1-anchor-sim-m3-m5.md)。`point_or_upper_rejects` 只编码 S2 T-03 规则列的直译，并以 `point_or_upper_is_literal_t03_row` caveat 标明它不等于暂定 C1 读法；这不解决 owner 未签的语义矛盾。
+**当前状态。** 工作树已新增 `--res1-anchor-sim`，现覆盖 M1 `independent`、M2 `fixed_k` 与 M3-M5 `family_clustered`/`single_disaster`/`run_noise`（76 项集成测试 + 14 项模块内测试；包内 889、workspace 1,050 项测试（`--list` 计数；888/1,049 是 2026-11-17 机械项收尾后快照，883/1,044 是 2026-11-16 机械加固后快照）；fmt/clippy/check-docs 通过；logic/integration 两轮 review 与最终 verify 均通过）。M3-M5 的生成过程、schema 与未签参数见 [RES-1 anchor 仿真 M3-M5](2026-11-15-res1-anchor-sim-m3-m5.md)。`point_or_upper_rejects` 只编码 S2 T-03 规则列的直译，并以 `point_or_upper_is_literal_t03_row` caveat 标明它不等于暂定 C1 读法；这不解决 owner 未签的语义矛盾。
 
 ### 2.10 C1-D1-1：saved-prediction 端到端重放
 
@@ -182,7 +182,7 @@ S2 pilot 设计已经给出 A1/B1/C1D1/CT1/J1/VF1 六张卡，但「怎么真的
 - verification floor 无任何实测值；hands_on/elapsed/turnaround/unlisted_work 无操作定义；`human_minutes`/`human_review_hours` 与 sealed minutes/hours 字段漂移。
 - 无 PriceBook/计价器；M1 BudgetAuthority 只有 Tokens/WallMs；cache 单价可能拿不到，USD 只能 post_hoc。
 - C1 参数全为假设：无实测 q、k、family ICC、run-noise r、σ_d；M3-M5 的生成器已实现（`family_clustered`/`single_disaster`/`run_noise`），但 N/F/K/π/q/ρ/aggregation/anchor_selection 全部是 request 输入的未签参数，且没有实测数据。
-- C1 口径未定：8 轴无定义；pilot n 集与 `ZERO_EVENT_SIZES` 不一致；T-03 的 point_or_upper 语义自相矛盾；`exact_zero_event_upper` 不强制 zero events，checker 不重算 upper。
+- C1 口径未定：8 轴无定义；pilot n 集与 `ZERO_EVENT_SIZES` 不一致；T-03 的 point_or_upper 语义自相矛盾；checker 已要求 `method=exact_zero_event_upper` 的 `regression_events=0` 并 cap `anchor.method` C1，但仍不按 events/count 重算 point 与 upper。
 - C1-D1-1 需 59 条 anchor-eligible 任务与书面许可；D1 仍是 saved-prediction 注入，非真实 stochastic harness。
 - 参考项目许可证边界：ModularRSI 原创贡献 CC BY-NC 4.0；RSIGym CC BY-NC 4.0；Codex/Harness² Apache-2.0 但未做法务审查；不能复制代码或引入依赖。
 

@@ -55,12 +55,24 @@
 //!   cap, and a family-neutral REJECT for it is not owner-signed. A compliant
 //!   judge adds no finding and no cap and never changes `effective_grade`; the
 //!   checker cannot detect a judge-produced verdict or a calibration-driven
-//!   grade increase. `judge.calibration`, `verifier_id` and `calibration_id`
-//!   are never read. `jvr` is also unread in this batch: J-09 (the error/cap
-//!   level for a non-diagnostic JVR) is unsigned and would require a schema
-//!   change, so the design's v0.1 `diagnostic_only` rule is not enforced by
-//!   this checker here. Only the judge's presence and its two booleans enter
-//!   `request_digest`, so a claim without judge keeps its previous digest.
+//!   grade increase. `judge.calibration` contents never enter a finding, cap
+//!   or digest, and since 2026-11-17 the `judge` and `calibration` objects
+//!   reject unknown keys at parse time (typed error, no report); a present
+//!   non-null `calibration` must be an object, and its present non-null
+//!   `gold_set`/`metrics`/`thresholds` must be objects, matching the schema's
+//!   `[object, null]` types. `verifier_id`
+//!   and
+//!   `calibration_id` are not read for any finding or cap, but a present,
+//!   non-null value is projected into `request_digest` as an identity binding
+//!   and must match the schema shape first: `verifier_id` is a non-empty
+//!   string, `calibration_id` is any string (the schema sets no minLength), so
+//!   a wrong type or an empty `verifier_id` is a typed `InvalidClaim`.
+//!   `jvr` is also unread in this batch: J-09 (the error/cap level for a
+//!   non-diagnostic JVR) is unsigned and would require a schema change, so the
+//!   design's v0.1 `diagnostic_only` rule is not enforced by this checker
+//!   here. The judge's presence and its two booleans enter `request_digest`;
+//!   absent, null and default identity fields write no key, so a claim written
+//!   before those fields existed keeps its previous digest.
 //! - `splits`: a declared C1+ needs a `gate`; C2+ needs `gate` + `anchor`;
 //!   C3+ needs `gate` + `anchor` + `transfer`. A missing `gate` caps at
 //!   `UNSCORED`, a missing `anchor` at C1 and a missing `transfer` at C2,
@@ -82,7 +94,17 @@
 //!   `E_D1_NO_APPROVAL_GRANT` / `E_D1_APPROVAL_MODE`
 //!   (`UnsupportedChangeClass`) and also caps at `REJECT` on the
 //!   `change.approval_grant` dimension, so `effective_grade` becomes
-//!   `REJECT` while `valid` stays `false`. `d2`: `REJECT` (both families).
+//!   `REJECT` while `valid` stays `false`. Any present `approval_grant` is
+//!   shape-checked before the d1 rule: `approval_mode` must be one of the
+//!   schema's four enum values, `linkage` must be one of its three string
+//!   values or null, a present non-null `grant_ref` must be a
+//!   closed object with non-empty string `grant_id`/`grant_digest`/
+//!   `grant_version`, and the grant itself is closed over the schema's eight
+//!   keys; a violation is a typed `InvalidClaim` with no report. The
+//!   `verifier` object is likewise closed over its eight schema keys, so a
+//!   misspelled identity field (`approvalMode`, `verifierId`) is a typed
+//!   error instead of a silently ignored key.
+//!   `d2`: `REJECT` (both families).
 //!   `impact_radius` must
 //!   stay within the degree's range: `d0` allows R0/R1, `d1` needs at least
 //!   R2 and `d2` needs R3; a violation is `UnsupportedChangeClass`. `d1` on
@@ -108,10 +130,15 @@
 //! `lower_bound_pp <= point_estimate_pp <= upper_bound_pp`; a contradictory
 //! interval is a typed input error before the regression branches run. The
 //! checker never hard-codes 5/10/29/59: the thresholds are read from the
-//! claim. When the object is absent, a C2+
-//! improvement claim only receives `W_ANCHOR_NOT_MODELED` and its
-//! `effective_grade` is unchanged, so old claims keep their previous grade and
-//! digest.
+//! claim. When the object is absent, a C2/C3 improvement claim gets
+//! `W_ANCHOR_NOT_MODELED` and an `anchor.not_modeled` C1 cap because anchor
+//! evidence is NOT_RUN; C4 is not re-graded by this cap and stays closed by
+//! `E_C4_NOT_OPEN`, so old claims keep their previous grade and digest only
+//! when they are below C2/C3 or declare C4. An anchor split that omits
+//! `provenance_class` cannot support C2 and is capped at C1 with
+//! `W_ANCHOR_PROVENANCE_MISSING`; `method=exact_zero_event_upper` requires
+//! `regression_events=0` (a positive count is `E_ANCHOR_EVENTS` plus an
+//! `anchor.method` C1 cap), while `tost` ignores `regression_events`.
 //!
 //! Defeater semantics are structural only: fields, enums, duplicate ids,
 //! JSON Pointer syntax and resolution are checked, but defeaters never change
@@ -236,7 +263,10 @@ pub struct CheckReport {
 /// are echoed from the claim, never from checker constants. `status` is `ok`
 /// (clean), `warned` (non-error anchor findings without an applied C cap, e.g.
 /// on a diagnostic claim), `capped` (at least one anchor cap applied) or
-/// `rejected` (an anchor error such as `E_ANCHOR_REGRESSION`). `caps` lists the
+/// `rejected` (an anchor error such as `E_ANCHOR_REGRESSION`, or the
+/// anchor-scoped `E_DATE_ORDER` on
+/// `/anchor/non_inferiority/prereg/frozen_at`; that date-order error adds no
+/// cap, so `rejected` here does not imply a REJECT grade). `caps` lists the
 /// applied anchor cap dimensions in first-fire order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnchorReport {
@@ -800,6 +830,12 @@ struct NonInferiority {
     point_estimate_pp: f64,
     upper_bound_pp: f64,
     regression_events: usize,
+    /// `anchor.non_inferiority.prereg.frozen_at`, kept verbatim after the
+    /// shape check. `check_dates` compares it with the claim-level
+    /// `measured_at`: a preregistration frozen after measurement is an
+    /// `E_DATE_ORDER` error finding that sets `anchor.status=rejected`, but it
+    /// adds no cap and leaves the grade and digest unchanged.
+    prereg_frozen_at: String,
 }
 
 #[derive(Debug, Clone)]
@@ -822,7 +858,8 @@ struct Claim {
     verifier: Verifier,
     evidence_level: EvidenceLevel,
     /// Optional S2 anchor declaration. Absence is the opt-in boundary: no
-    /// anchor threshold checks run and a C2+ claim only gets a warning.
+    /// per-split anchor threshold checks run, and a C2/C3 improvement claim
+    /// keeps W_ANCHOR_NOT_MODELED plus an `anchor.not_modeled` C1 cap.
     anchor: Option<Anchor>,
 }
 
@@ -875,6 +912,11 @@ struct SplitEntry {
     freeze_receipt: Option<FreezeReceipt>,
     same_code_count: usize,
     provenance_class: ProvenanceClass,
+    /// True when `provenance_class` was written as a string. Absent and JSON
+    /// null both normalize to `RealTask` for the digest, but only an explicit
+    /// string records provenance: an anchor split without one cannot enter
+    /// C2+ and is capped at C1.
+    provenance_present: bool,
     exposure_status: ExposureStatus,
     disjoint_from: Vec<DisjointFrom>,
     evaluation_points: Vec<EvaluationPoint>,
@@ -898,8 +940,13 @@ struct Verifier {
 /// the checker reads exactly two signals: `advisory_only` (must be true) and
 /// `same_source` (must be reported). `Option<bool>` keeps the
 /// explicit-false/absent distinction that `optional_bool` would collapse into
-/// `false`. `judge.calibration`, `verifier_id` and `calibration_id` are not
-/// read and never enter the digest.
+/// `false`. `judge.calibration` contents do not feed findings, caps or the
+/// digest, but a non-null `judge`/`calibration` object rejects unknown keys at
+/// parse time (schema `unevaluatedProperties: false`), and `calibration` plus
+/// its `gold_set`/`metrics`/`thresholds` members are type-checked against the
+/// schema's `[object, null]` shape; `verifier_id` and
+/// `calibration_id` do not feed findings or caps, but present non-null values
+/// enter the digest as identity bindings (absent or null writes no key).
 #[derive(Debug, Clone, Copy)]
 struct Judge {
     advisory_only: Option<bool>,
@@ -1032,12 +1079,15 @@ fn check_value_with_path(
             "candidate_digest must differ from baseline_digest",
         ));
     }
-    check_dates(&claim, &mut findings);
+    // `check_dates` also reports whether its anchor-scoped prereg order check
+    // fired; `check_anchor` folds that flag into `anchor.status` so the anchor
+    // section cannot report `ok` while an error names a `/anchor/...` path.
+    let anchor_prereg_date_order_error = check_dates(&claim, &mut findings);
     check_lineage(&claim, &mut findings);
     check_anchor_selection(&claim, &mut findings);
     // S2 anchor thresholds are opt-in: the function returns `None` (and only
     // warns for a C2+ claim) when the claim has no `anchor` object.
-    let anchor_outcome = check_anchor(&claim, &mut findings);
+    let anchor_outcome = check_anchor(&claim, &mut findings, anchor_prereg_date_order_error);
 
     let has_re_grade = optional_present(value, "re_grade");
     let has_re_assessment = optional_present(value, "re_assessment");
@@ -1115,7 +1165,7 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
         });
     }
 
-    let claim_id = field_non_empty_string(path, object, "", "claim_id")?;
+    let claim_id = field_non_blank_string(path, object, "", "claim_id")?;
     let family = parse_field(path, object, "", "claim_family", ClaimFamily::parse)
         .map_err(|message| invalid(path, "/claim_family", message))?;
     let profile = parse_field(path, object, "", "profile", Profile::parse)
@@ -1128,8 +1178,8 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
         .map_err(|message| invalid(path, "/evidence_level", message))?;
 
     let change_object = field_object(path, object, "", "change")?;
-    let case_id = field_non_empty_string(path, change_object, "/change", "case_id")?;
-    debug_assert!(!case_id.is_empty());
+    let case_id = field_non_blank_string(path, change_object, "/change", "case_id")?;
+    debug_assert!(!is_blank_identity(&case_id));
     let baseline_digest =
         field_non_empty_string(path, change_object, "/change", "baseline_digest")?;
     let candidate_digest =
@@ -1186,13 +1236,33 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
     let parent_claim_id = optional_string(path, change_object, "/change", "parent_claim_id")?;
     let (approval_grant, approval_mode) = parse_approval_grant(path, change_object)?;
     let splits_value = field_array(path, object, "", "splits")?;
-    let mut splits = Vec::with_capacity(splits_value.len());
+    let mut splits: Vec<SplitEntry> = Vec::with_capacity(splits_value.len());
     for (index, item) in splits_value.iter().enumerate() {
         let base = format!("/splits/{index}");
         let split_object = item
             .as_object()
             .ok_or_else(|| invalid(path, &base, "each split must be a JSON object"))?;
-        let split_id = field_non_empty_string(path, split_object, &base, "split_id")?;
+        // `split_id` is an identity field: the active schema constrains it with
+        // `minLength: 1` + `pattern: "\\S"`, so whitespace-only values are a
+        // typed parse error rather than a valid report with a blank identity.
+        let split_id = field_non_blank_string(path, split_object, &base, "split_id")?;
+        // Duplicate split ids are a typed input error, matching the parse-layer
+        // convention for duplicate `anchor.split_refs` and `evaluation_points`.
+        // Downstream checks (`check_anchor`, overlap, coverage) resolve a split
+        // id with `position()` and would silently bind the first match, so the
+        // report could not name one duplicate unambiguously.
+        if let Some(first_index) = splits
+            .iter()
+            .position(|existing| existing.split_id == split_id)
+        {
+            return Err(invalid(
+                path,
+                &format!("{base}/split_id"),
+                format!(
+                    "duplicate split_id `{split_id}`; split_id must be unique (first used by /splits/{first_index})"
+                ),
+            ));
+        }
         let role = parse_field(path, split_object, &base, "role", SplitRole::parse)
             .map_err(|message| invalid(path, &format!("{base}/role"), message))?;
         let execution_role = match split_object.get("execution_role") {
@@ -1239,17 +1309,20 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
         let frozen_at = optional_date_string(path, split_object, &base, "frozen_at")?;
         let freeze_receipt = parse_freeze_receipt(path, split_object, &base)?;
         let same_code_count = optional_usize(path, split_object, &base, "same_code_count")?;
-        let provenance_class = match split_object.get("provenance_class") {
-            None | Some(Value::Null) => ProvenanceClass::RealTask,
-            Some(Value::String(raw)) => ProvenanceClass::parse(raw).ok_or_else(|| {
-                invalid(
-                    path,
-                    &format!("{base}/provenance_class"),
-                    format!(
-                        "unknown provenance_class `{raw}`; expected real_task, public_benchmark_proxy or synthetic"
-                    ),
-                )
-            })?,
+        let (provenance_class, provenance_present) = match split_object.get("provenance_class") {
+            None | Some(Value::Null) => (ProvenanceClass::RealTask, false),
+            Some(Value::String(raw)) => (
+                ProvenanceClass::parse(raw).ok_or_else(|| {
+                    invalid(
+                        path,
+                        &format!("{base}/provenance_class"),
+                        format!(
+                            "unknown provenance_class `{raw}`; expected real_task, public_benchmark_proxy or synthetic"
+                        ),
+                    )
+                })?,
+                true,
+            ),
             Some(_) => {
                 return Err(invalid(
                     path,
@@ -1293,6 +1366,7 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
             freeze_receipt,
             same_code_count,
             provenance_class,
+            provenance_present,
             exposure_status,
             disjoint_from,
             evaluation_points,
@@ -1330,7 +1404,54 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
         ViLevel::parse,
     )
     .map_err(|message| invalid(path, "/verifier/vi_level", message))?;
+    // `verifier_id` and `calibration_id` are optional identity bindings. A
+    // present, non-null value must match the schema shape: `verifier_id` is a
+    // non-empty string (minLength 1) and `calibration_id` is any string (the
+    // schema declares no minLength, so an empty calibration_id is legal).
+    match verifier_object.get("verifier_id") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(raw)) if !raw.is_empty() => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/verifier/verifier_id",
+                "verifier.verifier_id must be a non-empty string",
+            ));
+        }
+    }
+    match verifier_object.get("calibration_id") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/verifier/calibration_id",
+                "verifier.calibration_id must be a string",
+            ));
+        }
+    }
     let judge = parse_judge(path, verifier_object, "/verifier")?;
+    // `$defs/verifier` sets `unevaluatedProperties: false`. A misspelled
+    // identity key (`verifierId`, `calibrationId`) must be a typed error;
+    // silently dropping it would leave the claim valid with the same digest
+    // as one that never carried the identity binding.
+    const VERIFIER_KEYS: [&str; 8] = [
+        "vq_status",
+        "same_source",
+        "vi_level",
+        "verifier_id",
+        "jvr",
+        "calibration_id",
+        "visibility_receipt_digest",
+        "judge",
+    ];
+    reject_unknown_keys(
+        path,
+        verifier_object,
+        "/verifier",
+        "verifier",
+        &VERIFIER_KEYS,
+    )?;
 
     // `defeaters`, `re_grade` and `re_assessment` are optional and are checked
     // as findings in `check_defeaters`/`check_re_grade`/`check_re_assessment`.
@@ -1460,6 +1581,69 @@ fn field_non_empty_string(
             path,
             &pointer,
             format!("field `{key}` must be a non-empty string"),
+        ));
+    }
+    Ok(value)
+}
+
+/// ECMA-262 `\s`: WhiteSpace (TAB, VT, FF, SP, NBSP, ZWNBSP, and the Zs
+/// category) plus LineTerminator (LF, CR, LS, PS). U+0085 (NEL) is Unicode
+/// White_Space but not ECMA-262 whitespace, so it is deliberately excluded to
+/// match the active schema's `pattern: "\\S"` (JSON Schema regexes are
+/// ECMA-262). Rust's `char::is_whitespace` would disagree on both U+FEFF and
+/// U+0085.
+fn is_ecma_whitespace(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0009}'
+            | '\u{000A}'
+            | '\u{000B}'
+            | '\u{000C}'
+            | '\u{000D}'
+            | '\u{0020}'
+            | '\u{00A0}'
+            | '\u{1680}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202F}'
+            | '\u{205F}'
+            | '\u{3000}'
+            | '\u{FEFF}'
+    ) || ('\u{2000}'..='\u{200A}').contains(&c)
+}
+
+/// True when every character is ECMA-262 whitespace, i.e. the string has no
+/// content the schema's `pattern: "\\S"` would accept.
+fn is_blank_identity(value: &str) -> bool {
+    !value.chars().any(|c| !is_ecma_whitespace(c))
+}
+
+/// A string that must contain at least one character outside the ECMA-262 `\s`
+/// set. The active schema constrains `claim_id`, `change.case_id` and
+/// `splits[].split_id` with `pattern: "\\S"`, so this mirrors that set rather
+/// than Rust `str::trim`; U+FEFF (ZWNBSP) is rejected and U+0085 (NEL) is
+/// accepted exactly as the schema does. The original string is returned
+/// unchanged: surrounding spaces are legal and never trimmed, so an ID that
+/// carries them keeps its exact digest. The identity fields `claim_id`,
+/// `change.case_id` and `splits[].split_id` parse through this helper; the
+/// optional `parent_claim_id` shares `is_blank_identity` in the lineage check,
+/// while the schema's other minLength-only strings keep
+/// `field_non_empty_string`.
+fn field_non_blank_string(
+    path: &Path,
+    object: &Map<String, Value>,
+    base: &str,
+    key: &str,
+) -> Result<String, CheckError> {
+    let pointer = format!("{base}/{key}");
+    let value = field_string(path, object, base, key)?;
+    if is_blank_identity(&value) {
+        return Err(invalid(
+            path,
+            &pointer,
+            format!(
+                "field `{key}` must be a non-empty string containing a non-whitespace character"
+            ),
         ));
     }
     Ok(value)
@@ -1822,6 +2006,20 @@ fn parse_evaluation_points(
 /// the two consumed booleans keep their explicit/absent state so the checker
 /// can distinguish `advisory_only=false` (a violation) from a missing field
 /// (fail-closed) instead of collapsing both into `false`.
+///
+/// `$defs/verifier.properties.judge` and its `calibration` both set
+/// `unevaluatedProperties: false`, so a non-null judge object rejects unknown
+/// keys and a non-null calibration object rejects unknown keys below
+/// `gold_set`/`metrics`/`thresholds`. A misspelled extension key would otherwise
+/// be silently dropped. The schema types `calibration` as `[object, null]` and
+/// each of its three declared keys the same way, so a present non-null
+/// `calibration` must be an object and a present non-null
+/// `gold_set`/`metrics`/`thresholds` must be an object; any other shape is a
+/// typed error rather than a silently ignored value. `calibration` contents
+/// still do not feed findings, caps or the digest. Order is deliberate: the two
+/// known booleans are type-checked first, then judge-level unknown keys, then
+/// calibration-level unknown keys, then the calibration shape checks, so the
+/// existing `verifier` top-level rejection stays last.
 fn parse_judge(
     path: &Path,
     object: &Map<String, Value>,
@@ -1830,7 +2028,7 @@ fn parse_judge(
     let Some(raw) = object.get("judge").filter(|value| !value.is_null()) else {
         return Ok(None);
     };
-    let Some(judge) = raw.as_object() else {
+    let Some(judge_object) = raw.as_object() else {
         return Err(invalid(
             path,
             &format!("{base}/judge"),
@@ -1838,10 +2036,56 @@ fn parse_judge(
         ));
     };
     let judge_base = format!("{base}/judge");
-    Ok(Some(Judge {
-        advisory_only: optional_bool_value(path, judge, &judge_base, "advisory_only")?,
-        same_source: optional_bool_value(path, judge, &judge_base, "same_source")?,
-    }))
+    let judge = Judge {
+        advisory_only: optional_bool_value(path, judge_object, &judge_base, "advisory_only")?,
+        same_source: optional_bool_value(path, judge_object, &judge_base, "same_source")?,
+    };
+    const JUDGE_KEYS: [&str; 3] = ["advisory_only", "same_source", "calibration"];
+    reject_unknown_keys(
+        path,
+        judge_object,
+        &judge_base,
+        "verifier.judge",
+        &JUDGE_KEYS,
+    )?;
+    // A null calibration and an absent calibration are the same opt-in
+    // boundary. A present non-null calibration must be an object: the schema
+    // types it `[object, null]`, so a string/array/number is a typed shape
+    // error instead of a value the checker silently ignores. Inside the
+    // object, `gold_set`/`metrics`/`thresholds` are `[object, null]` too.
+    if let Some(raw_calibration) = judge_object
+        .get("calibration")
+        .filter(|value| !value.is_null())
+    {
+        let Some(calibration) = raw_calibration.as_object() else {
+            return Err(invalid(
+                path,
+                &format!("{judge_base}/calibration"),
+                "field `calibration` must be a JSON object or null",
+            ));
+        };
+        const CALIBRATION_KEYS: [&str; 3] = ["gold_set", "metrics", "thresholds"];
+        reject_unknown_keys(
+            path,
+            calibration,
+            &format!("{judge_base}/calibration"),
+            "verifier.judge.calibration",
+            &CALIBRATION_KEYS,
+        )?;
+        for key in CALIBRATION_KEYS {
+            match calibration.get(key) {
+                None | Some(Value::Null) | Some(Value::Object(_)) => {}
+                Some(_) => {
+                    return Err(invalid(
+                        path,
+                        &format!("{judge_base}/calibration/{key}"),
+                        format!("field `calibration.{key}` must be a JSON object or null"),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(Some(judge))
 }
 
 /// Parse the optional top-level `anchor` object. Shape, enum and range errors
@@ -1999,6 +2243,7 @@ fn parse_anchor(path: &Path, object: &Map<String, Value>) -> Result<Option<Ancho
             point_estimate_pp,
             upper_bound_pp,
             regression_events,
+            prereg_frozen_at,
         },
     }))
 }
@@ -2007,7 +2252,11 @@ fn parse_anchor(path: &Path, object: &Map<String, Value>) -> Result<Option<Ancho
 /// Returns `(false, None)` when absent; a present grant must be a complete,
 /// non-empty shape so a malformed grant cannot silently satisfy the d1
 /// requirement. The optional `approval_mode` is returned for the d1 one-shot
-/// rule: only an absent mode or `one_shot` satisfies the track.
+/// rule: only an absent mode or `one_shot` satisfies the track, while a value
+/// outside the schema's four-value enum is a typed input error at this layer.
+/// `grant_ref` is shape-checked by `parse_grant_ref`; a malformed reference is
+/// a typed error, not a grant that merely fails the d1 rule. The sibling
+/// `linkage` key is enum-checked only and stays out of the digest.
 fn parse_approval_grant(
     path: &Path,
     change: &Map<String, Value>,
@@ -2047,7 +2296,133 @@ fn parse_approval_grant(
         ));
     }
     let approval_mode = optional_string(path, grant, "/change/approval_grant", "approval_mode")?;
+    parse_grant_ref(path, grant)?;
+    // `linkage` is a sibling of `grant_ref`, not an inner key. This batch only
+    // checks its schema enum; it is not projected into `request_digest`.
+    match grant.get("linkage") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(linkage))
+            if matches!(
+                linkage.as_str(),
+                "dereferenced" | "self_attested" | "legacy_shape_only"
+            ) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/change/approval_grant/linkage",
+                "approval_grant.linkage must be dereferenced, self_attested, legacy_shape_only or null",
+            ));
+        }
+    }
+    if let Some(mode) = approval_mode.as_deref()
+        && !matches!(
+            mode,
+            "one_shot" | "allow_session" | "policy_amendment" | "standing_policy"
+        )
+    {
+        return Err(invalid(
+            path,
+            "/change/approval_grant/approval_mode",
+            format!(
+                "approval_grant.approval_mode `{mode}` is not one of one_shot, allow_session, policy_amendment or standing_policy"
+            ),
+        ));
+    }
+    // `$defs/approval_grant` sets `unevaluatedProperties: false`. Rejecting
+    // unknown keys closes the misspelling hole: `approvalMode` previously fell
+    // back to the `one_shot` default and could satisfy the d1 track, and a
+    // misspelled `grantRef` was silently kept out of the digest.
+    const APPROVAL_GRANT_KEYS: [&str; 8] = [
+        "owner",
+        "scope",
+        "rollback_ref",
+        "max_uses",
+        "expires_at",
+        "grant_ref",
+        "linkage",
+        "approval_mode",
+    ];
+    reject_unknown_keys(
+        path,
+        grant,
+        "/change/approval_grant",
+        "approval_grant",
+        &APPROVAL_GRANT_KEYS,
+    )?;
     Ok((true, approval_mode))
+}
+
+/// Shape-check the optional `change.approval_grant.grant_ref`. The schema makes
+/// it an object closed over `grant_id`, `grant_digest` and `grant_version`,
+/// each a string with minLength 1, so a present non-null value must be a
+/// non-empty closed object. Error order is deterministic: non-object first,
+/// then the schema's `required` order for missing keys and value shape, then
+/// the lexicographically first unknown key.
+fn parse_grant_ref(path: &Path, grant: &Map<String, Value>) -> Result<(), CheckError> {
+    const GRANT_REF: &str = "/change/approval_grant/grant_ref";
+    const REQUIRED: [&str; 3] = ["grant_id", "grant_digest", "grant_version"];
+    let Some(raw) = grant.get("grant_ref").filter(|value| !value.is_null()) else {
+        return Ok(());
+    };
+    let Some(grant_ref) = raw.as_object() else {
+        return Err(invalid(
+            path,
+            GRANT_REF,
+            "field `grant_ref` must be a JSON object",
+        ));
+    };
+    for key in REQUIRED {
+        match grant_ref.get(key) {
+            None => {
+                return Err(invalid(
+                    path,
+                    &format!("{GRANT_REF}/{key}"),
+                    format!("missing required field `{key}` in grant_ref"),
+                ));
+            }
+            Some(Value::String(text)) if !text.is_empty() => {}
+            Some(_) => {
+                return Err(invalid(
+                    path,
+                    &format!("{GRANT_REF}/{key}"),
+                    format!("grant_ref.{key} must be a non-empty string"),
+                ));
+            }
+        }
+    }
+    reject_unknown_keys(path, grant_ref, GRANT_REF, "grant_ref", &REQUIRED)?;
+    Ok(())
+}
+
+/// Reject the lexicographically first field outside `known`, for objects the
+/// schema declares with `unevaluatedProperties: false`. The reported path is
+/// an RFC 6901 JSON Pointer built from the escaped key, so an unknown key that
+/// itself contains `/` or `~` still yields a resolvable pointer.
+fn reject_unknown_keys(
+    path: &Path,
+    object: &Map<String, Value>,
+    base: &str,
+    name: &str,
+    known: &[&str],
+) -> Result<(), CheckError> {
+    if let Some(key) = object
+        .keys()
+        .filter(|key| !known.contains(&key.as_str()))
+        .min()
+    {
+        return Err(invalid(
+            path,
+            &format!("{base}/{}", escape_pointer_token(key)),
+            format!("unknown field `{key}` in {name}"),
+        ));
+    }
+    Ok(())
+}
+
+/// Escape one JSON Pointer reference token per RFC 6901: `~` becomes `~0` and
+/// `/` becomes `~1` (in that order).
+fn escape_pointer_token(token: &str) -> String {
+    token.replace('~', "~0").replace('/', "~1")
 }
 
 fn parse_field<T>(
@@ -2064,7 +2439,11 @@ fn parse_field<T>(
     parser(raw).ok_or_else(|| format!("unknown value `{raw}`"))
 }
 
-fn check_dates(claim: &Claim, findings: &mut Vec<Finding>) {
+/// Returns `true` when the anchor-scoped preregistration order check fired, so
+/// `check_anchor` can report `status=rejected` for an error whose path is
+/// under `/anchor/...`. The error still adds no cap and never changes the
+/// digest.
+fn check_dates(claim: &Claim, findings: &mut Vec<Finding>) -> bool {
     let measured = parse_date(&claim.measured_at);
     let expires = parse_date(&claim.expires_at);
     if measured.is_none() {
@@ -2090,6 +2469,27 @@ fn check_dates(claim: &Claim, findings: &mut Vec<Finding>) {
             "expires_at must be on or after measured_at",
         ));
     }
+    // Claim-level preregistration order: a preregistration frozen after the
+    // claim was measured cannot have bound the measurement. This reuses the
+    // claim date-order error (`E_DATE_ORDER`, valid=false) and adds no cap;
+    // the split-level `frozen_at`/`freeze_receipt` order stays a
+    // `W_ANCHOR_UNFROZEN` + `anchor.freeze` C1 cap in `check_anchor`. The
+    // returned flag only drives `anchor.status`; it does not cap or re-grade.
+    if let Some(anchor) = &claim.anchor
+        && let (Some(prereg), Some(measured)) = (
+            parse_date(&anchor.non_inferiority.prereg_frozen_at),
+            measured,
+        )
+        && prereg > measured
+    {
+        findings.push(error(
+            "E_DATE_ORDER",
+            "/anchor/non_inferiority/prereg/frozen_at",
+            "anchor.non_inferiority.prereg.frozen_at must be on or before measured_at",
+        ));
+        return true;
+    }
+    false
 }
 
 fn check_lineage(claim: &Claim, findings: &mut Vec<Finding>) {
@@ -2104,8 +2504,8 @@ fn check_lineage(claim: &Claim, findings: &mut Vec<Finding>) {
         return;
     }
     match claim.change.parent_claim_id.as_deref() {
-        Some(parent) if !parent.trim().is_empty() && parent != claim.claim_id => {}
-        Some(parent) if parent.trim().is_empty() => findings.push(error(
+        Some(parent) if !is_blank_identity(parent) && parent != claim.claim_id => {}
+        Some(parent) if is_blank_identity(parent) => findings.push(error(
             "E_LINEAGE_PARENT",
             "/change/parent_claim_id",
             "generation>0 requires a non-blank parent_claim_id",
@@ -2165,8 +2565,8 @@ struct AnchorOutcome {
     caps: Vec<CapReport>,
 }
 
-/// A C2+ improvement declaration is expected to carry anchor evidence; without
-/// it the checker only warns in this slice.
+/// A C2/C3 improvement declaration is expected to carry anchor evidence;
+/// without the top-level object the checker warns and caps the claim at C1.
 fn declares_c2_or_higher(grade: Grade) -> bool {
     matches!(grade, Grade::C(level) if level >= 2)
 }
@@ -2224,16 +2624,31 @@ fn push_anchor_cap(
 
 /// Opt-in S2 anchor checks. Every threshold (`min_anchor_n`, `margin_pp`,
 /// `method`, `rule`, `regression_events`) comes from the claim; the checker
-/// hard-codes none of 5/10/29/59. When the `anchor` object is absent, a C2+
-/// improvement claim only gets `W_ANCHOR_NOT_MODELED` and its grade is
-/// unchanged.
-fn check_anchor(claim: &Claim, findings: &mut Vec<Finding>) -> Option<AnchorOutcome> {
+/// hard-codes none of 5/10/29/59. When the `anchor` object is absent, a C2/C3
+/// improvement claim gets `W_ANCHOR_NOT_MODELED` and an `anchor.not_modeled`
+/// C1 cap (added in `cap_findings`); C4 is not re-graded by that cap.
+/// `anchor_prereg_date_order_error` is the flag returned by `check_dates`: an
+/// `E_DATE_ORDER` on `/anchor/non_inferiority/prereg/frozen_at` is reported by
+/// `check_anchor` as `status=rejected` even though it adds no cap, so the
+/// anchor summary never says `ok` while an error names an `/anchor/...` path.
+fn check_anchor(
+    claim: &Claim,
+    findings: &mut Vec<Finding>,
+    anchor_prereg_date_order_error: bool,
+) -> Option<AnchorOutcome> {
     let Some(anchor) = claim.anchor.as_ref() else {
         if claim.family == ClaimFamily::Improvement && declares_c2_or_higher(claim.declared_grade) {
+            let consequence = if matches!(claim.declared_grade, Grade::C(2) | Grade::C(3)) {
+                "the claim is capped at C1/direction-only (anchor.not_modeled) and the anchor evidence remains unverified"
+            } else {
+                "C4 stays closed by E_C4_NOT_OPEN, so this cap is not applied"
+            };
             findings.push(warning(
                 "W_ANCHOR_NOT_MODELED",
                 "/anchor",
-                "declared_grade is C2+ but the claim carries no anchor object; S2 anchor coverage, freeze, provenance, exposure, disjointness, single-arm and non-inferiority checks are opt-in in this slice, so effective_grade is unchanged and the anchor evidence remains unverified",
+                format!(
+                    "declared_grade is C2+ but the claim carries no anchor object; S2 anchor coverage, freeze, provenance, exposure, disjointness, single-arm and non-inferiority checks are opt-in in this slice and the anchor is NOT_RUN, so {consequence}"
+                ),
             ));
         }
         return None;
@@ -2404,6 +2819,35 @@ fn check_anchor(claim: &Claim, findings: &mut Vec<Finding>) -> Option<AnchorOutc
                 format!(
                     "anchor split `{}` has same_code_count={}; capped at C1 with scope=mechanism_only",
                     split.split_id, split.same_code_count
+                ),
+            );
+        }
+
+        // Provenance is required by design section 6.2: a score without a
+        // recorded provenance cannot enter C2+. Absent and JSON null both
+        // normalize to `real_task` for the digest, so presence is tracked
+        // separately and only an explicit provenance avoids this C1 cap.
+        if !split.provenance_present {
+            anchor_warning(
+                claim,
+                findings,
+                &mut seen_warning,
+                "W_ANCHOR_PROVENANCE_MISSING",
+                &format!("{base}/provenance_class"),
+                format!(
+                    "anchor split `{}` records no provenance_class; a score without recorded provenance cannot support C2 and is capped at C1",
+                    split.split_id
+                ),
+            );
+            push_anchor_cap(
+                claim,
+                &mut caps,
+                &mut applied,
+                "anchor.provenance_missing",
+                "C1",
+                format!(
+                    "anchor split `{}` omits provenance_class; capped at C1",
+                    split.split_id
                 ),
             );
         }
@@ -2743,24 +3187,49 @@ fn check_anchor(claim: &Claim, findings: &mut Vec<Finding>) -> Option<AnchorOutc
         }
     }
 
-    // 5. An exact zero-event upper bound cannot report more events than the
-    // anchor measured. TOST has no such requirement.
+    // 5. An exact zero-event upper bound is defined only on a zero-event
+    // sample: any positive `regression_events` (including one that stays
+    // within coverage) invalidates the method and caps C1. TOST has no such
+    // requirement. The checker never recomputes a CP from events/count.
     if non_inferiority.method == NonInferiorityMethod::ExactZeroEventUpper
-        && non_inferiority.regression_events > count
+        && non_inferiority.regression_events > 0
     {
+        let detail = if non_inferiority.regression_events > count {
+            format!(
+                "method=exact_zero_event_upper requires regression_events == 0 and at most anchor coverage {count}, got {}",
+                non_inferiority.regression_events
+            )
+        } else {
+            format!(
+                "method=exact_zero_event_upper is defined only on a zero-event sample; regression_events={} is positive and cannot support C2",
+                non_inferiority.regression_events
+            )
+        };
         anchor_error(
             findings,
             &mut seen_error,
             "E_ANCHOR_EVENTS",
             "/anchor/non_inferiority/regression_events",
+            detail,
+        );
+        push_anchor_cap(
+            claim,
+            &mut caps,
+            &mut applied,
+            "anchor.method",
+            "C1",
             format!(
-                "method=exact_zero_event_upper requires regression_events <= anchor coverage {count}, got {}",
+                "method=exact_zero_event_upper requires regression_events=0, got {}; capped at C1",
                 non_inferiority.regression_events
             ),
         );
     }
 
-    let status = if seen_error {
+    // `rejected` also covers the anchor-scoped `E_DATE_ORDER` from
+    // `check_dates`: the error's path is under `/anchor/...`, so reporting
+    // `ok` here would contradict the findings list. It still adds no cap, so
+    // `rejected` here does not by itself bound `effective_grade`.
+    let status = if seen_error || anchor_prereg_date_order_error {
         "rejected"
     } else if !applied.is_empty() {
         "capped"
@@ -3236,6 +3705,18 @@ fn cap_findings(claim: &Claim) -> Vec<CapReport> {
             ),
         ));
 
+        // A C2/C3 declaration without the top-level anchor object is
+        // anchor-NOT_RUN: the design's fixed table caps it at C1. This reads
+        // no threshold and does not touch C4, which `E_C4_NOT_OPEN` already
+        // closes, so a C4 declaration is never re-classified as C1 here.
+        if claim.anchor.is_none() && matches!(claim.declared_grade, Grade::C(2) | Grade::C(3)) {
+            caps.push(cap(
+                "anchor.not_modeled",
+                "C1",
+                "declared_grade is C2/C3 but the claim carries no top-level anchor object; anchor evidence is NOT_RUN, so the claim is capped at C1/direction-only",
+            ));
+        }
+
         if claim.evidence_level == EvidenceLevel::MechanismDemo {
             caps.push(cap(
                 "evidence_level",
@@ -3684,7 +4165,9 @@ fn normalize_claim(value: &Value) -> Value {
     // The verifier keeps its three required keys byte-for-byte; an optional
     // judge block adds only its presence and the two consumed booleans, so a
     // claim without judge (or with an explicit judge: null) keeps its
-    // previous digest. Calibration, ids, jvr and unknown keys never enter.
+    // previous digest. Calibration, jvr and unknown keys never enter; a
+    // present non-null verifier_id/calibration_id is projected by
+    // normalize_verifier as an identity binding.
     if let Some(verifier) = object.get("verifier").filter(|value| !value.is_null()) {
         normalized.insert("verifier".to_string(), normalize_verifier(verifier));
     }
@@ -3720,9 +4203,11 @@ fn normalize_claim(value: &Value) -> Value {
 /// the two signals the checker consumes, and only when present and non-null:
 /// an absent, `null` or default judge never writes a `judge` key, so `judge`
 /// is a present-only projection (a compliant judge still differs from no
-/// judge because presence and the two booleans are hashed). Calibration,
-/// `verifier_id`, `calibration_id`, `jvr` and schema-undeclared keys never
-/// enter the digest.
+/// judge because presence and the two booleans are hashed). `verifier_id` and
+/// `calibration_id` are identity bindings: present non-null values are written
+/// verbatim, while absent, `null` and the identity default write no key, so an
+/// old claim without them keeps its digest. Calibration, `jvr` and
+/// schema-undeclared keys never enter the digest.
 fn normalize_verifier(value: &Value) -> Value {
     let Some(object) = value.as_object() else {
         return value.clone();
@@ -3733,6 +4218,11 @@ fn normalize_verifier(value: &Value) -> Value {
         &mut normalized,
         &["vq_status", "same_source", "vi_level"],
     );
+    for key in ["verifier_id", "calibration_id"] {
+        if let Some(field) = object.get(key).filter(|value| !value.is_null()) {
+            normalized.insert(key.to_string(), field.clone());
+        }
+    }
     if let Some(judge) = object.get("judge").filter(|value| !value.is_null())
         && let Some(judge) = judge.as_object()
     {
@@ -3874,13 +4364,59 @@ fn normalize_change(value: &Value) -> Value {
     {
         normalized.insert(
             "approval_grant".to_string(),
-            project_object(
-                grant,
-                &["owner", "scope", "max_uses", "expires_at", "rollback_ref"],
-            ),
+            normalize_approval_grant(grant),
         );
     }
     Value::Object(normalized)
+}
+
+/// Canonical form of `change.approval_grant`. The five grant-shape fields are
+/// projected as before. Two identity fields are present-only:
+/// `approval_mode` is written only when it is not null and not the semantic
+/// default `one_shot`, so absent, null and explicit `one_shot` share a digest;
+/// `grant_ref` is written only when present and non-null, projecting its three
+/// identity keys. A claim without either field keeps its previous digest.
+fn normalize_approval_grant(value: &Value) -> Value {
+    let Some(object) = value.as_object() else {
+        return value.clone();
+    };
+    let mut normalized = Map::new();
+    copy_known(
+        object,
+        &mut normalized,
+        &["owner", "scope", "max_uses", "expires_at", "rollback_ref"],
+    );
+    if let Some(mode) = object.get("approval_mode").filter(|value| !value.is_null())
+        && mode.as_str() != Some("one_shot")
+    {
+        normalized.insert("approval_mode".to_string(), mode.clone());
+    }
+    if let Some(grant_ref) = object.get("grant_ref").filter(|value| !value.is_null()) {
+        normalized.insert("grant_ref".to_string(), normalize_grant_ref(grant_ref));
+    }
+    Value::Object(normalized)
+}
+
+/// Canonical form of `change.approval_grant.grant_ref`. `parse_grant_ref`
+/// already rejects every present non-object, missing key, non-string or empty
+/// identity key and every unknown key, so in the checker flow this only
+/// projects the three identity keys. The defensive branches stay for a
+/// direct call on an unparsed value: unknown keys and inner nulls are omitted
+/// and a non-object is kept verbatim. No dereference and no `linkage`
+/// handling (`linkage` is a sibling of `grant_ref`, not an inner key).
+fn normalize_grant_ref(value: &Value) -> Value {
+    match value.as_object() {
+        Some(object) => {
+            let mut projected = Map::new();
+            for key in ["grant_id", "grant_digest", "grant_version"] {
+                if let Some(field) = object.get(key).filter(|value| !value.is_null()) {
+                    projected.insert(key.to_string(), field.clone());
+                }
+            }
+            Value::Object(projected)
+        }
+        None => value.clone(),
+    }
 }
 
 fn normalize_splits(value: &Value) -> Value {
@@ -4088,13 +4624,13 @@ fn caveats() -> Vec<String> {
             .to_string(),
         "ApprovalGrant shape only: a d1 improvement claim must carry a one-shot change.approval_grant (owner, scope, max_uses, expires_at, rollback_ref; approval_mode absent or one_shot). A d1 without one, or with approval_mode other than one_shot, is E_D1_NO_APPROVAL_GRANT / E_D1_APPROVAL_MODE and also appends a change.approval_grant REJECT cap, so effective_grade becomes REJECT while valid stays false. The grant's authenticity, its correspondence to a real M3 ApprovalGrant and the d2 R3 authorization are not verified."
             .to_string(),
-        "full RES-1 cap matrix not implemented: only the dimensions in this checker are applied (profile, evidence_level, budget design/usage, verifier same_source/VQ/VI, judge advisory-only authority and judge.same_source, split roles and digest overlap, recursion degree with impact_radius floors, diagnostic budget/anchor gates, C4 closed); contamination, anchor thresholds outside the opt-in anchor object, main-effect precision, horizon, safety gates, verification_budget and independent D2 recheck are not modeled. Judge coverage is proxy-only: a judge that produces a verdict or that raises a grade through calibration is not mechanically detectable, and judge.calibration contents are never read."
+        "full RES-1 cap matrix not implemented: only the dimensions in this checker are applied (profile, evidence_level, budget design/usage, verifier same_source/VQ/VI, judge advisory-only authority (judge.authority) and judge.same_source, split roles and digest overlap, recursion degree with impact_radius floors, the anchor dimension family (anchor.not_modeled when the top-level anchor object is absent, anchor.provenance_missing and anchor.method inside the opt-in anchor object, and the remaining anchor.* dimensions described by the anchor_checks_opt_in caveat, such as anchor.freeze, anchor.same_code, anchor.exposure, anchor.single_arm, anchor.regression, anchor.proxy and anchor.overlap.*), diagnostic budget/anchor gates, C4 closed); contamination, anchor thresholds outside the opt-in anchor object, main-effect precision, horizon, safety gates, verification_budget and independent D2 recheck are not modeled. Judge coverage is proxy-only: a judge that produces a verdict or that raises a grade through calibration is not mechanically detectable, and judge.calibration contents are never read."
             .to_string(),
         "lineage_parent_not_resolved=true: lineage identity is checked inside one claim only (generation defaults to 0 with a 1000000 maximum; generation>0 requires a non-blank parent_claim_id different from claim_id, and generation=0 must omit it). The parent claim is not loaded or resolved, so cross-claim lineage chains, cycles across generations and parent approval are not verified."
             .to_string(),
         "anchor_selection_checked=true: an anchor split (role=anchor, or execution_role=anchor on sealed/confirmation) defaults to selection_eligible=false and feeds_mutation_feedback=false, and an explicit true on either is an error. selection_eligible defaults to true only on role=train; gate, transfer, confirmation and sealed default to false. Non-anchor splits are not constrained on feeds_mutation_feedback in this round; actual selection policy, contamination and mutation-feedback routing are not modeled. Only non-default lineage/split-flag values enter request_digest, so claims written before these fields existed keep their previous digest."
             .to_string(),
-        "anchor_checks_opt_in=true: anchor coverage, freeze, provenance, exposure, disjointness, single-arm and non-inferiority checks run only when the claim carries an optional anchor object. A C2+ improvement claim without one only gets W_ANCHOR_NOT_MODELED and keeps its declared grade, though independent caps (such as a missing anchor split role or a split digest overlap) can still lower the effective grade; this is the opt-in boundary until the owner signs the S2 thresholds. Per-split anchor evidence checks apply to every anchor split, while coverage sums only anchor.split_refs. Diagnostic claims never receive C-chain anchor caps; their anchor warnings say the C cap is not applied and only the family-neutral REJECT applies."
+        "anchor_checks_opt_in=true: anchor coverage, freeze, provenance, exposure, disjointness, single-arm and non-inferiority checks run on the splits when the claim carries an optional anchor object. A C2/C3 improvement claim without one gets W_ANCHOR_NOT_MODELED plus an anchor.not_modeled C1 cap (the anchor is NOT_RUN), while C4 is not re-graded by that cap and stays closed by E_C4_NOT_OPEN; this is the opt-in boundary until the owner signs the S2 thresholds. Inside the anchor object an anchor split that omits provenance_class cannot support C2 and is capped at C1 with W_ANCHOR_PROVENANCE_MISSING; method=exact_zero_event_upper likewise requires regression_events=0. Per-split anchor evidence checks apply to every anchor split, while coverage sums only anchor.split_refs. Diagnostic claims never receive C-chain anchor caps; their anchor warnings say the C cap is not applied and only the family-neutral REJECT applies. Deleting the top-level anchor object is cheaper than reporting an anchor failure: a claim that carries an anchor and already produces E_ANCHOR_REGRESSION with effective_grade=REJECT becomes valid=true and effective_grade=C1 (anchor.not_modeled) once the object is deleted, and its request_digest is identical to the same claim that never carried an anchor object; the checker keeps no NOT_RUN or regression receipt. The same deletion also erases the anchor-scoped E_DATE_ORDER on /anchor/non_inferiority/prereg/frozen_at: a future-prereg claim is valid=false while the anchor object is present and becomes valid=true/C1 (anchor.not_modeled) with the digest of a clean deletion once it is deleted, and because that error adds no cap, effective_grade must be read together with valid. That C1 outcome is only the pinned scenario where the anchor-scoped error is the claim's only error and no stronger cap applies: with budget.usage_match=unknown the deleted claim is valid=true/UNSCORED, and with another error such as E_CANDIDATE_DIGEST_SAME it stays valid=false with the remaining grade. Whether the missing-anchor C1 policy or the absent NOT_RUN receipt should change belongs to owner decision R1-3; writing the anchor's presence itself into request_digest is digest canonicalization (R1-13/R1-17), not part of this mechanical slice."
             .to_string(),
         "anchor_thresholds_from_claim=true: the checker hard-codes no 5/10/29/59 thresholds. min_anchor_n, margin_pp, method, rule and regression_events are echoed from anchor.non_inferiority, so the reported caps describe the claim's own preregistration; they are not owner-signed defaults, and valid=true is not a non-inferiority certificate."
             .to_string(),

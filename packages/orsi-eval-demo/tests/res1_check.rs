@@ -105,6 +105,15 @@ fn check_error(value: &Value) -> String {
         .to_string()
 }
 
+/// Message of a typed `CheckError::InvalidClaim`. Asserting the variant keeps
+/// a missing parse check from passing as a different typed error.
+fn invalid_claim_message(value: &Value) -> String {
+    match res1_check::check_value("<test>", value) {
+        Err(res1_check::CheckError::InvalidClaim { message, .. }) => message,
+        other => panic!("expected CheckError::InvalidClaim, got {other:?}"),
+    }
+}
+
 fn has_error(report: &CheckReport, code: &str) -> bool {
     report
         .findings
@@ -125,6 +134,36 @@ fn cap<'a>(report: &'a CheckReport, dimension: &str) -> Option<&'a str> {
         .iter()
         .find(|cap| cap.dimension == dimension)
         .map(|cap| cap.cap.as_str())
+}
+
+/// Every `(dimension, cap)` pair in the report, sorted by dimension.
+/// Combination tests compare this complete set instead of `cap()`'s first
+/// match, so a missing or an extra dimension cannot pass unnoticed.
+fn cap_pairs(report: &CheckReport) -> Vec<(&str, &str)> {
+    let mut pairs = report
+        .caps
+        .iter()
+        .map(|cap| (cap.dimension.as_str(), cap.cap.as_str()))
+        .collect::<Vec<_>>();
+    pairs.sort_unstable();
+    pairs
+}
+
+/// Every `(severity, code, path)` triple in report order. Combination tests
+/// pin the exact finding sequence so neither an extra nor a reordered finding
+/// passes.
+fn finding_triples(report: &CheckReport) -> Vec<(&str, &str, &str)> {
+    report
+        .findings
+        .iter()
+        .map(|finding| {
+            (
+                finding.severity.as_str(),
+                finding.code.as_str(),
+                finding.path.as_str(),
+            )
+        })
+        .collect()
 }
 
 fn exit_code(output: &Output) -> i32 {
@@ -156,24 +195,25 @@ fn valid_c1_claim_with_gate_only() {
 
 #[test]
 fn valid_c2_claim_with_gate_and_anchor() {
-    let report = check(&claim());
+    let report = check(&anchor_claim());
     assert!(report.valid, "unexpected findings: {:?}", report.findings);
     assert_eq!(report.effective_grade, "C2");
     assert_eq!(cap(&report, "profile"), Some("C3"));
     assert_eq!(cap(&report, "splits.roles"), None);
     assert_eq!(cap(&report, "splits.overlap.gate_anchor"), None);
     assert_eq!(cap(&report, "splits.overlap.transfer"), None);
+    assert_eq!(cap(&report, "anchor.not_modeled"), None);
 }
 
 #[test]
 fn valid_c3_claim_with_gate_anchor_and_transfer() {
-    let mut value = claim();
+    let mut value = anchor_claim();
     value["declared_grade"] = json!("C3");
     // C3 needs VI3-level independence; VI2a caps at C2.
     value["verifier"]["vi_level"] = json!("VI3");
     value["splits"] = json!([
         split("gate", "digest-gate"),
-        split("anchor", "digest-anchor"),
+        modeled_anchor_split(),
         split("transfer", "digest-transfer"),
     ]);
     let report = check(&value);
@@ -195,13 +235,13 @@ fn valid_c0_claim_needs_no_split_role() {
 
 #[test]
 fn external_profile_c3_is_capped_by_profile_only_at_c4() {
-    let mut value = claim();
+    let mut value = anchor_claim();
     value["profile"] = json!("external");
     value["declared_grade"] = json!("C3");
     value["verifier"]["vi_level"] = json!("VI3");
     value["splits"] = json!([
         split("gate", "digest-gate"),
-        split("anchor", "digest-anchor"),
+        modeled_anchor_split(),
         split("transfer", "digest-transfer"),
     ]);
     let report = check(&value);
@@ -223,6 +263,26 @@ fn c4_declaration_is_not_open() {
     let report = check(&value);
     assert!(!report.valid, "a C4 declaration must not be valid");
     assert!(has_error(&report, "E_C4_NOT_OPEN"));
+    assert_eq!(
+        cap(&report, "anchor.not_modeled"),
+        None,
+        "C4 is closed by E_C4_NOT_OPEN and must not receive the not-modeled cap"
+    );
+    let warning = report
+        .findings
+        .iter()
+        .find(|finding| finding.code == "W_ANCHOR_NOT_MODELED")
+        .expect("C4 still records the not-modeled warning");
+    assert!(
+        warning.message.contains("C4 stays closed"),
+        "the C4 warning must name the closed grade: {}",
+        warning.message
+    );
+    assert!(
+        warning.message.contains("this cap is not applied"),
+        "the C4 warning must say the not-modeled cap is not applied: {}",
+        warning.message
+    );
     assert!(
         report
             .caveats
@@ -234,18 +294,37 @@ fn c4_declaration_is_not_open() {
 }
 
 #[test]
-fn lite_declared_c2_is_capped_c1() {
+fn lite_declared_c2_caps_profile_and_anchor_not_modeled() {
+    // The lite profile and the missing top-level anchor are independent C1
+    // caps: neither may mask the other. VI4 isolates the two dimensions from
+    // the unrelated VI2a C2 cap.
     let mut value = claim();
     value["profile"] = json!("lite");
+    value["verifier"]["vi_level"] = json!("VI4");
     let report = check(&value);
-    assert!(report.valid);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(report.declared_grade, "C2");
     assert_eq!(report.effective_grade, "C1");
-    assert_eq!(cap(&report, "profile"), Some("C1"));
+    assert_eq!(
+        cap_pairs(&report),
+        vec![("anchor.not_modeled", "C1"), ("profile", "C1")]
+    );
+    assert_eq!(
+        finding_triples(&report),
+        vec![("warning", "W_ANCHOR_NOT_MODELED", "/anchor")]
+    );
+    assert!(report.anchor.is_none(), "no anchor object is modeled");
+
+    let dir = TempDir::new().expect("temp dir");
+    let path = write_claim(&dir, "lite-c2.json", &value);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 0);
+    assert_eq!(json_stdout(&output)["effective_grade"], "C1");
 }
 
 #[test]
 fn full_c3_missing_transfer_is_capped_c2() {
-    let mut value = claim();
+    let mut value = anchor_claim();
     value["declared_grade"] = json!("C3");
     let report = check(&value);
     assert!(report.valid);
@@ -303,7 +382,7 @@ fn missing_split_roles_use_fixed_caps() {
     }
 
     // Missing transfer -> C2 (C3).
-    let mut value = claim();
+    let mut value = anchor_claim();
     value["declared_grade"] = json!("C3");
     let report = check(&value);
     assert!(report.valid, "unexpected findings: {:?}", report.findings);
@@ -366,35 +445,23 @@ fn missing_split_roles_use_fixed_caps() {
 #[test]
 fn anchor_execution_role_on_sealed_or_confirmation_satisfies_anchor() {
     // Design shape: `anchor` is an execution role on a sealed split, not a
-    // literal split role.
-    let mut value = claim();
-    value["splits"] = json!([
-        split("gate", "digest-gate"),
-        {
-            "split_id": "anchor-sealed-1",
-            "role": "sealed",
-            "execution_role": "anchor",
-            "task_set_digest": "digest-anchor"
-        },
-    ]);
-    let report = check(&value);
-    assert!(report.valid, "unexpected findings: {:?}", report.findings);
-    assert_eq!(report.effective_grade, "C2");
-    assert_eq!(cap(&report, "splits.roles"), None);
-
-    let mut value = claim();
-    value["splits"] = json!([
-        split("gate", "digest-gate"),
-        {
-            "split_id": "anchor-confirmation-1",
-            "role": "confirmation",
-            "execution_role": "anchor",
-            "task_set_digest": "digest-anchor"
-        },
-    ]);
-    let report = check(&value);
-    assert!(report.valid, "unexpected findings: {:?}", report.findings);
-    assert_eq!(report.effective_grade, "C2");
+    // literal split role. The modeled anchor split keeps the S2 evidence
+    // complete so the grade stays C2.
+    for role in ["sealed", "confirmation"] {
+        let mut value = anchor_claim();
+        let mut anchor = modeled_anchor_split();
+        anchor["role"] = json!(role);
+        anchor["execution_role"] = json!("anchor");
+        value["splits"] = json!([split("gate", "digest-gate"), anchor]);
+        let report = check(&value);
+        assert!(
+            report.valid,
+            "role={role}: unexpected findings: {:?}",
+            report.findings
+        );
+        assert_eq!(report.effective_grade, "C2", "role={role}");
+        assert_eq!(cap(&report, "splits.roles"), None, "role={role}");
+    }
 }
 
 #[test]
@@ -463,11 +530,12 @@ fn gate_and_anchor_digest_overlap_caps_c1() {
 
 #[test]
 fn transfer_digest_overlap_caps_c2() {
-    let mut value = claim();
+    let mut value = anchor_claim();
     value["declared_grade"] = json!("C3");
+    value["verifier"]["vi_level"] = json!("VI3");
     value["splits"] = json!([
         split("gate", "digest-gate"),
-        split("anchor", "digest-anchor"),
+        modeled_anchor_split(),
         split("transfer", "digest-gate"),
     ]);
     let report = check(&value);
@@ -578,11 +646,11 @@ fn vi2b_caps_c1_as_same_uid_process_isolation() {
 #[test]
 fn vi2a_caps_c2_and_vi3_caps_c3() {
     // VI2a supports C2 but not C3.
-    let mut value = claim();
+    let mut value = anchor_claim();
     value["declared_grade"] = json!("C3");
     value["splits"] = json!([
         split("gate", "digest-gate"),
-        split("anchor", "digest-anchor"),
+        modeled_anchor_split(),
         split("transfer", "digest-transfer"),
     ]);
     value["verifier"]["vi_level"] = json!("VI2a");
@@ -592,11 +660,11 @@ fn vi2a_caps_c2_and_vi3_caps_c3() {
     assert_eq!(cap(&report, "verifier.vi_level"), Some("C2"));
 
     // VI3 supports C3.
-    let mut value = claim();
+    let mut value = anchor_claim();
     value["declared_grade"] = json!("C3");
     value["splits"] = json!([
         split("gate", "digest-gate"),
-        split("anchor", "digest-anchor"),
+        modeled_anchor_split(),
         split("transfer", "digest-transfer"),
     ]);
     value["verifier"]["vi_level"] = json!("VI3");
@@ -606,11 +674,11 @@ fn vi2a_caps_c2_and_vi3_caps_c3() {
     assert_eq!(cap(&report, "verifier.vi_level"), Some("C3"));
 
     // VI4 imposes no lower cap.
-    let mut value = claim();
+    let mut value = anchor_claim();
     value["declared_grade"] = json!("C3");
     value["splits"] = json!([
         split("gate", "digest-gate"),
-        split("anchor", "digest-anchor"),
+        modeled_anchor_split(),
         split("transfer", "digest-transfer"),
     ]);
     value["verifier"]["vi_level"] = json!("VI4");
@@ -668,7 +736,7 @@ fn d1_without_external_anchor_caps_c1() {
     assert_eq!(cap(&report, "change.recursion_degree"), Some("C1"));
 
     // d1 with an external anchor is not capped by the recursion rule.
-    let mut value = claim();
+    let mut value = anchor_claim();
     value["change"]["recursion_degree"] = json!("d1");
     value["change"]["impact_radius"] = json!("R2");
     value["change"]["external_anchor"] = json!(true);
@@ -744,7 +812,7 @@ fn d1_approval_mode_must_be_one_shot() {
         if let Some(mode) = mode {
             grant["approval_mode"] = json!(mode);
         }
-        let mut value = claim();
+        let mut value = anchor_claim();
         value["change"]["recursion_degree"] = json!("d1");
         value["change"]["impact_radius"] = json!("R2");
         value["change"]["external_anchor"] = json!(true);
@@ -968,7 +1036,7 @@ fn re_grade_and_re_assessment_conflict() {
 
 #[test]
 fn defeaters_are_summarized_without_changing_the_grade() {
-    let mut value = claim();
+    let mut value = anchor_claim();
     value["defeaters"] = json!([
         defeater("d-active", "/change/case_id", "active"),
         defeater("d-defeated", "/verifier/vq_status", "defeated"),
@@ -1251,6 +1319,218 @@ fn type_enum_and_empty_field_errors_are_typed_errors() {
 }
 
 #[test]
+fn blank_claim_id_is_a_typed_error() {
+    // Whitespace-only is a typed input error, not an empty-string finding:
+    // the identity cannot enter a report. The pointer names the field and the
+    // message says why whitespace does not count.
+    let mut value = claim();
+    value["claim_id"] = json!("   ");
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.contains("/claim_id"),
+        "unexpected message: {message}"
+    );
+    assert!(
+        message.contains("non-whitespace character"),
+        "unexpected message: {message}"
+    );
+
+    // U+FEFF (ZWNBSP) is ECMA-262 `\s`, so the schema's `\S` rejects it even
+    // though Rust `str::trim` treats it as content; the checker mirrors the
+    // schema set.
+    let mut zwnbsp = claim();
+    zwnbsp["claim_id"] = json!("\u{feff}");
+    let message = invalid_claim_message(&zwnbsp);
+    assert!(
+        message.contains("/claim_id"),
+        "unexpected message: {message}"
+    );
+    assert!(
+        message.contains("non-whitespace character"),
+        "unexpected message: {message}"
+    );
+
+    // U+0085 (NEL) is Unicode White_Space but not ECMA-262 `\s`; the schema
+    // accepts it, so the checker accepts it too.
+    let mut nel = claim();
+    nel["claim_id"] = json!("\u{0085}");
+    let report = check(&nel);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+}
+
+#[test]
+fn blank_case_id_is_a_typed_error() {
+    let mut value = claim();
+    value["change"]["case_id"] = json!("\t ");
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.contains("/change/case_id"),
+        "unexpected message: {message}"
+    );
+    assert!(
+        message.contains("non-whitespace character"),
+        "unexpected message: {message}"
+    );
+
+    let mut zwnbsp = claim();
+    zwnbsp["change"]["case_id"] = json!("\u{feff}");
+    let message = invalid_claim_message(&zwnbsp);
+    assert!(
+        message.contains("/change/case_id"),
+        "unexpected message: {message}"
+    );
+    assert!(
+        message.contains("non-whitespace character"),
+        "unexpected message: {message}"
+    );
+}
+
+#[test]
+fn blank_split_id_is_a_typed_error() {
+    // `split_id` is an identity field in the active schema (`minLength: 1` +
+    // `pattern: "\\S"`), so a whitespace-only value is a typed parse error: it
+    // cannot enter a report or a digest. The 16 rejected characters are the
+    // ECMA-262 `\s` representatives used by the post-implementation audit; the
+    // list is written out by hand because Rust `char::is_whitespace`
+    // disagrees with the schema on U+FEFF and U+0085.
+    let rejected = [
+        ("TAB", '\u{0009}'),
+        ("LF", '\u{000A}'),
+        ("VT", '\u{000B}'),
+        ("FF", '\u{000C}'),
+        ("CR", '\u{000D}'),
+        ("SP", '\u{0020}'),
+        ("NBSP", '\u{00A0}'),
+        ("OGHAM SPACE MARK", '\u{1680}'),
+        ("EN QUAD", '\u{2000}'),
+        ("HAIR SPACE", '\u{200A}'),
+        ("LS", '\u{2028}'),
+        ("PS", '\u{2029}'),
+        ("NNBSP", '\u{202F}'),
+        ("MMSP", '\u{205F}'),
+        ("IDEOGRAPHIC SPACE", '\u{3000}'),
+        ("ZWNBSP", '\u{FEFF}'),
+    ];
+    for (name, whitespace) in rejected {
+        let mut value = claim();
+        value["splits"][0]["split_id"] = json!(whitespace.to_string());
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.contains("/splits/0/split_id"),
+            "{name}: unexpected message: {message}"
+        );
+        assert!(
+            message.contains("non-whitespace character"),
+            "{name}: unexpected message: {message}"
+        );
+    }
+
+    // Non-ECMA whitespace is content for the schema's `\S`, so these single
+    // characters are legal IDs and the claim stays valid.
+    let accepted = [
+        ("NEL", '\u{0085}'),
+        ("ZWSP", '\u{200B}'),
+        ("WJ", '\u{2060}'),
+        ("ZWNJ", '\u{200C}'),
+        ("ZWJ", '\u{200D}'),
+        ("LRI", '\u{2066}'),
+    ];
+    for (name, non_whitespace) in accepted {
+        let mut value = claim();
+        value["splits"][0]["split_id"] = json!(non_whitespace.to_string());
+        let report = check(&value);
+        assert!(
+            report.valid,
+            "{name}: unexpected findings: {:?}",
+            report.findings
+        );
+    }
+
+    // Two visually blank anchor splits used to coexist; now the first blank ID
+    // already fails the assertion, so the duplicate check never runs.
+    let mut pair = claim();
+    pair["splits"][0]["split_id"] = json!(" ");
+    pair["splits"][1]["split_id"] = json!("\t");
+    let message = invalid_claim_message(&pair);
+    assert!(
+        message.contains("/splits/0/split_id"),
+        "unexpected message: {message}"
+    );
+
+    // Surrounding spaces are legal and never trimmed: the spaced split_id
+    // keeps its own digest.
+    let mut spaced = claim();
+    spaced["splits"][0]["split_id"] = json!(" gate-1 ");
+    let spaced_report = check(&spaced);
+    assert!(
+        spaced_report.valid,
+        "unexpected findings: {:?}",
+        spaced_report.findings
+    );
+
+    let mut trimmed = spaced.clone();
+    trimmed["splits"][0]["split_id"] = json!("gate-1");
+    let trimmed_report = check(&trimmed);
+    assert_ne!(
+        spaced_report.request_digest, trimmed_report.request_digest,
+        "surrounding whitespace must not be trimmed out of the digest"
+    );
+
+    // A typed error happens before a report exists: the CLI exits 1, stdout
+    // stays empty, and stderr carries the pointer.
+    let dir = TempDir::new().expect("temp dir");
+    let mut blank = claim();
+    blank["splits"][0]["split_id"] = json!(" ");
+    let path = write_claim(&dir, "blank-split-id.json", &blank);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 1);
+    assert!(
+        output.stdout.is_empty(),
+        "a typed pre-report error must not write a report: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("/splits/0/split_id"),
+        "stderr must carry the JSON Pointer: {stderr}"
+    );
+}
+
+#[test]
+fn ids_with_surrounding_whitespace_are_valid() {
+    // Surrounding spaces are legal: the value contains a non-whitespace
+    // character and is stored verbatim. The spaced and trimmed claims must
+    // therefore keep different digests, proving no trimming on parse.
+    let mut spaced = claim();
+    spaced["claim_id"] = json!(" claim-001 ");
+    spaced["change"]["case_id"] = json!(" case-001 ");
+    let spaced_report = check(&spaced);
+    assert!(
+        spaced_report.valid,
+        "unexpected findings: {:?}",
+        spaced_report.findings
+    );
+    assert!(
+        spaced_report
+            .findings
+            .iter()
+            .all(|finding| finding.severity != "error"),
+        "only warnings are allowed: {:?}",
+        spaced_report.findings
+    );
+    assert_eq!(cap(&spaced_report, "anchor.not_modeled"), Some("C1"));
+
+    let mut trimmed = spaced.clone();
+    trimmed["claim_id"] = json!("claim-001");
+    trimmed["change"]["case_id"] = json!("case-001");
+    let trimmed_report = check(&trimmed);
+    assert_ne!(
+        spaced_report.request_digest, trimmed_report.request_digest,
+        "surrounding whitespace must not be trimmed out of the digest"
+    );
+}
+
+#[test]
 fn diagnostic_ignores_c_chain_caps() {
     let mut value = claim();
     value["claim_family"] = json!("diagnostic");
@@ -1408,7 +1688,7 @@ fn cli_valid_claim_exits_0_with_json_shape() {
     assert_eq!(value["claim_family"], "improvement");
     assert_eq!(value["profile"], "full");
     assert_eq!(value["declared_grade"], "C2");
-    assert_eq!(value["effective_grade"], "C2");
+    assert_eq!(value["effective_grade"], "C1");
     assert!(value["re_grade"].is_null(), "absent re_grade is omitted");
     assert!(
         value["anchor"].is_null(),
@@ -1422,7 +1702,34 @@ fn cli_valid_claim_exits_0_with_json_shape() {
     );
     assert_eq!(findings[0]["code"], "W_ANCHOR_NOT_MODELED");
     assert_eq!(findings[0]["severity"], "warning");
+    let caps = value["caps"].as_array().expect("caps");
+    assert!(
+        caps.iter()
+            .any(|cap| cap["dimension"] == "anchor.not_modeled" && cap["cap"] == "C1"),
+        "a C2 claim without an anchor object must carry the anchor.not_modeled C1 cap: {caps:?}"
+    );
     assert_eq!(value["defeater_summary"]["total"], 0);
+
+    // A modeled anchor claim keeps reaching C2 through the CLI and reports the
+    // anchor section.
+    let anchor_path = write_claim(&dir, "anchor.json", &anchor_claim());
+    let anchor_output = run(&[
+        "--res1-check",
+        anchor_path.to_str().expect("utf-8 path"),
+        "--json",
+    ]);
+    assert_eq!(exit_code(&anchor_output), 0);
+    let anchor_value = json_stdout(&anchor_output);
+    assert_eq!(anchor_value["effective_grade"], "C2");
+    assert_eq!(anchor_value["anchor"]["count"], 10);
+    assert!(
+        !anchor_value["caps"]
+            .as_array()
+            .expect("caps")
+            .iter()
+            .any(|cap| cap["dimension"] == "anchor.not_modeled"),
+        "a modeled anchor claim must not carry anchor.not_modeled: {anchor_value}"
+    );
 }
 
 #[test]
@@ -1475,6 +1782,48 @@ fn cli_missing_file_bad_json_and_unknown_schema_exit_1() {
 fn cli_missing_value_exits_2() {
     let output = run(&["--res1-check"]);
     assert_eq!(exit_code(&output), 2);
+}
+
+#[test]
+fn identity_typed_errors_exit_1_without_a_report() {
+    let dir = TempDir::new().expect("temp dir");
+
+    let mut bad_verifier_id = claim();
+    bad_verifier_id["verifier"]["verifier_id"] = json!({});
+
+    let mut bad_approval_mode_key = claim();
+    let mut grant = approval_grant();
+    grant["approvalMode"] = json!("allow_session");
+    bad_approval_mode_key["change"]["approval_grant"] = grant;
+    // On d1 the typo previously fell back to the one_shot default and made
+    // the claim valid; the closed approval_grant object must reject it before
+    // the d1 rule runs.
+    bad_approval_mode_key["change"]["recursion_degree"] = json!("d1");
+    bad_approval_mode_key["change"]["impact_radius"] = json!("R2");
+    bad_approval_mode_key["change"]["external_anchor"] = json!(true);
+
+    for (name, value, pointer) in [
+        ("verifier-id.json", bad_verifier_id, "/verifier/verifier_id"),
+        (
+            "approval-mode-key.json",
+            bad_approval_mode_key,
+            "/change/approval_grant/approvalMode",
+        ),
+    ] {
+        let path = write_claim(&dir, name, &value);
+        let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+        assert_eq!(exit_code(&output), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "a typed pre-report error must not write a res1-check-1 report: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(pointer),
+            "stderr must carry the JSON Pointer {pointer}: {stderr}"
+        );
+    }
 }
 
 #[test]
@@ -1630,7 +1979,7 @@ fn generation_zero_without_parent_is_valid() {
 
 #[test]
 fn generation_one_with_parent_is_valid() {
-    let mut value = claim();
+    let mut value = anchor_claim();
     with_generation(&mut value, 1, Some("claim-000"));
     let report = check(&value);
     assert!(report.valid, "unexpected findings: {:?}", report.findings);
@@ -1641,6 +1990,17 @@ fn generation_one_with_parent_is_valid() {
     // Lineage does not change the grade.
     assert_eq!(report.declared_grade, "C2");
     assert_eq!(report.effective_grade, "C2");
+
+    // U+0085 (NEL) is Unicode White_Space but not ECMA-262 `\s`, so it is a
+    // legal parent_claim_id: the lineage check accepts it and the report
+    // echoes it verbatim.
+    let mut nel = anchor_claim();
+    with_generation(&mut nel, 1, Some("\u{0085}"));
+    let report = check(&nel);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(!has_error(&report, "E_LINEAGE_PARENT"));
+    assert_eq!(report.lineage.parent_claim_id.as_deref(), Some("\u{0085}"));
+    assert!(!report.lineage.parent_resolved);
 }
 
 #[test]
@@ -1679,6 +2039,117 @@ fn generation_positive_blank_parent_is_error() {
     let report = check(&value);
     assert!(!report.valid);
     assert!(has_error(&report, "E_LINEAGE_PARENT"));
+
+    // The same ECMA-262 `\S` reading applies to parent_claim_id: U+FEFF is
+    // whitespace for the schema even though Rust `str::trim` treats it as
+    // content.
+    let mut zwnbsp = claim();
+    with_generation(&mut zwnbsp, 2, Some("\u{feff}"));
+    let report = check(&zwnbsp);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_LINEAGE_PARENT"));
+}
+
+#[test]
+fn parent_claim_id_whitespace_matrix() {
+    // The lineage check shares the ECMA-262 `\s` reading with the schema's
+    // `\S` pattern (via `is_blank_identity`), but `parent_claim_id` is not
+    // rejected at parse time: a blank value yields an `E_LINEAGE_PARENT`
+    // finding. This matrix walks the same 16 ECMA-262 representatives as
+    // `blank_split_id_is_a_typed_error`, one character at a time, so a drift
+    // in either list is visible per character.
+    let rejected = [
+        ("TAB", '\u{0009}'),
+        ("LF", '\u{000A}'),
+        ("VT", '\u{000B}'),
+        ("FF", '\u{000C}'),
+        ("CR", '\u{000D}'),
+        ("SP", '\u{0020}'),
+        ("NBSP", '\u{00A0}'),
+        ("OGHAM SPACE MARK", '\u{1680}'),
+        ("EN QUAD", '\u{2000}'),
+        ("HAIR SPACE", '\u{200A}'),
+        ("LS", '\u{2028}'),
+        ("PS", '\u{2029}'),
+        ("NNBSP", '\u{202F}'),
+        ("MMSP", '\u{205F}'),
+        ("IDEOGRAPHIC SPACE", '\u{3000}'),
+        ("ZWNBSP", '\u{FEFF}'),
+    ];
+    for (name, whitespace) in rejected {
+        let parent = whitespace.to_string();
+        let mut value = claim();
+        with_generation(&mut value, 1, Some(&parent));
+        let report = check(&value);
+        assert!(
+            !report.valid,
+            "{name}: a whitespace-only parent_claim_id must be invalid"
+        );
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| finding.code == "E_LINEAGE_PARENT")
+            .unwrap_or_else(|| panic!("{name}: missing E_LINEAGE_PARENT: {:?}", report.findings));
+        assert_eq!(
+            finding.path, "/change/parent_claim_id",
+            "{name}: unexpected finding path"
+        );
+        assert_eq!(
+            report.lineage.parent_claim_id.as_deref(),
+            Some(parent.as_str()),
+            "{name}: the rejected parent must still be echoed verbatim"
+        );
+    }
+
+    // Non-ECMA whitespace is content for the schema's `\S`, so a single such
+    // character is a legal parent_claim_id: the claim stays valid and the
+    // lineage report echoes it unchanged.
+    let accepted = [
+        ("NEL", '\u{0085}'),
+        ("ZWSP", '\u{200B}'),
+        ("WJ", '\u{2060}'),
+        ("ZWNJ", '\u{200C}'),
+        ("ZWJ", '\u{200D}'),
+        ("LRI", '\u{2066}'),
+    ];
+    for (name, non_whitespace) in accepted {
+        let parent = non_whitespace.to_string();
+        let mut value = claim();
+        with_generation(&mut value, 1, Some(&parent));
+        let report = check(&value);
+        assert!(
+            report.valid,
+            "{name}: a non-ECMA-whitespace parent is legal: {:?}",
+            report.findings
+        );
+        assert!(
+            !has_error(&report, "E_LINEAGE_PARENT"),
+            "{name}: no lineage error expected: {:?}",
+            report.findings
+        );
+        assert_eq!(
+            report.lineage.parent_claim_id.as_deref(),
+            Some(parent.as_str()),
+            "{name}: the accepted parent must be echoed verbatim"
+        );
+        assert!(!report.lineage.parent_resolved, "{name}");
+    }
+
+    // A U+200B-only parent on the anchor claim is explicitly accepted, keeps
+    // the C2 grade and never resolves the parent.
+    let mut zwsp_only = anchor_claim();
+    with_generation(&mut zwsp_only, 1, Some("\u{200B}"));
+    let report = check(&zwsp_only);
+    assert!(
+        report.valid,
+        "U+200B-only parent on an anchor claim: {:?}",
+        report.findings
+    );
+    assert!(!has_error(&report, "E_LINEAGE_PARENT"));
+    assert_eq!(report.lineage.parent_claim_id.as_deref(), Some("\u{200B}"));
+    assert!(!report.lineage.parent_resolved);
+    assert_eq!(report.declared_grade, "C2");
+    assert_eq!(report.effective_grade, "C2");
 }
 
 #[test]
@@ -1714,7 +2185,7 @@ fn generation_zero_with_parent_is_error() {
 
 #[test]
 fn anchor_selection_eligible_true_is_error() {
-    let mut value = claim();
+    let mut value = anchor_claim();
     // splits[1] is the literal role=anchor split.
     value["splits"][1]["selection_eligible"] = json!(true);
     let report = check(&value);
@@ -1733,17 +2204,12 @@ fn anchor_selection_eligible_true_is_error() {
     assert_eq!(report.effective_grade, "C2");
 
     // A sealed split with execution_role=anchor is the same anchor shape.
-    let mut value = claim();
-    value["splits"] = json!([
-        split("gate", "digest-gate"),
-        {
-            "split_id": "anchor-sealed-1",
-            "role": "sealed",
-            "execution_role": "anchor",
-            "task_set_digest": "digest-anchor",
-            "selection_eligible": true
-        },
-    ]);
+    let mut value = anchor_claim();
+    let mut anchor = modeled_anchor_split();
+    anchor["role"] = json!("sealed");
+    anchor["execution_role"] = json!("anchor");
+    anchor["selection_eligible"] = json!(true);
+    value["splits"] = json!([split("gate", "digest-gate"), anchor]);
     let report = check(&value);
     assert!(!report.valid);
     assert!(has_error(&report, "E_ANCHOR_SELECTABLE"));
@@ -1752,7 +2218,7 @@ fn anchor_selection_eligible_true_is_error() {
 
 #[test]
 fn anchor_feeds_mutation_feedback_true_is_error() {
-    let mut value = claim();
+    let mut value = anchor_claim();
     value["splits"][1]["feeds_mutation_feedback"] = json!(true);
     let report = check(&value);
     assert!(!report.valid);
@@ -1979,6 +2445,32 @@ fn lineage_caveats_are_appended_after_the_existing_ones() {
     assert!(report.caveats[7].starts_with("anchor_selection_checked=true"));
     assert!(report.caveats[8].starts_with("anchor_checks_opt_in=true"));
     assert!(report.caveats[9].starts_with("anchor_thresholds_from_claim=true"));
+    // N1 disclosure: deleting the top-level anchor object can wash a measured
+    // E_ANCHOR_REGRESSION/REJECT claim to valid=true at C1 with the same
+    // digest as a clean deletion, and the policy change is owner R1-3.
+    let anchor_caveat = &report.caveats[8];
+    assert!(anchor_caveat.contains("top-level anchor object"));
+    assert!(anchor_caveat.contains("E_ANCHOR_REGRESSION"));
+    assert!(anchor_caveat.contains("valid=true"));
+    assert!(anchor_caveat.contains("effective_grade=C1"));
+    assert!(anchor_caveat.contains("request_digest"));
+    assert!(anchor_caveat.contains("R1-3"));
+    // The same caveat also discloses the anchor-scoped date-order deletion
+    // path and splits the owner attribution: the missing-anchor C1 policy and
+    // the NOT_RUN receipt remain R1-3, while writing anchor presence into the
+    // digest is canonicalization (R1-13/R1-17).
+    assert!(
+        anchor_caveat.contains("E_DATE_ORDER"),
+        "unexpected caveat: {anchor_caveat}"
+    );
+    assert!(
+        anchor_caveat.contains("/anchor/non_inferiority/prereg/frozen_at"),
+        "unexpected caveat: {anchor_caveat}"
+    );
+    assert!(
+        anchor_caveat.contains("R1-13/R1-17"),
+        "unexpected caveat: {anchor_caveat}"
+    );
 }
 
 #[test]
@@ -2041,6 +2533,31 @@ fn lineage_and_split_flag_type_errors_are_typed_errors() {
         error.contains("/splits/1/feeds_mutation_feedback"),
         "unexpected error: {error}"
     );
+}
+
+#[test]
+fn duplicate_split_id_is_a_typed_error() {
+    // Duplicate split ids are rejected at parse time: downstream checks
+    // resolve a split id to its first match, so a duplicate cannot be named
+    // unambiguously in a report. The pointer names the later split and the
+    // message points back at the first use.
+    let mut value = claim();
+    value["splits"][1]["split_id"] = json!("gate-1");
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.contains("/splits/1/split_id"),
+        "unexpected message: {message}"
+    );
+    assert!(message.contains("gate-1"), "unexpected message: {message}");
+    assert!(
+        message.contains("/splits/0"),
+        "unexpected message: {message}"
+    );
+
+    // The rule fires only on a duplicate: the unchanged claim is still valid
+    // (its only anchor finding is the missing-anchor warning and C1 cap).
+    let report = check(&claim());
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
 }
 
 #[test]
@@ -2274,6 +2791,152 @@ fn anchor_frozen_at_after_measured_caps_c1() {
 }
 
 #[test]
+fn anchor_prereg_frozen_at_after_measured_at_is_an_error() {
+    // A preregistration frozen after the claim was measured cannot have bound
+    // the measurement. This is the claim-level date-order error
+    // (`E_DATE_ORDER`, valid=false) with no cap and no grade change; the
+    // split-level frozen_at order stays a W_ANCHOR_UNFROZEN + anchor.freeze
+    // C1 cap.
+    let mut value = anchor_claim();
+    value["anchor"]["non_inferiority"]["prereg"]["frozen_at"] = json!("2026-11-02");
+    let report = check(&value);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_DATE_ORDER"));
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|finding| finding.code == "E_DATE_ORDER"
+                && finding.path == "/anchor/non_inferiority/prereg/frozen_at"),
+        "the finding must point at prereg.frozen_at: {:?}",
+        report.findings
+    );
+    assert_eq!(cap(&report, "anchor.prereg"), None);
+    assert_eq!(report.effective_grade, "C2");
+    // The anchor summary must not say `ok` while the only error names a path
+    // under /anchor/...; the date-order error still adds no cap.
+    assert_eq!(anchor_section(&report).status, "rejected");
+    assert!(anchor_section(&report).caps.is_empty());
+
+    // On the same day and earlier both satisfy the order.
+    for frozen_at in ["2026-09-01", "2026-11-01"] {
+        let mut boundary = anchor_claim();
+        boundary["anchor"]["non_inferiority"]["prereg"]["frozen_at"] = json!(frozen_at);
+        let report = check(&boundary);
+        assert!(
+            report.valid,
+            "frozen_at={frozen_at} must satisfy the order: {:?}",
+            report.findings
+        );
+        assert!(!has_error(&report, "E_DATE_ORDER"));
+        assert_eq!(anchor_section(&report).status, "ok");
+    }
+
+    // The date-order error and an independent anchor cap coexist: the status
+    // priority is rejected, and the grade comes from the remaining cap (an
+    // underpowered anchor at C1), not from the date-order error.
+    let mut both = anchor_claim();
+    both["anchor"]["non_inferiority"]["prereg"]["frozen_at"] = json!("2026-11-02");
+    both["splits"][1]["measured_n"] = json!(4);
+    let report = check(&both);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_DATE_ORDER"));
+    assert_eq!(anchor_section(&report).status, "rejected");
+    assert_eq!(cap(&report, "anchor.underpowered"), Some("C1"));
+    assert_eq!(report.effective_grade, "C1");
+}
+
+#[test]
+fn anchor_prereg_date_order_deleted_anchor_is_valid_c1_with_clean_digest() {
+    // Second disclosed fail-open path: a preregistration frozen after
+    // measured_at is an anchor-scoped E_DATE_ORDER (valid=false, no cap), and
+    // deleting the top-level anchor object erases the error, washing the claim
+    // to valid=true/C1 (anchor.not_modeled) with the same digest as a clean
+    // deletion. Only the pinned scenario is fixed here: the date-order error
+    // is the claim's only error and no stronger cap applies. Changing the
+    // missing-anchor C1 policy or turning the date order into a typed error is
+    // owner decision R1-3.
+    let mut future = anchor_claim();
+    future["anchor"]["non_inferiority"]["prereg"]["frozen_at"] = json!("2026-11-02");
+
+    let report = check(&future);
+    assert!(!report.valid);
+    let errors = report
+        .findings
+        .iter()
+        .filter(|finding| finding.severity == "error")
+        .collect::<Vec<&Finding>>();
+    assert_eq!(
+        errors.len(),
+        1,
+        "the date order must be the only error: {errors:?}"
+    );
+    assert_eq!(errors[0].code, "E_DATE_ORDER");
+    assert_eq!(errors[0].path, "/anchor/non_inferiority/prereg/frozen_at");
+    assert_eq!(report.effective_grade, "C2");
+    assert_eq!(anchor_section(&report).status, "rejected");
+    assert!(anchor_section(&report).caps.is_empty());
+
+    // CLI: an error finding still produces a JSON report, but the exit code is
+    // 1. The typed-error path (blank split_id) is the one with empty stdout.
+    let dir = TempDir::new().expect("temp dir");
+    let path = write_claim(&dir, "future-prereg.json", &future);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 1);
+    let cli = json_stdout(&output);
+    assert_eq!(cli["valid"], false);
+    assert!(
+        cli["findings"]
+            .as_array()
+            .expect("findings")
+            .iter()
+            .any(|finding| finding["code"] == "E_DATE_ORDER"),
+        "CLI JSON must name E_DATE_ORDER"
+    );
+    assert_eq!(cli["anchor"]["status"], "rejected");
+
+    let mut washed = future.clone();
+    washed
+        .as_object_mut()
+        .expect("claim object")
+        .remove("anchor");
+    let washed_report = check(&washed);
+    assert!(
+        washed_report.valid,
+        "deleting the anchor is the disclosed fail-open: {:?}",
+        washed_report.findings
+    );
+    assert_eq!(washed_report.effective_grade, "C1");
+    assert!(has_warning(&washed_report, "W_ANCHOR_NOT_MODELED"));
+    assert_eq!(cap(&washed_report, "anchor.not_modeled"), Some("C1"));
+    assert!(!has_error(&washed_report, "E_DATE_ORDER"));
+    assert!(washed_report.anchor.is_none());
+
+    let washed_path = write_claim(&dir, "washed.json", &washed);
+    let output = run(&[
+        "--res1-check",
+        washed_path.to_str().expect("utf-8 path"),
+        "--json",
+    ]);
+    assert_eq!(exit_code(&output), 0);
+
+    let mut clean_deleted = anchor_claim();
+    clean_deleted
+        .as_object_mut()
+        .expect("claim object")
+        .remove("anchor");
+    let clean_report = check(&clean_deleted);
+    assert_eq!(
+        washed_report.request_digest, clean_report.request_digest,
+        "deleting the anchor must leave the same digest as never carrying one"
+    );
+    assert_ne!(
+        washed_report.request_digest, report.request_digest,
+        "the future-prereg claim must keep its own digest"
+    );
+}
+
+#[test]
 fn anchor_missing_freeze_receipt_caps_c1() {
     let mut value = anchor_claim();
     value["splits"][1]["freeze_receipt"] = Value::Null;
@@ -2478,6 +3141,57 @@ fn anchor_within_margin_keeps_declared() {
 }
 
 #[test]
+fn anchor_regression_deleted_anchor_is_valid_c1_with_clean_digest() {
+    // N1 fail-open pin: a measured anchor regression is reported as
+    // E_ANCHOR_REGRESSION + REJECT, but deleting the top-level anchor object
+    // washes the same claim to valid=true / C1 (anchor.not_modeled), and the
+    // resulting request_digest equals a claim that never carried an anchor
+    // object. The checker keeps no NOT_RUN or regression receipt, so this
+    // test documents the disclosed path; changing the C1 policy is owner
+    // decision R1-3.
+    let mut regressed = anchor_claim();
+    regressed["anchor"]["non_inferiority"]["rule"] = json!("point_or_upper_rejects");
+    regressed["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(15);
+    let regressed_report = check(&regressed);
+    assert!(!regressed_report.valid);
+    assert_eq!(regressed_report.effective_grade, "REJECT");
+    assert!(has_error(&regressed_report, "E_ANCHOR_REGRESSION"));
+    assert_eq!(cap(&regressed_report, "anchor.regression"), Some("REJECT"));
+    assert_eq!(anchor_section(&regressed_report).status, "rejected");
+
+    let mut washed = regressed.clone();
+    washed
+        .as_object_mut()
+        .expect("claim object")
+        .remove("anchor");
+    let washed_report = check(&washed);
+    assert!(
+        washed_report.valid,
+        "deleting the anchor is the disclosed fail-open: {:?}",
+        washed_report.findings
+    );
+    assert_eq!(washed_report.effective_grade, "C1");
+    assert!(has_warning(&washed_report, "W_ANCHOR_NOT_MODELED"));
+    assert_eq!(cap(&washed_report, "anchor.not_modeled"), Some("C1"));
+    assert!(!has_error(&washed_report, "E_ANCHOR_REGRESSION"));
+
+    let mut clean_deleted = anchor_claim();
+    clean_deleted
+        .as_object_mut()
+        .expect("claim object")
+        .remove("anchor");
+    let clean_report = check(&clean_deleted);
+    assert_eq!(
+        washed_report.request_digest, clean_report.request_digest,
+        "deleting the anchor must leave the same digest as never carrying one"
+    );
+    assert_ne!(
+        washed_report.request_digest, regressed_report.request_digest,
+        "the regressed anchor claim must keep its own digest"
+    );
+}
+
+#[test]
 fn anchor_exact_events_above_coverage_is_error() {
     let mut value = anchor_claim();
     value["anchor"]["non_inferiority"]["method"] = json!("exact_zero_event_upper");
@@ -2485,15 +3199,103 @@ fn anchor_exact_events_above_coverage_is_error() {
     let report = check(&value);
     assert!(!report.valid);
     assert!(has_error(&report, "E_ANCHOR_EVENTS"));
+    assert_eq!(cap(&report, "anchor.method"), Some("C1"));
+    assert_eq!(report.effective_grade, "C1");
     assert_eq!(anchor_section(&report).status, "rejected");
 
-    // Exactly at the coverage is not an error: the zero-event bound is
-    // evaluated by the claim's own method, not by the checker.
+    // Exactly at coverage is no longer allowed: the exact zero-event upper
+    // bound is defined only on a zero-event sample.
     let mut boundary = anchor_claim();
     boundary["anchor"]["non_inferiority"]["method"] = json!("exact_zero_event_upper");
     boundary["anchor"]["non_inferiority"]["regression_events"] = json!(10);
     let report = check(&boundary);
-    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(!report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(has_error(&report, "E_ANCHOR_EVENTS"));
+    assert_eq!(cap(&report, "anchor.method"), Some("C1"));
+    assert_eq!(report.effective_grade, "C1");
+
+    // One event is enough to invalidate the method.
+    let mut one = anchor_claim();
+    one["anchor"]["non_inferiority"]["method"] = json!("exact_zero_event_upper");
+    one["anchor"]["non_inferiority"]["regression_events"] = json!(1);
+    let report = check(&one);
+    assert!(!report.valid);
+    assert!(has_error(&report, "E_ANCHOR_EVENTS"));
+    assert_eq!(cap(&report, "anchor.method"), Some("C1"));
+}
+
+#[test]
+fn anchor_exact_events_with_point_regression_rejects_and_caps_method() {
+    // A point regression and a positive exact-method event count are two
+    // independent defects: the REJECT cap and the C1 method cap must coexist.
+    let mut value = anchor_claim();
+    value["verifier"]["vi_level"] = json!("VI4");
+    value["anchor"]["non_inferiority"]["method"] = json!("exact_zero_event_upper");
+    value["anchor"]["non_inferiority"]["rule"] = json!("point_or_upper_rejects");
+    value["anchor"]["non_inferiority"]["point_estimate_pp"] = json!(12);
+    value["anchor"]["non_inferiority"]["upper_bound_pp"] = json!(12);
+    value["anchor"]["non_inferiority"]["margin_pp"] = json!(10);
+    value["anchor"]["non_inferiority"]["regression_events"] = json!(1);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert_eq!(report.effective_grade, "REJECT");
+    assert_eq!(
+        cap_pairs(&report),
+        vec![
+            ("anchor.method", "C1"),
+            ("anchor.regression", "REJECT"),
+            ("profile", "C3"),
+        ]
+    );
+    assert_eq!(
+        finding_triples(&report),
+        vec![
+            (
+                "error",
+                "E_ANCHOR_REGRESSION",
+                "/anchor/non_inferiority/point_estimate_pp"
+            ),
+            (
+                "error",
+                "E_ANCHOR_EVENTS",
+                "/anchor/non_inferiority/regression_events"
+            ),
+        ]
+    );
+    let anchor = anchor_section(&report);
+    assert_eq!(anchor.status, "rejected");
+    assert_eq!(anchor.caps, vec!["anchor.regression", "anchor.method"]);
+
+    let dir = TempDir::new().expect("temp dir");
+    let path = write_claim(&dir, "exact-with-regression.json", &value);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 1);
+    assert_eq!(json_stdout(&output)["valid"], false);
+}
+
+#[test]
+fn anchor_exact_zero_events_is_valid() {
+    // Absent and explicit 0 both satisfy the exact zero-event method.
+    for events in [None, Some(0)] {
+        let mut value = anchor_claim();
+        value["anchor"]["non_inferiority"]["method"] = json!("exact_zero_event_upper");
+        if let Some(events) = events {
+            value["anchor"]["non_inferiority"]["regression_events"] = json!(events);
+        } else {
+            value["anchor"]["non_inferiority"]
+                .as_object_mut()
+                .expect("non_inferiority object")
+                .remove("regression_events");
+        }
+        let report = check(&value);
+        assert!(
+            report.valid,
+            "events={events:?}: unexpected findings: {:?}",
+            report.findings
+        );
+        assert_eq!(report.effective_grade, "C2", "events={events:?}");
+        assert_eq!(cap(&report, "anchor.method"), None, "events={events:?}");
+    }
 }
 
 #[test]
@@ -2650,6 +3452,67 @@ fn anchor_unresolved_disjoint_ref_caps_c1() {
     assert!(has_warning(&report, "W_ANCHOR_DISJOINT_REF"));
     assert_eq!(report.effective_grade, "C1");
     assert_eq!(cap(&report, "anchor.overlap.unresolved"), Some("C1"));
+}
+
+/// PIN, NOT A FIX. `check_anchor` skips a `disjoint_from` entry with
+/// `task_overlap_count == 0` before it resolves the target `split_id`, so a
+/// zero-overlap entry that names an unknown or visually blank split is silent:
+/// no `W_ANCHOR_DISJOINT_REF`, no `anchor.overlap.unresolved` cap, and the
+/// claim keeps C2. This test freezes that current report face so the known gap
+/// cannot change by accident; changing it (resolve first, then skip) is an
+/// owner/schema decision and must replace this pin rather than keep it.
+#[test]
+fn disjoint_from_zero_overlap_unresolved_target_is_silent_c2() {
+    // Zero overlap: the entry is skipped before target resolution, so both a
+    // ghost id and a whitespace-only id are silent.
+    for split_id in ["ghost-1", " "] {
+        let mut value = anchor_claim();
+        value["splits"][1]["disjoint_from"] = json!([{
+            "split_id": split_id,
+            "task_overlap_count": 0,
+            "checked_digest": "sha256:ghost"
+        }]);
+        let report = check(&value);
+        assert!(
+            report.valid,
+            "zero overlap must stay a silent no-op: {:?}",
+            report.findings
+        );
+        assert_eq!(report.effective_grade, "C2", "split_id {split_id:?}");
+        assert!(
+            !has_warning(&report, "W_ANCHOR_DISJOINT_REF"),
+            "split_id {split_id:?}: zero overlap is skipped before resolution: {:?}",
+            report.findings
+        );
+        assert_eq!(cap(&report, "anchor.overlap.unresolved"), None);
+        assert_eq!(anchor_section(&report).status, "ok");
+    }
+
+    // Positive overlap: the same unresolved target is warned and capped, which
+    // is the branch the checker does model.
+    for split_id in ["ghost-1", " "] {
+        let mut value = anchor_claim();
+        value["splits"][1]["disjoint_from"] = json!([{
+            "split_id": split_id,
+            "task_overlap_count": 1,
+            "checked_digest": "sha256:ghost"
+        }]);
+        let report = check(&value);
+        assert!(
+            report.valid,
+            "an unresolved overlap is a warning + cap, not an error: {:?}",
+            report.findings
+        );
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| finding.code == "W_ANCHOR_DISJOINT_REF")
+            .unwrap_or_else(|| panic!("split_id {split_id:?}: missing W_ANCHOR_DISJOINT_REF"));
+        assert_eq!(finding.path, "/splits/1/disjoint_from/0");
+        assert_eq!(cap(&report, "anchor.overlap.unresolved"), Some("C1"));
+        assert_eq!(report.effective_grade, "C1", "split_id {split_id:?}");
+        assert_eq!(anchor_section(&report).status, "capped");
+    }
 }
 
 #[test]
@@ -2847,22 +3710,239 @@ fn diagnostic_anchor_warning_does_not_claim_a_c_cap() {
 }
 
 #[test]
-fn anchor_missing_c2_warns_without_grade_change() {
+fn diagnostic_exact_positive_events_invalidates_without_c_cap() {
+    // Pin current behavior: an exact-method positive event count invalidates
+    // the diagnostic claim, but `anchor.method` is a C-chain cap and is not
+    // applied to a diagnostic family. Whether this asymmetry should become a
+    // family-neutral cap or a different D-path verdict is an owner decision;
+    // update this test if that decision changes the checker.
+    let mut value = claim();
+    value["claim_family"] = json!("diagnostic");
+    value["declared_grade"] = json!("D1");
+    value["splits"] = json!([split("gate", "digest-gate"), modeled_anchor_split()]);
+    value["anchor"] = anchor_object();
+    value["anchor"]["non_inferiority"]["method"] = json!("exact_zero_event_upper");
+    value["anchor"]["non_inferiority"]["regression_events"] = json!(1);
+    let report = check(&value);
+    assert!(!report.valid);
+    assert_eq!(report.effective_grade, "D1");
+    assert!(report.caps.is_empty(), "caps: {:?}", report.caps);
+    assert_eq!(
+        finding_triples(&report),
+        vec![
+            ("warning", "W_DIAGNOSTIC_PROFILE_UNCAPPED", "/profile"),
+            ("warning", "W_DIAGNOSTIC_CAPS_NOT_MODELED", "/claim_family"),
+            (
+                "error",
+                "E_ANCHOR_EVENTS",
+                "/anchor/non_inferiority/regression_events"
+            ),
+        ]
+    );
+    let anchor = anchor_section(&report);
+    assert_eq!(anchor.status, "rejected");
+    assert!(anchor.caps.is_empty(), "anchor caps: {:?}", anchor.caps);
+
+    let dir = TempDir::new().expect("temp dir");
+    let path = write_claim(&dir, "diagnostic-exact-events.json", &value);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 1);
+    assert_eq!(json_stdout(&output)["caps"], json!([]));
+}
+
+#[test]
+fn anchor_missing_c2_caps_c1() {
     let report = check(&claim());
     assert!(report.valid);
     assert!(has_warning(&report, "W_ANCHOR_NOT_MODELED"));
     assert!(!has_error(&report, "W_ANCHOR_NOT_MODELED"));
     assert_eq!(report.declared_grade, "C2");
-    assert_eq!(report.effective_grade, "C2");
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.not_modeled"), Some("C1"));
     assert!(report.anchor.is_none());
     assert_eq!(cap(&report, "anchor.underpowered"), None);
+}
 
-    // A C1 claim is below the opt-in boundary and gets no warning.
+#[test]
+fn anchor_missing_c1_has_no_not_modeled_cap() {
+    // A C1 claim is below the C2/C3 rule and gets neither warning nor cap.
     let mut c1 = claim();
     c1["declared_grade"] = json!("C1");
     c1["splits"] = json!([split("gate", "digest-gate")]);
     let report = check(&c1);
+    assert!(report.valid);
     assert!(!has_warning(&report, "W_ANCHOR_NOT_MODELED"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.not_modeled"), None);
+}
+
+#[test]
+fn anchor_null_matches_absent_but_empty_object_is_a_typed_error() {
+    let absent = check(&claim());
+    let mut null_anchor = claim();
+    null_anchor["anchor"] = Value::Null;
+    let null_anchor = check(&null_anchor);
+    assert_eq!(
+        absent.request_digest, null_anchor.request_digest,
+        "a null anchor must hash like an absent one"
+    );
+    assert_eq!(null_anchor.effective_grade, "C1");
+    assert_eq!(absent.effective_grade, null_anchor.effective_grade);
+    assert!(has_warning(&absent, "W_ANCHOR_NOT_MODELED"));
+    assert!(has_warning(&null_anchor, "W_ANCHOR_NOT_MODELED"));
+    assert_eq!(cap(&absent, "anchor.not_modeled"), Some("C1"));
+    assert_eq!(
+        cap(&null_anchor, "anchor.not_modeled"),
+        Some("C1"),
+        "a null anchor is still anchor-NOT_RUN and gets the C1 cap"
+    );
+
+    let mut empty = claim();
+    empty["anchor"] = json!({});
+    let message = invalid_claim_message(&empty);
+    assert!(
+        message.starts_with("/anchor/split_refs: "),
+        "an empty anchor object is a typed error at the missing split_refs: {message}"
+    );
+}
+
+#[test]
+fn anchor_missing_c3_caps_c1() {
+    // A C3 declaration with gate+anchor splits but no top-level anchor object
+    // is still anchor-NOT_RUN: the missing transfer role caps at C2 and
+    // anchor.not_modeled caps at C1, so the two dimensions coexist and C1 wins.
+    let mut value = claim();
+    value["declared_grade"] = json!("C3");
+    value["verifier"]["vi_level"] = json!("VI3");
+    value["splits"] = json!([
+        split("gate", "digest-gate"),
+        split("anchor", "digest-anchor"),
+    ]);
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.not_modeled"), Some("C1"));
+    assert_eq!(cap(&report, "splits.roles"), Some("C2"));
+}
+
+#[test]
+fn anchor_missing_provenance_caps_c1() {
+    let mut value = anchor_claim();
+    value["splits"][1]
+        .as_object_mut()
+        .expect("anchor split object")
+        .remove("provenance_class");
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(has_warning(&report, "W_ANCHOR_PROVENANCE_MISSING"));
+    assert_eq!(cap(&report, "anchor.provenance_missing"), Some("C1"));
+    assert_eq!(report.effective_grade, "C1");
+}
+
+#[test]
+fn anchor_missing_provenance_and_same_code_caps_both_c1() {
+    // Same-code and missing-provenance are independent C1 caps on the same
+    // anchor split; the single-dimension tests cannot prove both survive.
+    let mut value = anchor_claim();
+    value["verifier"]["vi_level"] = json!("VI4");
+    value["splits"][1]["same_code_count"] = json!(1);
+    value["splits"][1]
+        .as_object_mut()
+        .expect("anchor split object")
+        .remove("provenance_class");
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(
+        cap_pairs(&report),
+        vec![
+            ("anchor.provenance_missing", "C1"),
+            ("anchor.same_code", "C1"),
+            ("profile", "C3"),
+        ]
+    );
+    assert_eq!(
+        finding_triples(&report),
+        vec![
+            ("warning", "W_ANCHOR_SAME_CODE", "/splits/1/same_code_count"),
+            (
+                "warning",
+                "W_ANCHOR_PROVENANCE_MISSING",
+                "/splits/1/provenance_class"
+            ),
+        ]
+    );
+    let anchor = anchor_section(&report);
+    assert_eq!(anchor.status, "capped");
+    assert_eq!(
+        anchor.caps,
+        vec!["anchor.same_code", "anchor.provenance_missing"]
+    );
+
+    let dir = TempDir::new().expect("temp dir");
+    let path = write_claim(&dir, "provenance-same-code.json", &value);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 0);
+    assert_eq!(json_stdout(&output)["effective_grade"], "C1");
+}
+
+#[test]
+fn anchor_explicit_real_task_is_not_missing() {
+    let explicit = anchor_claim();
+    let report = check(&explicit);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(!has_warning(&report, "W_ANCHOR_PROVENANCE_MISSING"));
+    assert_eq!(cap(&report, "anchor.provenance_missing"), None);
+
+    // An explicit `real_task` and an absent provenance share the digest; only
+    // the C1 cap distinguishes them.
+    let mut absent = explicit.clone();
+    absent["splits"][1]
+        .as_object_mut()
+        .expect("anchor split object")
+        .remove("provenance_class");
+    assert_eq!(
+        report.request_digest,
+        check(&absent).request_digest,
+        "explicit real_task and absent provenance must share the digest"
+    );
+}
+
+#[test]
+fn anchor_missing_provenance_diagnostic_has_no_c_cap() {
+    let mut value = claim();
+    value["claim_family"] = json!("diagnostic");
+    value["declared_grade"] = json!("D1");
+    let mut anchor = modeled_anchor_split();
+    anchor
+        .as_object_mut()
+        .expect("anchor split object")
+        .remove("provenance_class");
+    value["splits"] = json!([split("gate", "digest-gate"), anchor]);
+    value["anchor"] = anchor_object();
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(has_warning(&report, "W_ANCHOR_PROVENANCE_MISSING"));
+    assert_eq!(cap(&report, "anchor.provenance_missing"), None);
+    assert!(anchor_section(&report).caps.is_empty());
+    assert_eq!(report.effective_grade, "D1");
+}
+
+#[test]
+fn anchor_provenance_null_matches_absent_for_the_check() {
+    let base = anchor_claim();
+    let mut null = anchor_claim();
+    null["splits"][1]["provenance_class"] = Value::Null;
+    let report = check(&null);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert!(has_warning(&report, "W_ANCHOR_PROVENANCE_MISSING"));
+    assert_eq!(cap(&report, "anchor.provenance_missing"), Some("C1"));
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(
+        check(&base).request_digest,
+        report.request_digest,
+        "a null provenance class must hash like an absent one"
+    );
 }
 
 #[test]
@@ -3050,7 +4130,10 @@ fn judge_absent_regression() {
         "a claim without judge must keep the pinned legacy digest"
     );
     assert!(report.valid, "unexpected findings: {:?}", report.findings);
-    assert_eq!(report.effective_grade, "C2");
+    // The digest pin is kept because `claim()` carries no anchor object; the
+    // C2 declaration is now capped at C1 by the fail-closed anchor rule.
+    assert_eq!(report.effective_grade, "C1");
+    assert_eq!(cap(&report, "anchor.not_modeled"), Some("C1"));
     assert_eq!(cap(&report, "profile"), Some("C3"));
     assert_eq!(cap(&report, "verifier.vi_level"), Some("C2"));
     assert_eq!(finding_codes(&report), vec!["W_ANCHOR_NOT_MODELED"]);
@@ -3432,7 +4515,8 @@ fn judge_fields_change_request_digest() {
         "judge.same_source is a digested signal"
     );
 
-    // Calibration contents, ids and jvr never enter the digest.
+    // Calibration contents and jvr never enter the digest; the identity
+    // bindings below are asserted separately.
     let mut decorated = claim();
     decorated["verifier"]["judge"] = json!({
         "advisory_only": true,
@@ -3449,14 +4533,30 @@ fn judge_fields_change_request_digest() {
         "judge.calibration must not enter the digest"
     );
 
-    let mut ids = claim();
-    ids["verifier"]["verifier_id"] = json!("verifier-1");
-    ids["verifier"]["calibration_id"] = json!("calibration-1");
-    ids["verifier"]["visibility_receipt_digest"] = json!("sha256:visibility");
+    // `verifier_id` and `calibration_id` are identity bindings and now enter
+    // the digest; `visibility_receipt_digest` still does not.
+    let mut verifier_id = claim();
+    verifier_id["verifier"]["verifier_id"] = json!("verifier-1");
+    assert_ne!(
+        base.request_digest,
+        check(&verifier_id).request_digest,
+        "verifier_id is an identity binding and must enter the digest"
+    );
+
+    let mut calibration_id = claim();
+    calibration_id["verifier"]["calibration_id"] = json!("calibration-1");
+    assert_ne!(
+        base.request_digest,
+        check(&calibration_id).request_digest,
+        "calibration_id is an identity binding and must enter the digest"
+    );
+
+    let mut visibility = claim();
+    visibility["verifier"]["visibility_receipt_digest"] = json!("sha256:visibility");
     assert_eq!(
         base.request_digest,
-        check(&ids).request_digest,
-        "verifier_id/calibration_id/visibility_receipt_digest are not digested"
+        check(&visibility).request_digest,
+        "visibility_receipt_digest is still not digested"
     );
 
     // Explicit null fields inside the judge object are absent by convention,
@@ -3469,6 +4569,742 @@ fn judge_fields_change_request_digest() {
         check(&absent_same_source).request_digest,
         check(&null_same_source).request_digest,
         "a null judge field hashes like an absent one (both fail closed)"
+    );
+}
+
+fn with_approval_grant(grant: Value) -> Value {
+    let mut value = claim();
+    value["change"]["approval_grant"] = grant;
+    value
+}
+
+#[test]
+fn approval_mode_default_parity() {
+    // Absent, null and explicit `one_shot` are the same default.
+    let base = check(&with_approval_grant(approval_grant()));
+    let mut null_mode = approval_grant();
+    null_mode["approval_mode"] = Value::Null;
+    assert_eq!(
+        base.request_digest,
+        check(&with_approval_grant(null_mode)).request_digest,
+        "a null approval_mode must hash like an absent one"
+    );
+    let mut one_shot = approval_grant();
+    one_shot["approval_mode"] = json!("one_shot");
+    assert_eq!(
+        base.request_digest,
+        check(&with_approval_grant(one_shot)).request_digest,
+        "an explicit one_shot approval_mode must hash like the default"
+    );
+
+    // Every non-default mode changes the digest.
+    for mode in ["allow_session", "policy_amendment", "standing_policy"] {
+        let mut grant = approval_grant();
+        grant["approval_mode"] = json!(mode);
+        assert_ne!(
+            base.request_digest,
+            check(&with_approval_grant(grant)).request_digest,
+            "approval_mode={mode} must enter the digest"
+        );
+    }
+}
+
+#[test]
+fn verifier_identity_changes_digest() {
+    let base = check(&claim());
+
+    let mut verifier_id = claim();
+    verifier_id["verifier"]["verifier_id"] = json!("verifier-1");
+    assert_ne!(
+        base.request_digest,
+        check(&verifier_id).request_digest,
+        "a present verifier_id must enter the digest"
+    );
+
+    let mut calibration_id = claim();
+    calibration_id["verifier"]["calibration_id"] = json!("calibration-1");
+    assert_ne!(
+        base.request_digest,
+        check(&calibration_id).request_digest,
+        "a present calibration_id must enter the digest"
+    );
+
+    // Absent and null are the same identity default; the other verifier fields
+    // are unchanged by this projection.
+    let mut null_ids = claim();
+    null_ids["verifier"]["verifier_id"] = Value::Null;
+    null_ids["verifier"]["calibration_id"] = Value::Null;
+    assert_eq!(
+        base.request_digest,
+        check(&null_ids).request_digest,
+        "null verifier_id/calibration_id must hash like absent fields"
+    );
+}
+
+#[test]
+fn verifier_identity_shape_errors_are_typed() {
+    let cases = [
+        ("verifier_id", json!(""), "/verifier/verifier_id"),
+        ("verifier_id", json!({}), "/verifier/verifier_id"),
+        ("verifier_id", json!(0), "/verifier/verifier_id"),
+        ("calibration_id", json!({}), "/verifier/calibration_id"),
+        ("calibration_id", json!(0), "/verifier/calibration_id"),
+    ];
+    for (field, bad, pointer) in cases {
+        let mut value = claim();
+        value["verifier"][field] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with(&format!("{pointer}: ")),
+            "expected pointer {pointer}, got: {message}"
+        );
+    }
+
+    // A non-empty verifier_id and any calibration_id string stay legal.
+    let mut valid = claim();
+    valid["verifier"]["verifier_id"] = json!("verifier-1");
+    valid["verifier"]["calibration_id"] = json!("calibration-1");
+    let report = check(&valid);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+}
+
+#[test]
+fn calibration_id_has_no_min_length() {
+    let base = check(&claim());
+    let mut empty = claim();
+    empty["verifier"]["calibration_id"] = json!("");
+    let report = check(&empty);
+    assert!(
+        report.valid,
+        "an empty calibration_id is schema-valid: {:?}",
+        report.findings
+    );
+    assert_ne!(
+        base.request_digest, report.request_digest,
+        "a present empty calibration_id is still an identity binding and must enter the digest"
+    );
+}
+
+#[test]
+fn approval_mode_enum_errors_are_typed() {
+    for bad in [json!("bogus"), json!("")] {
+        let mut grant = approval_grant();
+        grant["approval_mode"] = bad.clone();
+        let message = invalid_claim_message(&with_approval_grant(grant));
+        assert!(
+            message.starts_with("/change/approval_grant/approval_mode: "),
+            "approval_mode={bad} must fail at the mode pointer, got: {message}"
+        );
+    }
+
+    // All four schema enum values, null and absent stay legal on d0.
+    for mode in [
+        "one_shot",
+        "allow_session",
+        "policy_amendment",
+        "standing_policy",
+    ] {
+        let mut grant = approval_grant();
+        grant["approval_mode"] = json!(mode);
+        let report = check(&with_approval_grant(grant));
+        assert!(
+            report.valid,
+            "approval_mode={mode} must stay schema-valid: {:?}",
+            report.findings
+        );
+    }
+    let mut null_mode = approval_grant();
+    null_mode["approval_mode"] = Value::Null;
+    assert!(check(&with_approval_grant(null_mode)).valid);
+    assert!(check(&with_approval_grant(approval_grant())).valid);
+
+    // On d1 the three non-one-shot values remain a finding, but a value
+    // outside the enum is a typed parse error and never reaches that layer.
+    let mut grant = approval_grant();
+    grant["approval_mode"] = json!("bogus");
+    let mut value = claim();
+    value["change"]["recursion_degree"] = json!("d1");
+    value["change"]["impact_radius"] = json!("R2");
+    value["change"]["external_anchor"] = json!(true);
+    value["change"]["approval_grant"] = grant;
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.starts_with("/change/approval_grant/approval_mode: "),
+        "unexpected error: {message}"
+    );
+    assert!(
+        !message.contains("E_D1_APPROVAL_MODE"),
+        "a typed parse error carries no finding code: {message}"
+    );
+}
+
+#[test]
+fn grant_ref_shape_errors_are_typed() {
+    const BASE: &str = "/change/approval_grant/grant_ref";
+    let cases = [
+        (json!({}), format!("{BASE}/grant_id")),
+        (
+            json!({"grant_id": "grant-1"}),
+            format!("{BASE}/grant_digest"),
+        ),
+        (
+            json!({"grant_id": "grant-1", "grant_digest": "sha256:grant"}),
+            format!("{BASE}/grant_version"),
+        ),
+        (json!({"grant_version": "v1"}), format!("{BASE}/grant_id")),
+        (
+            json!({"grant_id": null, "grant_digest": null, "grant_version": null}),
+            format!("{BASE}/grant_id"),
+        ),
+        (
+            json!({"grant_id": "", "grant_digest": "sha256:grant", "grant_version": "v1"}),
+            format!("{BASE}/grant_id"),
+        ),
+        (
+            json!({"grant_id": "grant-1", "grant_digest": "", "grant_version": "v1"}),
+            format!("{BASE}/grant_digest"),
+        ),
+        (
+            json!({"grant_id": "grant-1", "grant_digest": "sha256:grant", "grant_version": null}),
+            format!("{BASE}/grant_version"),
+        ),
+        (
+            json!({"grant_id": 1, "grant_digest": "sha256:grant", "grant_version": "v1"}),
+            format!("{BASE}/grant_id"),
+        ),
+        (json!("raw-grant-ref"), BASE.to_string()),
+        (json!(7), BASE.to_string()),
+        (json!([]), BASE.to_string()),
+    ];
+    for (grant_ref, pointer) in cases {
+        let mut grant = approval_grant();
+        grant["grant_ref"] = grant_ref.clone();
+        let message = invalid_claim_message(&with_approval_grant(grant));
+        assert!(
+            message.starts_with(&format!("{pointer}: ")),
+            "grant_ref={grant_ref} must fail at {pointer}, got: {message}"
+        );
+    }
+}
+
+#[test]
+fn grant_ref_unknown_keys_are_typed() {
+    // `linkage` is a sibling of grant_ref; inside grant_ref it is unknown.
+    let mut linkage_inside = approval_grant();
+    linkage_inside["grant_ref"] = json!({
+        "grant_id": "grant-1",
+        "grant_digest": "sha256:grant",
+        "grant_version": "v1",
+        "linkage": "dereferenced",
+    });
+    let message = invalid_claim_message(&with_approval_grant(linkage_inside));
+    assert!(
+        message.starts_with("/change/approval_grant/grant_ref/linkage: "),
+        "unexpected error: {message}"
+    );
+
+    // The lexicographically first unknown key is the one reported.
+    let mut two_unknown = approval_grant();
+    two_unknown["grant_ref"] = json!({
+        "grant_id": "grant-1",
+        "grant_digest": "sha256:grant",
+        "grant_version": "v1",
+        "zeta": true,
+        "alpha": true,
+    });
+    let message = invalid_claim_message(&with_approval_grant(two_unknown));
+    assert!(
+        message.starts_with("/change/approval_grant/grant_ref/alpha: "),
+        "unexpected error: {message}"
+    );
+
+    // The sibling `linkage` is enum-checked but not projected, so a legal
+    // value hashes like the grant without it.
+    let mut granted = approval_grant();
+    granted["grant_ref"] = json!({
+        "grant_id": "grant-1",
+        "grant_digest": "sha256:grant",
+        "grant_version": "v1",
+    });
+    let granted = check(&with_approval_grant(granted));
+    let mut sibling = approval_grant();
+    sibling["linkage"] = json!("dereferenced");
+    sibling["grant_ref"] = json!({
+        "grant_id": "grant-1",
+        "grant_digest": "sha256:grant",
+        "grant_version": "v1",
+    });
+    assert_eq!(
+        granted.request_digest,
+        check(&with_approval_grant(sibling)).request_digest,
+        "approval_grant.linkage is enum-checked only and must not enter the digest"
+    );
+
+    let mut bad_linkage = approval_grant();
+    bad_linkage["linkage"] = json!("bogus");
+    let message = invalid_claim_message(&with_approval_grant(bad_linkage));
+    assert!(
+        message.starts_with("/change/approval_grant/linkage: "),
+        "unexpected error: {message}"
+    );
+}
+
+#[test]
+fn approval_grant_unknown_keys_are_typed() {
+    // `$defs/approval_grant` closes the object. A misspelled identity key must
+    // not fall back to the `one_shot` default or slip past the digest: both
+    // typos are typed errors at the escaped pointer.
+    for key in ["approvalMode", "grantRef"] {
+        let mut grant = approval_grant();
+        grant[key] = json!("allow_session");
+        let message = invalid_claim_message(&with_approval_grant(grant));
+        let pointer = format!("/change/approval_grant/{key}");
+        assert!(
+            message.starts_with(&format!("{pointer}: ")),
+            "unknown approval_grant key {key} must fail at {pointer}, got: {message}"
+        );
+    }
+
+    // The lexicographically first unknown key is the one reported.
+    let mut two_unknown = approval_grant();
+    two_unknown["zeta"] = json!(true);
+    two_unknown["alpha"] = json!(true);
+    let message = invalid_claim_message(&with_approval_grant(two_unknown));
+    assert!(
+        message.starts_with("/change/approval_grant/alpha: "),
+        "unexpected error: {message}"
+    );
+
+    // Unknown-key pointers are RFC 6901-escaped so they stay resolvable.
+    for (key, escaped) in [("a/b", "a~1b"), ("a~b", "a~0b")] {
+        let mut grant = approval_grant();
+        grant[key] = json!(true);
+        let message = invalid_claim_message(&with_approval_grant(grant));
+        let pointer = format!("/change/approval_grant/{escaped}");
+        assert!(
+            message.starts_with(&format!("{pointer}: ")),
+            "unknown key {key} must be reported at {pointer}, got: {message}"
+        );
+    }
+
+    // Every schema property remains accepted on a d0 claim.
+    let mut complete = approval_grant();
+    complete["approval_mode"] = json!("one_shot");
+    complete["linkage"] = json!("dereferenced");
+    complete["grant_ref"] = json!({
+        "grant_id": "grant-1",
+        "grant_digest": "sha256:grant",
+        "grant_version": "v1",
+    });
+    let report = check(&with_approval_grant(complete));
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+}
+
+#[test]
+fn verifier_unknown_keys_are_typed() {
+    // `$defs/verifier` closes the object. A misspelled identity key would
+    // otherwise be dropped and the claim would keep the digest of one without
+    // the binding.
+    for key in ["verifierId", "calibrationId"] {
+        let mut value = claim();
+        value["verifier"][key] = json!("identity-typo");
+        let message = invalid_claim_message(&value);
+        let pointer = format!("/verifier/{key}");
+        assert!(
+            message.starts_with(&format!("{pointer}: ")),
+            "unknown verifier key {key} must fail at {pointer}, got: {message}"
+        );
+    }
+
+    // The lexicographically first unknown key is the one reported, and the
+    // pointer escapes RFC 6901 metacharacters.
+    let mut two_unknown = claim();
+    two_unknown["verifier"]["zeta"] = json!(true);
+    two_unknown["verifier"]["a/b"] = json!(true);
+    let message = invalid_claim_message(&two_unknown);
+    assert!(
+        message.starts_with("/verifier/a~1b: "),
+        "unexpected error: {message}"
+    );
+
+    // Every schema-declared verifier property is still accepted.
+    let mut complete = claim();
+    complete["verifier"]["verifier_id"] = json!("verifier-1");
+    complete["verifier"]["calibration_id"] = json!("calibration-1");
+    complete["verifier"]["jvr"] = json!({"diagnostic_only": true});
+    complete["verifier"]["visibility_receipt_digest"] = Value::Null;
+    let report = check(&complete);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+}
+
+#[test]
+fn judge_unknown_keys_are_typed() {
+    // `$defs/verifier.properties.judge` closes the judge object, and its
+    // `calibration` closes the calibration object. A misspelled key at either
+    // level must be a typed parse error: silently dropping it would leave a
+    // report and a digest behind for a claim that carries an unintended field.
+    let compliant_judge = json!({"advisory_only": true, "same_source": false});
+
+    for key in ["bogus", "verifierId"] {
+        let mut value = claim();
+        value["verifier"]["judge"] = compliant_judge.clone();
+        value["verifier"]["judge"][key] = json!(true);
+        let message = invalid_claim_message(&value);
+        let pointer = format!("/verifier/judge/{key}");
+        assert!(
+            message.starts_with(&format!("{pointer}: ")),
+            "unknown judge key {key} must fail at {pointer}, got: {message}"
+        );
+        assert!(
+            message.contains(&format!("unknown field `{key}` in verifier.judge")),
+            "the message must name verifier.judge, got: {message}"
+        );
+    }
+
+    // The lexicographically first unknown judge key is the one reported, and
+    // the pointer escapes RFC 6901 metacharacters.
+    let mut two_unknown = claim();
+    two_unknown["verifier"]["judge"] = compliant_judge.clone();
+    two_unknown["verifier"]["judge"]["zeta"] = json!(true);
+    two_unknown["verifier"]["judge"]["a/b"] = json!(true);
+    let message = invalid_claim_message(&two_unknown);
+    assert!(
+        message.starts_with("/verifier/judge/a~1b: "),
+        "unexpected error: {message}"
+    );
+    assert!(
+        message.contains("in verifier.judge"),
+        "unexpected error: {message}"
+    );
+
+    // A calibration-level unknown key is reported below the calibration
+    // object, not as a judge key.
+    let mut calibration_unknown = claim();
+    calibration_unknown["verifier"]["judge"] = json!({
+        "advisory_only": true,
+        "same_source": false,
+        "calibration": {
+            "gold_set": {},
+            "metrics": {},
+            "thresholds": {},
+            "bogus": 1
+        }
+    });
+    let message = invalid_claim_message(&calibration_unknown);
+    assert!(
+        message.starts_with("/verifier/judge/calibration/bogus: "),
+        "unexpected error: {message}"
+    );
+    assert!(
+        message.contains("unknown field `bogus` in verifier.judge.calibration"),
+        "the message must name verifier.judge.calibration, got: {message}"
+    );
+
+    // Calibration pointers are RFC 6901-escaped too.
+    for (key, escaped) in [("a/b", "a~1b"), ("a~b", "a~0b")] {
+        let mut value = claim();
+        value["verifier"]["judge"] = compliant_judge.clone();
+        value["verifier"]["judge"]["calibration"] = json!({"gold_set": {}});
+        value["verifier"]["judge"]["calibration"][key] = json!(true);
+        let message = invalid_claim_message(&value);
+        let pointer = format!("/verifier/judge/calibration/{escaped}");
+        assert!(
+            message.starts_with(&format!("{pointer}: ")),
+            "unknown calibration key {key} must be reported at {pointer}, got: {message}"
+        );
+    }
+
+    // `calibration: null`, an absent calibration and an empty calibration
+    // object are all the same opt-in boundary: valid and digest-identical to a
+    // compliant judge that never carried a calibration key.
+    let mut bare = claim();
+    bare["verifier"]["judge"] = compliant_judge.clone();
+    let bare = check(&bare);
+    assert!(bare.valid, "unexpected findings: {:?}", bare.findings);
+
+    let mut with_null = claim();
+    with_null["verifier"]["judge"] = json!({
+        "advisory_only": true,
+        "same_source": false,
+        "calibration": null
+    });
+    let with_null = check(&with_null);
+    assert!(
+        with_null.valid,
+        "unexpected findings: {:?}",
+        with_null.findings
+    );
+    assert_eq!(
+        bare.request_digest, with_null.request_digest,
+        "calibration: null must hash like an absent calibration"
+    );
+
+    let mut with_empty = claim();
+    with_empty["verifier"]["judge"] = json!({
+        "advisory_only": true,
+        "same_source": false,
+        "calibration": {}
+    });
+    let with_empty = check(&with_empty);
+    assert!(
+        with_empty.valid,
+        "unexpected findings: {:?}",
+        with_empty.findings
+    );
+    assert_eq!(
+        bare.request_digest, with_empty.request_digest,
+        "an empty calibration must hash like an absent calibration"
+    );
+
+    // Every schema-declared calibration key is accepted and still never enters
+    // the digest.
+    let mut declared = claim();
+    declared["verifier"]["judge"] = json!({
+        "advisory_only": true,
+        "same_source": false,
+        "calibration": {
+            "gold_set": {"pairs": 50},
+            "metrics": {"far": 0.03, "frr": 0.05},
+            "thresholds": {"frozen_at": "2026-09-01"}
+        }
+    });
+    let declared = check(&declared);
+    assert!(
+        declared.valid,
+        "unexpected findings: {:?}",
+        declared.findings
+    );
+    assert_eq!(
+        bare.request_digest, declared.request_digest,
+        "judge.calibration contents must not enter the digest"
+    );
+
+    // CLI: a judge-level unknown key is a pre-report typed error (exit 1,
+    // empty stdout, pointer on stderr).
+    let dir = TempDir::new().expect("temp dir");
+    let mut cli_value = claim();
+    cli_value["verifier"]["judge"] = compliant_judge;
+    cli_value["verifier"]["judge"]["bogus"] = json!(true);
+    let path = write_claim(&dir, "judge-unknown.json", &cli_value);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 1);
+    assert!(
+        output.stdout.is_empty(),
+        "a typed pre-report error must not write a res1-check-1 report: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("/verifier/judge/bogus"),
+        "stderr must carry the judge pointer: {stderr}"
+    );
+}
+
+#[test]
+fn judge_calibration_shape_is_typed() {
+    // The schema types `calibration` as `[object, null]`, so a present non-null
+    // scalar/array must be a typed error instead of a value the checker
+    // silently ignores. This pins the shape check against a future regression
+    // back to `and_then(Value::as_object)`.
+    for value in [json!("x"), json!([{"bogus": 1}]), json!(1), json!(true)] {
+        let mut claim_value = claim();
+        claim_value["verifier"]["judge"] = json!({
+            "advisory_only": true,
+            "same_source": false,
+            "calibration": value,
+        });
+        let message = invalid_claim_message(&claim_value);
+        assert!(
+            message.starts_with("/verifier/judge/calibration: "),
+            "non-object calibration must fail at /verifier/judge/calibration, got: {message}"
+        );
+        assert!(
+            message.contains("must be a JSON object or null"),
+            "unexpected error: {message}"
+        );
+    }
+
+    // The three declared members are `[object, null]` too: a present non-null
+    // non-object is a typed error below the calibration object.
+    for key in ["gold_set", "metrics", "thresholds"] {
+        for value in [json!("x"), json!([]), json!(0), json!(false)] {
+            let mut calibration = serde_json::Map::new();
+            calibration.insert(key.to_string(), value);
+            let mut claim_value = claim();
+            claim_value["verifier"]["judge"] = json!({
+                "advisory_only": true,
+                "same_source": false,
+                "calibration": Value::Object(calibration),
+            });
+            let message = invalid_claim_message(&claim_value);
+            let pointer = format!("/verifier/judge/calibration/{key}");
+            assert!(
+                message.starts_with(&format!("{pointer}: ")),
+                "non-object calibration.{key} must fail at {pointer}, got: {message}"
+            );
+            assert!(
+                message.contains(&format!(
+                    "`calibration.{key}` must be a JSON object or null"
+                )),
+                "unexpected error: {message}"
+            );
+        }
+    }
+
+    // Explicit null members are schema-valid and stay digest-neutral.
+    let mut bare = claim();
+    bare["verifier"]["judge"] = json!({"advisory_only": true, "same_source": false});
+    let bare = check(&bare);
+    let mut null_members = claim();
+    null_members["verifier"]["judge"] = json!({
+        "advisory_only": true,
+        "same_source": false,
+        "calibration": {"gold_set": null, "metrics": null, "thresholds": null},
+    });
+    let null_members = check(&null_members);
+    assert!(
+        null_members.valid,
+        "unexpected findings: {:?}",
+        null_members.findings
+    );
+    assert_eq!(
+        bare.request_digest, null_members.request_digest,
+        "null calibration members must hash like an absent calibration"
+    );
+
+    // CLI: a non-object calibration is a pre-report typed error (exit 1,
+    // empty stdout, pointer on stderr).
+    let dir = TempDir::new().expect("temp dir");
+    let mut cli_value = claim();
+    cli_value["verifier"]["judge"] = json!({
+        "advisory_only": true,
+        "same_source": false,
+        "calibration": "x",
+    });
+    let path = write_claim(&dir, "judge-calibration-shape.json", &cli_value);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 1);
+    assert!(
+        output.stdout.is_empty(),
+        "a typed pre-report error must not write a res1-check-1 report: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("/verifier/judge/calibration"),
+        "stderr must carry the calibration pointer: {stderr}"
+    );
+}
+
+#[test]
+fn grant_ref_unknown_key_pointers_are_escaped() {
+    // RFC 6901: `~` -> `~0`, `/` -> `~1`. An unescaped key would produce a
+    // pointer that points at a nested location instead of the offending key.
+    for (key, escaped) in [("a/b", "a~1b"), ("a~b", "a~0b"), ("~1/x", "~01~1x")] {
+        let mut inner = serde_json::Map::new();
+        inner.insert("grant_id".to_string(), json!("grant-1"));
+        inner.insert("grant_digest".to_string(), json!("sha256:grant"));
+        inner.insert("grant_version".to_string(), json!("v1"));
+        inner.insert(key.to_string(), json!(true));
+        let mut grant = approval_grant();
+        grant["grant_ref"] = Value::Object(inner);
+        let message = invalid_claim_message(&with_approval_grant(grant));
+        let pointer = format!("/change/approval_grant/grant_ref/{escaped}");
+        assert!(
+            message.starts_with(&format!("{pointer}: ")),
+            "unknown grant_ref key {key} must be reported at {pointer}, got: {message}"
+        );
+    }
+}
+
+#[test]
+fn grant_ref_projection() {
+    let base = check(&with_approval_grant(approval_grant()));
+
+    // A complete grant_ref object is an identity binding and changes the digest.
+    let mut granted = approval_grant();
+    granted["grant_ref"] = json!({
+        "grant_id": "grant-1",
+        "grant_digest": "sha256:grant",
+        "grant_version": "v1",
+    });
+    let granted = check(&with_approval_grant(granted));
+    assert_ne!(base.request_digest, granted.request_digest);
+
+    // An absent and a null outer grant_ref are the same default.
+    let mut null_ref = approval_grant();
+    null_ref["grant_ref"] = Value::Null;
+    assert_eq!(
+        base.request_digest,
+        check(&with_approval_grant(null_ref)).request_digest,
+        "a null grant_ref must hash like an absent one"
+    );
+
+    // Malformed references are typed errors, not silently projected values.
+    for grant_ref in [
+        json!({"grant_id": "grant-1", "grant_digest": "sha256:grant"}),
+        json!({"grant_id": "grant-1", "grant_digest": "sha256:grant", "grant_version": null}),
+        json!({"grant_id": "grant-1", "grant_digest": "sha256:grant", "grant_version": "v1", "unknown": true}),
+        json!("raw-grant-ref"),
+    ] {
+        let mut grant = approval_grant();
+        grant["grant_ref"] = grant_ref;
+        let message = invalid_claim_message(&with_approval_grant(grant));
+        assert!(
+            message.starts_with("/change/approval_grant/grant_ref"),
+            "malformed grant_ref must be a typed error under grant_ref: {message}"
+        );
+    }
+}
+
+#[test]
+fn legacy_pins_unchanged() {
+    assert_eq!(
+        check(&claim()).request_digest,
+        "0cf90557ad4d60fb2f82328b35773315a46214821f6db7ba9b739a859c01b0a8",
+        "the base claim without the four identity fields must keep its pinned digest"
+    );
+    for text in [
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/res1_claim_v0.json"
+        )),
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/res1_claim_system_v0.json"
+        )),
+    ] {
+        let fixture: Value = serde_json::from_str(text).expect("fixture parses");
+        assert_eq!(
+            check(&fixture).request_digest,
+            "a1e0a3fc8fb3b6637bbb11e72ab5181c515542bc3dba4ce546dabe08b0fa9e80",
+            "a fixture without the four identity fields must keep its pinned digest"
+        );
+    }
+
+    // All four identity fields present and schema-valid. The pin was captured
+    // from the pre-validation parser, so the parse checks must not move a
+    // legal claim's digest.
+    let mut identity = claim();
+    identity["change"]["approval_grant"] = json!({
+        "owner": "owner-1",
+        "scope": "d1 diagnoser/proposer policy",
+        "max_uses": 1,
+        "expires_at": "2027-11-01",
+        "rollback_ref": "rollback-1",
+        "approval_mode": "allow_session",
+        "grant_ref": {
+            "grant_id": "grant-1",
+            "grant_digest": "sha256:grant",
+            "grant_version": "v1",
+        },
+    });
+    identity["verifier"]["verifier_id"] = json!("verifier-1");
+    identity["verifier"]["calibration_id"] = json!("calibration-1");
+    assert_eq!(
+        check(&identity).request_digest,
+        "53327f12156ee913f9ff39e113b3b535b08dfc7486e1ceab830fce5ac2d2c24c",
+        "four present schema-valid identity fields must keep their pinned digest"
     );
 }
 

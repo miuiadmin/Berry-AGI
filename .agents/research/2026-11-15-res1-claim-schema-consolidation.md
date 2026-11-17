@@ -2,7 +2,7 @@
 
 Type: survey
 Status: current
-Updated: 2026-11-15
+Updated: 2026-11-17
 
 一句话说明：把 RES-1 claim 标准中仍互相矛盾的 profile、budget、verification_units、§3.7 示例、anchor 规则、G_min 与 contamination/judge/plan_ref/Grant/defeaters 收敛成一张「现状 → canonical → 是否 owner 待签」表，给出 `res1-claim-1` 的可执行字段契约、能同时通过 schema 与 `--res1-check` 的 C1 fixture，以及把 d1 缺 Grant 封到 REJECT 的最小修复；所有 canonical 选择仍是 `D` 级建议，owner 未签前不得当现行标准。
 
@@ -396,7 +396,7 @@ d1 缺 Grant 的最终形态是 `valid=false` + `effective=REJECT`，比 d2 多�
 - `plan_ref` 是否内联完整 PlanRequest：只存路径则 C2+ 只能 `insufficient`。
 - Grant canonical 是否定为 M2x GrantV2、d1 是否强制 `max_uses=1`、`rollback_ref` 留 claim 侧还是移出 Grant。
 - defeaters 是否改名 `declared_status` 并把 `target_kind`/`trigger`/`evidence_refs` 降为可选：这会与 checker 现有 8 字段硬要求冲突，须同批改 checker。
-- C2+ 是否在 schema 里条件必填 `anchor`/`plan_ref`/`verification_budget`/`contamination`：本批不做，因为 checker 对缺 anchor 只 warning。
+- C2+ 是否在 schema 里条件必填 `anchor`/`plan_ref`/`verification_budget`/`contamination`：本批不做；checker 现在对缺 anchor 发 `W_ANCHOR_NOT_MODELED` 并追加 `anchor.not_modeled` C1，但 schema 条件必填仍未签，C2+ 是否在 schema 层强制仍待 owner。
 - `$id` 的权威 URI：raw.githubusercontent 依赖 main 分支；若改用自持域名或 `urn:`，必须在首次发布前决定。
 - 根 schema 是否接受全对象闭合：闭合能抓 typo，但每个新字段都成为一次 schema MINOR，且非 `x-orsi-` 前缀的扩展会被拒绝。
 - 单一枚举事实源：是否在 `res1_check.rs` 加 `pub const` 的 profile/grade/role/verifier 枚举表，让 schema 测试与解析器比对有唯一来源；否则测试只能硬编码第二份清单。
@@ -443,7 +443,7 @@ fixture 断言：读 fixture 调 `check_value`，断言 `valid`、`effective_gra
 
 `node .agents/tools/check-docs.mjs --strict`
 
-前三条必须全绿；`check-docs --strict` 必须 0 告警。d1 cap 落地后 `res1_check.rs` 的 133 项、`res1_schema.rs` 的 27 项与 golden 的 8 个表驱动测试都必须仍通过（golden 的期望值按 §4.3 改）；全包 851、workspace 1012（2026-11-15 实测）。
+前三条必须全绿；`check-docs --strict` 必须 0 告警。当前基线（2026-11-17 机械项收尾后）为 `res1_check.rs` 169 项、`res1_schema.rs` 29 项与 golden 的 8 个表驱动测试（golden 的期望值按 §4.3 改），全包 889、workspace 1,050；d1 cap 落地批次当时是 133/27/851/1,012，2026-11-16 机械加固后、后审计修复前快照是 163/29/883/1,044。
 
 ## 相关
 

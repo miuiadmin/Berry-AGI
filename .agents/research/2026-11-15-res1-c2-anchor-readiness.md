@@ -2,7 +2,7 @@
 
 Type: survey
 Status: current
-Updated: 2026-11-15
+Updated: 2026-11-16
 
 一句话说明：按 2026-11-15 的 draft 与代码，C2 anchor 是「预注册非劣 margin + 零事件 exact 上界」的复合条件，5 条只是 tripwire、29/59 是 δ=10pp/5pp 的 `n_req(δ)`；仓内与全部公开源都不能提供 real_task + sealed_read + 许可清楚的 29/59 条 anchor，C2-eligible 实为 0，所有阈值与 A/B/C 选择仍待 owner 签署。
 
@@ -20,7 +20,7 @@ RES-1 已有设计、S2 阈值、S2 pilot、离线构造、anchor manifest 与 a
 
 三路 findings 并行：硬条件与代码实现面、外部任务源与许可证面、owner 决策与 sign-off 面。每条 finding 带 `source_path:line`、逐字 quote 与 confidence；综合阶段对关键行重开文件核对。
 
-本文把「机械 C2」与「证据 C2」区分开：`--res1-check` 在零签署下就能让一份不含 anchor 对象的 claim 报 `effective_grade=C2`，那只表示 envelope 的机械子集自洽，不表示 anchor 证据成立；本文按证据 C2 评估。
+本文把「机械 C2」与「证据 C2」区分开：`--res1-check` 在零签署下也会对无顶层 anchor 对象的 C2/C3 improvement 追加 `W_ANCHOR_NOT_MODELED` 并封 `anchor.not_modeled` C1，机械子集自洽仍只表示 envelope 自洽，不表示 anchor 证据成立；本文按证据 C2 评估。
 
 ### 0.3 证据标签与读法
 
@@ -43,7 +43,7 @@ C2 是合取，不是「凑够 5 条」。主效应、预算、verifier、污染
 | 3 | margin / rule / direction | 预注册非劣 margin δ；`point_only_rejects` 看 point>δ、`point_or_upper_rejects` 看 upper>δ；direction 固定 `degradation_is_positive`，正 delta 为退化 | schema 两 rule 平权、无默认；`point≤δ<upper` 归属仍待签。但 checker 当前对 `point_or_upper_rejects` 的 `point≤δ<upper` 直接 REJECT（line 2632–2650），`--res1-anchor-sim` 也按字面 T-03 规则编码（`point_or_upper_is_literal_t03_row`，`c1_rate=0`）；这与 T-03 的暂定 C1/insufficient 读法冲突，owner 未签前不能把现有行为当已解决 | [S2](2026-11-14-res1-s2-thresholds.md) T-03/T-04；[schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json) `non_inferiority`；[checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 2632–2650 |
 | 4 | 测量状态 | anchor 必须 measured，baseline 与 candidate 两臂都跑；单臂不能测回归 | 单臂 cap C1；same-code cap C1/mechanism_only；`task_count` 须覆盖 `measured_n + same_code_count`。缺 `task_count` 默认 0，`task_count>0` 守卫使 `E_ANCHOR_TASK_COUNT` 直接跳过（line 2223） | [checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 2559、2306、2223 |
 | 5 | frozen | `freeze_state=frozen`、`frozen_at ≤ measured_at`、有 dated `freeze_receipt` | 缺或未冻结或冻结晚于测量报 `W_ANCHOR_UNFROZEN` 并 cap C1；receipt 只是本地计算回执 | [README](../../packages/orsi-eval-demo/README.md) line 391；[manifest](../notes/implemented/architecture/2026-11-14-res1-anchor-manifest.md) |
-| 6 | provenance | `provenance_class=real_task`；public benchmark 强制 direction_only，synthetic 只 mechanism_only；无 provenance 不进 C2+ | `W_ANCHOR_PROXY` cap C1/direction_only；但缺 `provenance_class` 时 checker 默认 `real_task`（line 1184–1185），不报 proxy、不 cap C1 | [设计](../plans/2026-11-13-res1-design.md) §6.7；[checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 1184–1185、2353 |
+| 6 | provenance | `provenance_class=real_task`；public benchmark 强制 direction_only，synthetic 只 mechanism_only；无 provenance 不进 C2+ | `W_ANCHOR_PROXY` cap C1/direction_only；anchor split 缺省或 null `provenance_class` 报 `W_ANCHOR_PROVENANCE_MISSING` 并 cap `anchor.provenance_missing` C1（显式 `real_task` 不 cap）；gate/train/transfer 等非 anchor split 的 provenance 仍未建模、缺省按 `real_task` | [设计](../plans/2026-11-13-res1-design.md) §6.7；[checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 1292–1310、2728–2747、2783 |
 | 7 | exposure | `exposure_status=sealed_read`；被 gate/selection/feedback 读过即 cap C1 | `not_exposed` 声明在机械检查里也不够；anchor 不可 `selection_eligible`/`feeds_mutation_feedback` | [checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 2383、2395；[manifest](../notes/implemented/architecture/2026-11-14-res1-anchor-manifest.md) |
 | 8 | disjoint | 与 gate/train/confirmation/sealed 的 task-ID 交集为 0；transfer overlap 只允许到 C2；`checked_digest` 必须等于目标 split 当前 `task_set_digest` | 交集按目标 role cap；stale digest 在 overlap>0 时才会报 `W_ANCHOR_DISJOINT_STALE` 并 cap C1；checker 先 `if task_overlap_count == 0 { continue; }`，0-overlap 且 stale 的条目不会报；只按 task_id，不查内容/血缘；`disjoint_from` 省略时只查相同 `task_set_digest`（line 2501–2513），未声明的 partial task overlap 不检查 | [checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 2402–2405、2445、2493、2501–2513；[README](../../packages/orsi-eval-demo/README.md) line 432 |
 | 9 | verifier | `VQ=ADMITTED`（含 M2x verified 的 VQ-G5/G6）、`VI2a`、`same_source=false`、独立 verifier receipt | M2a 在 macOS 只有 convention sealed 与未 verified 的 G5/G6，本地最高 C1；JVR 只 diagnostic_only，不进 C2 | [设计](../plans/2026-11-13-res1-design.md) §5.6、§5.8、§5.2 |
@@ -51,7 +51,7 @@ C2 是合取，不是「凑够 5 条」。主效应、预算、verifier、污染
 | 11 | 污染 | `confirmed` 排除且不能 C2+；`suspected`/`unknown` 只 direction-only；`no_evidence_detected` 需 detection probe sensitivity | checker 未建模 contamination | [设计](../plans/2026-11-13-res1-design.md) §6.7；[checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 3931 |
 | 12 | family | 每族至少 `min_per_family` 条（选样下限）；族数少于 10 只报族级，不用 CR2，不报「总体显著」 | `--res1-anchor-manifest` 按族 round-robin 选样并报 `insufficient`；10 families 是 pilot 目标，不是已签 C2 硬条件 | [manifest](../notes/implemented/architecture/2026-11-14-res1-anchor-manifest.md)；[设计](../plans/2026-11-13-res1-design.md) §4.8 |
 | 13 | profile | C2 需 Full；Lite 最高 C1 | 缺层级标注按 Full 缺字段记 insufficient | [设计](../plans/2026-11-13-res1-design.md) §11.3 |
-| 14 | claim 侧绑定 | C2+ 是否条件必填 `anchor`/`plan_ref`/`verification_budget`/`contamination` 未签 | 当前缺 anchor 对象只发 `W_ANCHOR_NOT_MODELED`、grade 不变；这是 fail-open 边界 | [CS](2026-11-15-res1-claim-schema-consolidation.md) §2.11；[checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 3937 |
+| 14 | claim 侧绑定 | C2+ 是否条件必填 `anchor`/`plan_ref`/`verification_budget`/`contamination` 未签 | 当前缺 anchor 对象发 `W_ANCHOR_NOT_MODELED` 并追加 `anchor.not_modeled` C1（C2/C3 降 C1，C4 仍由 `E_C4_NOT_OPEN` 处理）；删除顶层 anchor 可把已测 REJECT 洗成 valid/C1，改判归 R1-3 | [CS](2026-11-15-res1-claim-schema-consolidation.md) §2.11；[checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 3937 |
 
 两个必须同时读的边界。第一，设计 §3.3 允许「≥5 条」进入 C2，但 §5.2 要求零事件上界压到 margin 以下；`0/5` 单侧 95% 上界约 45.1%，所以 5 条在 10pp margin 下不成立，两个条款当前自相矛盾，owner 必须先选 A/B/C（[设计](../plans/2026-11-13-res1-design.md) line 524；[S2](2026-11-14-res1-s2-thresholds.md) line 54；[plan](../../packages/orsi-eval-demo/src/res1_plan.rs) line 1082、1592）。
 
@@ -215,9 +215,9 @@ OD-12/RD-08 法务；M2x/Linux + security；J1 第二/第三标注者；T-06 独
 
 第二，先定 A/B/C 与 δ，再设计 anchor 集。`5–9` 条在当前 §5.2 下 C2 不成立，除非 owner 选 A（扩到 `n_req`）、B（point-only tripwire、禁非劣措辞）或 C（新增 C2-underpowered）；δ 决定 29/59，不能用「59 条都公开可得」倒推（[S2](2026-11-14-res1-s2-thresholds.md) line 54；[plan](../../packages/orsi-eval-demo/src/res1_plan.rs) line 1082、1592）。
 
-第三，机械 C2 与证据 C2 的分界要显式签。当前 C2+ 缺 anchor 对象只 warning、grade 不变；建议先把 `anchor`/`plan_ref`/`verification_budget`/`contamination` 的条件必填写进 schema 或明确保持 fail-open，二选一（[CS](2026-11-15-res1-claim-schema-consolidation.md) §2.11；[checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 3937）。
+第三，机械 C2 与证据 C2 的分界要显式签。缺 anchor 对象现在发 `W_ANCHOR_NOT_MODELED` 并 cap `anchor.not_modeled` C1，但 `anchor`/`plan_ref`/`verification_budget`/`contamination` 仍不是 schema 条件必填；删除顶层 anchor 可把已测 REJECT 洗成 valid/C1 的披露已加，政策改判归 R1-3。建议把这四项条件必填写进 schema，或明确保留当前 cap 口径，二选一（[CS](2026-11-15-res1-claim-schema-consolidation.md) §2.11；[checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 3937）。
 
-第四，补齐 checker 的 fail-open 缺口：把 `min_anchor_n` 与 δ/`n_req` 对照、重算 `upper_bound_pp`、建模 contamination 与 `verification_budget`；`provenance_class` 缺省默认 `real_task`（line 1184–1185）、`task_count` 缺省 0 使 `E_ANCHOR_TASK_COUNT` 守卫跳过（line 2223）、`disjoint_from` 省略只查相同 `task_set_digest`（line 2501–2513）也在其中。建议这些路径改 fail-closed，或在 claim 侧条件必填；否则 `valid=true` 仍只能说明机械子集通过（[checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 2185–2196、3931、3939；[S2](2026-11-14-res1-s2-thresholds.md) line 54）。
+第四，补齐 checker 的 fail-open 缺口：把 `min_anchor_n` 与 δ/`n_req` 对照、重算 `upper_bound_pp`、建模 contamination 与 `verification_budget`；anchor split 的 `provenance_class` 缺省已报 `W_ANCHOR_PROVENANCE_MISSING` 并 cap `anchor.provenance_missing` C1（line 2728–2747），但非 anchor split 仍缺省按 `real_task` 放行、不检查；`task_count` 缺省 0 使 `E_ANCHOR_TASK_COUNT` 守卫跳过（line 2624）、`disjoint_from` 省略只查相同 `task_set_digest`（line 2833–2870）也在其中。建议这些路径改 fail-closed，或在 claim 侧条件必填；否则 `valid=true` 仍只能说明机械子集通过（[checker](../../packages/orsi-eval-demo/src/res1_check.rs) line 2185–2196、2728–2747、3931、3939；[S2](2026-11-14-res1-s2-thresholds.md) line 54）。
 
 第五，Linux verified backend 是本地 C2 的硬前置。macOS 的 M2a 只有 convention sealed 与未 verified 的 G5/G6，本地默认最高 C1/mechanism_only；没有 M2x/Linux-container，VI2a/VQ 证据无法完成（[设计](../plans/2026-11-13-res1-design.md) line 96、§5.8）。
 

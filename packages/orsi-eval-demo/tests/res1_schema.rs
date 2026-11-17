@@ -28,6 +28,10 @@ const CANONICAL_FIXTURE_TEXT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/res1_claim_canonical_loop_v1.json"
 ));
+const C2_ANCHOR_FIXTURE_TEXT: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/res1_claim_c2_anchor_v0.json"
+));
 const SCHEMA_ID: &str = "https://raw.githubusercontent.com/miuiadmin/ORSI/main/packages/orsi-eval-demo/schemas/res1-claim-1.schema.json";
 const ROOT_EXTENSION_PATTERN: &str = "^x-orsi-[a-z0-9-]+$";
 /// Digest of `res1_claim_v0.json` before the system schema-only slice. It is
@@ -67,6 +71,10 @@ fn system_fixture() -> Value {
 
 fn canonical_fixture() -> Value {
     serde_json::from_str(CANONICAL_FIXTURE_TEXT).expect("canonical fixture is valid JSON")
+}
+
+fn c2_anchor_fixture() -> Value {
+    serde_json::from_str(C2_ANCHOR_FIXTURE_TEXT).expect("C2 anchor fixture is valid JSON")
 }
 
 fn def<'a>(schema: &'a Value, name: &str) -> &'a Value {
@@ -461,6 +469,77 @@ fn nested_required_sets_match_the_checker() {
     assert!(
         def(&schema, "canonical_claim").get("required").is_some(),
         "$defs/canonical_claim must declare its own required set"
+    );
+}
+
+#[test]
+fn identity_fields_parity_with_the_parser() {
+    let schema = schema();
+    let approval_grant = def(&schema, "approval_grant");
+    let verifier = def(&schema, "verifier");
+
+    // approval_mode: four string values plus null, default one_shot.
+    let approval_mode = &approval_grant["properties"]["approval_mode"];
+    assert_eq!(
+        approval_mode["enum"],
+        json!([
+            "one_shot",
+            "allow_session",
+            "policy_amendment",
+            "standing_policy",
+            null
+        ])
+    );
+    assert_eq!(approval_mode["type"], json!(["string", "null"]));
+    assert_eq!(approval_mode["default"], json!("one_shot"));
+
+    // grant_ref: object-or-null, exactly the three identity keys required,
+    // each non-empty, and the object closed.
+    let grant_ref = &approval_grant["properties"]["grant_ref"];
+    assert_eq!(grant_ref["type"], json!(["object", "null"]));
+    assert_eq!(
+        required_of(grant_ref),
+        vec!["grant_id", "grant_digest", "grant_version"]
+    );
+    assert_eq!(grant_ref["unevaluatedProperties"], json!(false));
+    for key in ["grant_id", "grant_digest", "grant_version"] {
+        assert_eq!(
+            grant_ref["properties"][key]["minLength"],
+            json!(1),
+            "grant_ref.{key} must stay non-empty"
+        );
+    }
+
+    // verifier_id: optional, string-or-null, minLength 1.
+    let verifier_id = &verifier["properties"]["verifier_id"];
+    assert_eq!(verifier_id["type"], json!(["string", "null"]));
+    assert_eq!(verifier_id["minLength"], json!(1));
+    assert!(!required_of(verifier).contains(&"verifier_id".to_string()));
+
+    // calibration_id: optional and string-or-null, but the schema sets no
+    // minLength; the checker must not tighten it to non-empty on its own.
+    let calibration_id = &verifier["properties"]["calibration_id"];
+    assert_eq!(calibration_id["type"], json!(["string", "null"]));
+    assert!(calibration_id.get("minLength").is_none());
+    assert!(!required_of(verifier).contains(&"calibration_id".to_string()));
+
+    // split_id is an identity field: the schema's `minLength: 1` plus
+    // `pattern: "\\S"` is exactly what `field_non_blank_string` enforces at
+    // parse time, so the checker and the schema cannot drift apart silently.
+    let split_id = &def(&schema, "split")["properties"]["split_id"];
+    assert_eq!(split_id["minLength"], json!(1));
+    assert_eq!(split_id["pattern"], json!("\\S"));
+
+    // linkage is a sibling of grant_ref, not an inner key, and carries the
+    // four-value enum with null.
+    let linkage = &approval_grant["properties"]["linkage"];
+    assert_eq!(
+        linkage["enum"],
+        json!(["dereferenced", "self_attested", "legacy_shape_only", null])
+    );
+    assert!(
+        grant_ref["properties"].get("linkage").is_none(),
+        "linkage is a sibling of grant_ref, not an inner key"
     );
 }
 
@@ -1816,4 +1895,180 @@ fn canonical_loop_pending_status_is_registered() {
     for name in ["iteration_outcome", "condition_binding"] {
         assert_eq!(def(&schema, name)["x-orsi-status"], json!("pending_m2"));
     }
+}
+
+fn assert_keys_declared(label: &str, node: &Value, object: &Map<String, Value>) {
+    let declared = node["properties"]
+        .as_object()
+        .unwrap_or_else(|| panic!("{label} declares properties"));
+    for key in object.keys() {
+        assert!(
+            declared.contains_key(key),
+            "{label}: fixture field `{key}` is not declared by the active schema"
+        );
+    }
+}
+
+#[test]
+fn c2_anchor_fixture_matches_active_root_and_checker() {
+    let schema = schema();
+    let fixture = c2_anchor_fixture();
+    let root = fixture.as_object().expect("fixture is an object");
+    let mut keys: Vec<&str> = root.keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        vec![
+            "anchor",
+            "budget",
+            "change",
+            "claim_family",
+            "claim_id",
+            "declared_grade",
+            "evidence_level",
+            "expires_at",
+            "measured_at",
+            "profile",
+            "schema_version",
+            "splits",
+            "verifier",
+        ]
+    );
+    assert_eq!(keys.len(), 13);
+    assert_eq!(fixture["schema_version"], json!("res1-claim-1"));
+    assert_eq!(fixture["claim_id"], json!("res1-c2-anchor-fixture-001"));
+    assert!(
+        fixture["claim_id"]
+            .as_str()
+            .expect("claim id")
+            .contains("fixture"),
+        "the C2 claim must stay labeled as a synthetic fixture"
+    );
+    assert_eq!(fixture["claim_family"], json!("improvement"));
+    assert_eq!(fixture["profile"], json!("full"));
+    assert_eq!(fixture["declared_grade"], json!("C2"));
+    // Synthetic fixture, not production C2 evidence: `production` only avoids
+    // the mechanism_demo C1 cap. C2 here pins the mechanical positive path
+    // only, and the gate split carries no measured_n/task_count (no gate
+    // measurement).
+    assert_eq!(fixture["evidence_level"], json!("production"));
+    assert_eq!(
+        fixture["splits"][0]["provenance_class"],
+        json!("real_task"),
+        "the gate split declares provenance explicitly even though no non-anchor provenance cap exists yet"
+    );
+    assert!(
+        fixture["splits"][0].get("measured_n").is_none(),
+        "the gate split must not claim a gate measurement"
+    );
+    assert!(
+        fixture["splits"][0].get("task_count").is_none(),
+        "the gate split must not claim a gate task count"
+    );
+    assert_eq!(fixture["measured_at"], json!("2026-11-16"));
+    assert_eq!(fixture["expires_at"], json!("2027-05-16"));
+    assert_eq!(fixture["change"]["generation"], json!(0));
+    assert_eq!(fixture["change"]["external_anchor"], json!(false));
+
+    let root_properties = schema["properties"]
+        .as_object()
+        .expect("root properties is an object");
+    for key in root.keys() {
+        assert!(
+            root_properties.contains_key(key),
+            "fixture root field `{key}` is not declared by the schema"
+        );
+    }
+    for (name, node) in [
+        ("change", def(&schema, "change")),
+        ("split", def(&schema, "split")),
+        ("budget_active", def(&schema, "budget_active")),
+        ("verifier", def(&schema, "verifier")),
+    ] {
+        assert_fixture_fields_declared(name, node, &fixture);
+    }
+
+    let anchor = fixture["anchor"].as_object().expect("anchor is an object");
+    let anchor_def = def(&schema, "anchor");
+    assert_keys_declared("anchor", anchor_def, anchor);
+    let non_inferiority = fixture["anchor"]["non_inferiority"]
+        .as_object()
+        .expect("non_inferiority is an object");
+    let non_inferiority_def = def(&schema, "non_inferiority");
+    assert_keys_declared(
+        "anchor.non_inferiority",
+        non_inferiority_def,
+        non_inferiority,
+    );
+    let prereg = fixture["anchor"]["non_inferiority"]["prereg"]
+        .as_object()
+        .expect("prereg is an object");
+    assert_keys_declared(
+        "anchor.non_inferiority.prereg",
+        &non_inferiority_def["properties"]["prereg"],
+        prereg,
+    );
+
+    let split_def = def(&schema, "split");
+    for split in fixture["splits"].as_array().expect("splits is an array") {
+        let split = split.as_object().expect("split is an object");
+        if let Some(receipt) = split.get("freeze_receipt").and_then(Value::as_object) {
+            assert_keys_declared(
+                "split.freeze_receipt",
+                &split_def["properties"]["freeze_receipt"],
+                receipt,
+            );
+        }
+        if let Some(entries) = split.get("disjoint_from").and_then(Value::as_array) {
+            for entry in entries {
+                assert_keys_declared(
+                    "split.disjoint_from[]",
+                    &split_def["properties"]["disjoint_from"]["items"],
+                    entry.as_object().expect("disjoint entry is an object"),
+                );
+            }
+        }
+    }
+
+    let report = check_fixture(&fixture);
+    assert!(
+        report.valid,
+        "expected valid=true; findings: {:?}",
+        report.findings
+    );
+    assert_eq!(report.claim_family, "improvement");
+    assert_eq!(report.profile, "full");
+    assert_eq!(report.declared_grade, "C2");
+    assert_eq!(report.effective_grade, "C2");
+    assert!(
+        report.findings.is_empty(),
+        "expected no findings: {:?}",
+        report.findings
+    );
+    let mut caps = report
+        .caps
+        .iter()
+        .map(|cap| (cap.dimension.as_str(), cap.cap.as_str()))
+        .collect::<Vec<_>>();
+    caps.sort_unstable();
+    assert_eq!(caps, vec![("profile", "C3"), ("verifier.vi_level", "C2")]);
+    let anchor = report.anchor.as_ref().expect("anchor section is present");
+    // These values are echoed from the fixture's self-reported prereg, not
+    // owner-signed defaults: the checker hard-codes no 5/10/29/59 thresholds.
+    assert_eq!(anchor.count, 29);
+    assert_eq!(anchor.min_anchor_n, 29);
+    assert_eq!(anchor.margin_pp, 10.0);
+    assert_eq!(anchor.method, "exact_zero_event_upper");
+    assert_eq!(anchor.rule, "point_or_upper_rejects");
+    assert_eq!(anchor.status, "ok");
+    assert!(anchor.caps.is_empty(), "anchor caps: {:?}", anchor.caps);
+    assert_eq!(report.lineage.generation, 0);
+    assert_eq!(report.lineage.parent_claim_id, None);
+    assert!(!report.lineage.parent_resolved);
+    assert!(report.lineage.anchor_selection_checked);
+    assert_eq!(report.caveats.len(), 10);
+    assert_eq!(
+        report.request_digest, "92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137",
+        "the C2 anchor fixture digest is pinned; editing the fixture must be a deliberate digest bump"
+    );
 }
