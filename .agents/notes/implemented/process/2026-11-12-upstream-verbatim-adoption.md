@@ -13,7 +13,7 @@ Status: implemented — 受管载荷重装后与上游逐字节一致，项目�
 - 文档面整体按上游 1:1 跟随：卸三条桥，载荷树按上游 `init` 重装；重装后 24 件载荷与上游逐字节一致。项目文档不是载荷，清空即丢失，故按 git HEAD 逐份恢复，正文不改。
 - 根 `AGENTS.md` 改取上游模板，只做两处替换：标题 `# Curia — 智能体工作区规则` 写成 `# ORSI — 智能体工作区规则`，结构速览的 `<你的项目>/` 写成 `orsi/`；不再有任何项目规则、桥命令变体或登记段。
 - 旧 `AGENTS.md` 与旧 `GLOSSARY.md` 的项目内容按性质分流，不再回填上游管辖载体：产品层级（ORSI ⊃ RSI ⊃ Harness ⊃ Adapter × N）、23 条术语（20 条产品专名含「评测」三项，加上游种子表漏掉的取代链、现行态、模块设计文档三条制度词）、`packages/` 与 `参考项目/` 两条目录契约收进 [charter 设计文档](../../../plans/orsi-rsi-layer-charter/design.md)；为什么这样定住本篇。
-- 受管面、桥、写作规则、检索配方与钩子挂法一律以[总规格](../../README.md)为唯一来源，charter 只链接不复述。
+- 受管面、桥、写作规则、检索配方与钩子挂法一律以[总规格](../../../README.md)为唯一来源，charter 只链接不复述。
 - 项目文档从 git HEAD 恢复、正文不改：`notes/proposed/` 1 篇；`notes/implemented/architecture/` 10 篇；`notes/implemented/process/` 3 篇（2.4.1 那篇是升级前的历史，按归档四步移入 `notes/archived/` 并把两处入链改指新路径）；`plans/` 14 篇；`research/` 41 篇；`archive/` 1 篇，合计 70 篇，不含载荷与归档件。
 - 根 `README.md` 取 git HEAD 版本，改 Curia 口径的四处句子（文档入口句、检查器代码块、提交把关句与「术语表」索引项），并补两条文档索引项。
 
@@ -37,5 +37,5 @@ Status: implemented — 受管载荷重装后与上游逐字节一致，项目�
 - [升级到 Curia 2.5.0](2026-11-12-upgrade-curia-2.5.md)
 - [charter 设计文档](../../../plans/orsi-rsi-layer-charter/design.md)
 - [升级到 Curia 2.4.1（已归档）](../../archived/2026-11-08-upgrade-curia-2.4.1.md)
-- [Curia 规范](../../README.md)
+- [Curia 规范](../../../README.md)
 - [上游 curia-md](https://github.com/miuiadmin/curia-md)
