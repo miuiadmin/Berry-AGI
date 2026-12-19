@@ -110,6 +110,17 @@
 //! `sigma_d = 0.5` means an SD of 50pp. The audit's `population_n` and
 //! `sample_n` are counts, and `coverage = sample_n / population_n` is a
 //! proportion.
+//!
+//! Duplicate object keys are a parse-layer typed error for `plan_path` and the
+//! CLI: the raw bytes are scanned once before `serde_json` parses them, and the
+//! first repeated key at any depth (objects inside arrays and unknown fields
+//! included) is an `InvalidRequest` whose RFC 6901 pointer names the later
+//! occurrence. Keys compare after JSON decoding; the scan never preempts
+//! `serde_json`, so syntax, number-range and recursion-depth errors still win
+//! and a duplicate is reported only after the whole document parses. Unknown
+//! fields are otherwise ignored. `plan_value` receives an already-parsed
+//! `Value`, where last-wins has already collapsed any duplicate, so this
+//! guarantee is `plan_path`/CLI-only.
 
 use std::fmt;
 use std::fs;
@@ -119,6 +130,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+
+use crate::json_dup_keys::{DuplicateKeyScan, duplicate_key_message, scan_duplicate_object_keys};
 
 pub const SCHEMA_VERSION: &str = "res1-plan-2";
 pub const REQUEST_SCHEMA: &str = "res1-plan-request-2";
@@ -569,20 +582,43 @@ impl std::error::Error for PlanError {
 }
 
 /// Read and evaluate one local JSON plan request. No file is written.
+///
+/// The raw bytes are scanned once for duplicate object keys before
+/// `serde_json` parses them. A duplicate at any object depth is a typed
+/// `InvalidRequest` pointing at the later occurrence; the whole document must
+/// still parse for that error to be reported, so syntax, number-range and
+/// recursion-depth errors from `serde_json` keep precedence.
 pub fn plan_path(path: &Path) -> Result<PlanReport, PlanError> {
     let bytes = fs::read(path).map_err(|source| PlanError::Io {
         path: path.to_path_buf(),
         source,
     })?;
+    // Cached until parsing succeeds; a duplicate only matters when the bytes
+    // are a well-formed JSON document.
+    let duplicate_keys = scan_duplicate_object_keys(&bytes);
     let value: Value = serde_json::from_slice(&bytes).map_err(|source| PlanError::Parse {
         path: path.to_path_buf(),
         source,
     })?;
+    if let DuplicateKeyScan::Duplicate(duplicate) = duplicate_keys {
+        return Err(invalid(
+            path,
+            format!(
+                "{}: {}",
+                duplicate.pointer,
+                duplicate_key_message(&duplicate.key)
+            ),
+        ));
+    }
     plan_value_with_path(path, &path.display().to_string(), &value)
 }
 
 /// Evaluate an already-parsed plan request. `source` is only echoed into the
 /// output. This is the entry point used by tests.
+///
+/// `serde_json::Value` cannot retain duplicate object keys (last-wins has
+/// already collapsed them), so duplicate-key rejection is a `plan_path`/CLI
+/// guarantee and does not apply here.
 pub fn plan_value(source: &str, value: &Value) -> Result<PlanReport, PlanError> {
     plan_value_with_path(Path::new(source), source, value)
 }

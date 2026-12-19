@@ -39,6 +39,14 @@ fn write_request(dir: &TempDir, name: &str, value: &Value) -> PathBuf {
     path
 }
 
+/// Write raw JSON text directly, so tests can inject duplicate object keys
+/// that `serde_json::to_vec_pretty` would never emit.
+fn write_raw(dir: &TempDir, name: &str, text: &str) -> PathBuf {
+    let path = dir.path().join(name);
+    fs::write(&path, text).expect("write raw request");
+    path
+}
+
 fn base_request() -> Value {
     json!({
         "schema_version": "res1-anchor-sim-request-1",
@@ -2529,4 +2537,131 @@ fn cli_new_kind_is_read_only() {
     before_sorted.sort();
     after.sort();
     assert_eq!(before_sorted, after);
+}
+
+// ---------------------------------------------------------------------------
+// Duplicate JSON object keys: rejected by a pre-parse byte scan (sim_path/CLI).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn duplicate_object_keys_are_typed() {
+    let dir = TempDir::new().expect("temp dir");
+    let pretty = serde_json::to_string_pretty(&base_request()).expect("serialize request");
+
+    let inject = |source: &str, needle: &str, replacement: &str| {
+        let injected = source.replacen(needle, replacement, 1);
+        assert_ne!(source, injected, "injection needle must exist: {needle}");
+        injected
+    };
+    let bs = char::from(0x5c);
+    let escaped_seed = format!("\"seed\": \"other\", \"{bs}u0073eed\": \"sim-seed-1\"");
+
+    let cases = [
+        (
+            "root-seed.json",
+            inject(
+                &pretty,
+                "\"seed\": \"sim-seed-1\"",
+                "\"seed\": \"other\", \"seed\": \"sim-seed-1\"",
+            ),
+            "/seed",
+        ),
+        (
+            "array-model-id.json",
+            inject(&pretty, "\"id\": \"m\"", "\"id\": \"other\", \"id\": \"m\""),
+            "/models/0/id",
+        ),
+        (
+            "escaped-seed.json",
+            inject(&pretty, "\"seed\": \"sim-seed-1\"", &escaped_seed),
+            "/seed",
+        ),
+        (
+            "unknown-slash.json",
+            inject(
+                &pretty,
+                "\"schema_version\": \"res1-anchor-sim-request-1\"",
+                "\"schema_version\": \"res1-anchor-sim-request-1\", \"a/b\": 1, \"a/b\": 2",
+            ),
+            "/a~1b",
+        ),
+        (
+            "unknown-tilde.json",
+            inject(
+                &pretty,
+                "\"schema_version\": \"res1-anchor-sim-request-1\"",
+                "\"schema_version\": \"res1-anchor-sim-request-1\", \"a~b\": 1, \"a~b\": 2",
+            ),
+            "/a~0b",
+        ),
+    ];
+
+    for (name, text, pointer) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--res1-anchor-sim", path.to_str().expect("utf-8 path")]);
+        assert_eq!(exit_code(&output), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "a duplicate-key typed error must not write a simulation: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("{pointer}: duplicate object key")),
+            "case {name} stderr must carry the exact pointer {pointer} before the duplicate-key message: {stderr}"
+        );
+        assert!(
+            stderr.contains("invalid anchor simulation request"),
+            "case {name} must be the typed InvalidRequest surface: {stderr}"
+        );
+    }
+
+    // A duplicate-free pretty request keeps the accepted surface and digest.
+    let path = write_raw(&dir, "clean.json", &pretty);
+    let output = run(&[
+        "--res1-anchor-sim",
+        path.to_str().expect("utf-8 path"),
+        "--json",
+    ]);
+    assert_eq!(exit_code(&output), 0);
+    let value: Value = serde_json::from_slice(&output.stdout).expect("stdout is JSON");
+    assert_eq!(
+        value["request_digest"],
+        json!(sim(&base_request()).request_digest)
+    );
+}
+
+#[test]
+fn duplicate_key_scan_does_not_preempt_serde_errors() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut deep = vec![b'['; 200];
+    deep.extend_from_slice(br#"{"a":1,"a":2}"#);
+    deep.extend(vec![b']'; 200]);
+    let deep = String::from_utf8(deep).expect("ascii nesting");
+
+    let cases = [
+        ("trailing-comma.json", r#"{"a":1,"a":2,}"#.to_string()),
+        ("number-range.json", r#"{"a":1,"a":1e999}"#.to_string()),
+        ("bom.json", "\u{feff}{\"a\":1,\"a\":2}".to_string()),
+        ("deep.json", deep),
+    ];
+
+    for (name, text) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--res1-anchor-sim", path.to_str().expect("utf-8 path")]);
+        assert_eq!(exit_code(&output), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "case {name} must not produce a simulation"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("invalid JSON anchor simulation request"),
+            "case {name} must remain a serde parse error: {stderr}"
+        );
+        assert!(
+            !stderr.contains("duplicate object key"),
+            "case {name} must not be reported as a duplicate key: {stderr}"
+        );
+    }
 }

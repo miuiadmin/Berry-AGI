@@ -2481,3 +2481,284 @@ fn cli_dataset_dir_missing_value_exits_2() {
     assert_eq!(equals.status.code(), Some(2));
     assert!(stderr(&equals).contains("unsupported flag syntax"));
 }
+
+// ---------------------------------------------------------------------------
+// Duplicate JSON object keys: catalog rejects (typed), MANIFEST degrades.
+// ---------------------------------------------------------------------------
+
+fn inject_text(source: &str, needle: &str, replacement: &str) -> String {
+    let injected = source.replacen(needle, replacement, 1);
+    assert_ne!(source, injected, "injection needle must exist: {needle}");
+    injected
+}
+
+fn clean_catalog_text() -> String {
+    let catalog = catalog_with(vec![entry_json(
+        "alpha",
+        vec![pinned_file("data/file.json", "payload\n")],
+    )]);
+    serde_json::to_string_pretty(&catalog).expect("serialize catalog")
+}
+
+#[test]
+fn catalog_duplicate_unknown_keys_are_typed() {
+    let text = clean_catalog_text();
+    let bs = char::from(0x5c);
+    let escaped_note = format!("\"survey_note\": 1, \"{bs}u0073urvey_note\": 2");
+
+    let cases = [
+        (
+            inject_text(
+                &text,
+                "\"schema_version\": \"res0-dataset-catalog-1\"",
+                "\"schema_version\": \"res0-dataset-catalog-1\", \"survey_note\": 1, \"survey_note\": 2",
+            ),
+            "/survey_note",
+            "survey_note",
+        ),
+        (
+            inject_text(
+                &text,
+                "\"id\": \"alpha\"",
+                "\"id\": \"alpha\", \"survey_note\": 1, \"survey_note\": 2",
+            ),
+            "/entries/0/survey_note",
+            "survey_note",
+        ),
+        (
+            inject_text(
+                &text,
+                "\"id\": \"alpha\"",
+                &format!("\"id\": \"alpha\", {escaped_note}"),
+            ),
+            "/entries/0/survey_note",
+            "survey_note",
+        ),
+        (
+            inject_text(
+                &text,
+                "\"schema_version\": \"res0-dataset-catalog-1\"",
+                "\"schema_version\": \"res0-dataset-catalog-1\", \"a/b\": 1, \"a/b\": 2",
+            ),
+            "/a~1b",
+            "a/b",
+        ),
+        (
+            inject_text(
+                &text,
+                "\"schema_version\": \"res0-dataset-catalog-1\"",
+                "\"schema_version\": \"res0-dataset-catalog-1\", \"a~b\": 1, \"a~b\": 2",
+            ),
+            "/a~0b",
+            "a~b",
+        ),
+    ];
+
+    for (injected, pointer, key) in cases {
+        match Catalog::from_json_str(&injected) {
+            Err(dataset_catalog::CatalogError::DuplicateKey {
+                pointer: got_pointer,
+                key: got_key,
+            }) => {
+                assert_eq!(got_pointer, pointer);
+                assert_eq!(got_key, key);
+            }
+            other => panic!("expected DuplicateKey at {pointer}, got {other:?}"),
+        }
+    }
+
+    // A duplicate KNOWN field is still serde's "duplicate field" Json error,
+    // message unchanged (parity of rejection, not of message).
+    let known = inject_text(
+        &text,
+        "\"generated_at\": \"2026-11-11\"",
+        "\"generated_at\": \"other\", \"generated_at\": \"2026-11-11\"",
+    );
+    match Catalog::from_json_str(&known) {
+        Err(dataset_catalog::CatalogError::Json(error)) => {
+            assert!(
+                error.to_string().contains("duplicate field `generated_at`"),
+                "serde duplicate-field message must be unchanged: {error}"
+            );
+        }
+        other => panic!("expected Json duplicate field, got {other:?}"),
+    }
+
+    // The bundled catalog is a clean pinned document and still loads.
+    Catalog::bundled().expect("bundled catalog loads");
+
+    // A clean catalog keeps its identity digest: the scan changes nothing for
+    // duplicate-free input.
+    let clean = Catalog::from_json_str(&text).expect("clean catalog parses");
+    let reference = catalog_with(vec![entry_json(
+        "alpha",
+        vec![pinned_file("data/file.json", "payload\n")],
+    )]);
+    assert_eq!(clean.identity().sha256, reference.identity().sha256);
+}
+
+#[test]
+fn catalog_duplicate_unknown_key_cli_override_exits_1() {
+    let dir = TempDir::new().expect("temp dir");
+    let text = clean_catalog_text();
+    let injected = inject_text(
+        &text,
+        "\"schema_version\": \"res0-dataset-catalog-1\"",
+        "\"schema_version\": \"res0-dataset-catalog-1\", \"survey_note\": 1, \"survey_note\": 2",
+    );
+    let catalog_path = dir.path().join("catalog.json");
+    fs::write(&catalog_path, injected).expect("write injected catalog");
+
+    let output = Command::new(BIN)
+        .env(CATALOG_ENV, &catalog_path)
+        .args(["--list-datasets"])
+        .output()
+        .expect("run orsi-eval-demo");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        output.stdout.is_empty(),
+        "a duplicate-key catalog must not list datasets: {}",
+        stdout(&output)
+    );
+    let stderr = stderr(&output);
+    assert!(
+        stderr.contains("dataset catalog failed to load"),
+        "stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("/survey_note: duplicate object key"),
+        "stderr must carry the pointer: {stderr}"
+    );
+}
+
+#[test]
+fn verify_manifest_duplicate_unknown_key_degrades_to_warning() {
+    let fixture = verify_fixture();
+    let manifest_path = fixture.dataset_dir.join("alpha").join(MANIFEST);
+    let text = fs::read_to_string(&manifest_path).expect("manifest text");
+    let injected = inject_text(
+        &text,
+        "\"schema_version\": \"res0-dataset-manifest-1\"",
+        "\"schema_version\": \"res0-dataset-manifest-1\", \"survey_note\": 1, \"survey_note\": 2",
+    );
+    fs::write(&manifest_path, injected).expect("write duplicate manifest");
+
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 2, "byte status never changes");
+    assert_eq!(report.missing, 0);
+    assert_eq!(report.mismatch, 0);
+    assert_eq!(report.manifest_warnings, 1);
+    let alpha = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "alpha")
+        .expect("alpha row");
+    assert_eq!(alpha.status, "ok");
+    assert_eq!(alpha.problems.len(), 1);
+    assert!(
+        alpha.problems[0].starts_with(
+            "manifest_warning: cannot parse MANIFEST.json: /survey_note: duplicate object key"
+        ),
+        "problems: {:?}",
+        alpha.problems
+    );
+
+    // The CLI keeps exit 0 for a duplicate-key manifest (degrade, not reject).
+    let output = fixture.run_cli(&[
+        "--verify-datasets",
+        "--dataset-dir",
+        &fixture.dataset_dir_str(),
+        "--json",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
+    let value: Value = serde_json::from_slice(&output.stdout).expect("verify stdout is JSON");
+    assert_eq!(value["verified"], 2);
+    assert_eq!(value["manifest_warnings"], 1);
+}
+
+#[test]
+fn verify_manifest_duplicate_known_field_warning_unchanged() {
+    let fixture = verify_fixture();
+    let manifest_path = fixture.dataset_dir.join("alpha").join(MANIFEST);
+    let text = fs::read_to_string(&manifest_path).expect("manifest text");
+    let injected = inject_text(
+        &text,
+        "\"id\": \"alpha\"",
+        "\"id\": \"other\", \"id\": \"alpha\"",
+    );
+    fs::write(&manifest_path, injected).expect("write duplicate manifest");
+
+    let report = fixture.verify().expect("verify");
+    assert_eq!(report.verified, 2);
+    assert_eq!(report.manifest_warnings, 1);
+    let alpha = report
+        .entries
+        .iter()
+        .find(|entry| entry.id == "alpha")
+        .expect("alpha row");
+    assert_eq!(alpha.status, "ok");
+    assert_eq!(alpha.problems.len(), 1);
+    // serde owns duplicate known fields: the warning keeps the existing
+    // "cannot parse ... duplicate field" text, not the scanner's pointer message.
+    assert!(
+        alpha.problems[0].starts_with("manifest_warning: cannot parse MANIFEST.json:"),
+        "problems: {:?}",
+        alpha.problems
+    );
+    assert!(
+        alpha.problems[0].contains("duplicate field `id`"),
+        "problems: {:?}",
+        alpha.problems
+    );
+    assert!(
+        !alpha.problems[0].contains("duplicate object key"),
+        "known-field duplicate must keep the serde message: {:?}",
+        alpha.problems
+    );
+}
+
+#[test]
+fn fetch_duplicate_manifest_resets_fetched_at() {
+    // previous_fetched_at degrades a duplicate-key manifest to None exactly
+    // like a parse failure, so a kept run resets fetched_at to now instead of
+    // trusting a last-wins value.
+    let fixture = multi_fixture(
+        vec![entry_json(
+            "alpha",
+            vec![pinned_file("data/file.json", "payload\n")],
+        )],
+        &[("data/file.json", "payload\n")],
+    );
+    fixture.fetch_all(false, false).expect("seed fetch");
+
+    let manifest_path = fixture.dataset_dir.join("alpha").join(MANIFEST);
+    let text = fs::read_to_string(&manifest_path).expect("manifest text");
+    let original: Value = serde_json::from_str(&text).expect("manifest JSON");
+    let orig_fetched = original["fetched_at"].as_str().expect("fetched_at");
+    // Pin a recognizable fetched_at and add a duplicate unknown key, both via
+    // raw-text injection so the duplicate survives (re-serializing would drop
+    // it).
+    let stamped = inject_text(
+        &text,
+        &format!("\"fetched_at\": \"{orig_fetched}\""),
+        "\"fetched_at\": \"2020-01-02T03:04:05Z\"",
+    );
+    let stamped = inject_text(
+        &stamped,
+        "\"schema_version\": \"res0-dataset-manifest-1\"",
+        "\"schema_version\": \"res0-dataset-manifest-1\", \"survey_note\": 1, \"survey_note\": 2",
+    );
+    fs::write(&manifest_path, stamped).expect("write duplicate manifest");
+
+    let kept = fixture.fetch_all(false, false).expect("kept fetch");
+    assert_eq!(kept.kept_entries, 1);
+    assert_eq!(kept.downloaded_entries, 0);
+
+    let rewritten: Value =
+        serde_json::from_str(&fs::read_to_string(&manifest_path).expect("rewritten manifest"))
+            .expect("rewritten manifest JSON");
+    assert_ne!(
+        rewritten["fetched_at"], "2020-01-02T03:04:05Z",
+        "a duplicate-key manifest must not preserve the last-wins fetched_at"
+    );
+}

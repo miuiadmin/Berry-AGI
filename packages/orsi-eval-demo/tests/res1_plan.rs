@@ -32,6 +32,14 @@ fn write_plan(dir: &TempDir, name: &str, value: &Value) -> PathBuf {
     path
 }
 
+/// Write raw JSON text directly, so tests can inject duplicate object keys
+/// that `serde_json::to_vec_pretty` would never emit.
+fn write_raw(dir: &TempDir, name: &str, text: &str) -> PathBuf {
+    let path = dir.path().join(name);
+    fs::write(&path, text).expect("write raw plan");
+    path
+}
+
 fn binary_request() -> Value {
     json!({
         "schema_version": "res1-plan-request-1",
@@ -1361,4 +1369,162 @@ fn request_digest_changes_when_optional_sections_appear() {
     let mut empty = binary_request();
     empty["mcnemar_table"] = json!({});
     assert_eq!(plan(&explicit).request_digest, plan(&empty).request_digest);
+}
+
+// ---------------------------------------------------------------------------
+// Duplicate JSON object keys: rejected by a pre-parse byte scan (plan_path/CLI).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn duplicate_object_keys_are_typed() {
+    let dir = TempDir::new().expect("temp dir");
+    let pretty = serde_json::to_string_pretty(&binary_request()).expect("serialize plan");
+    let audit_pretty =
+        serde_json::to_string_pretty(&audit_request(30, 15, 10.0)).expect("serialize audit plan");
+
+    // Inject each duplicate by replacing one unique pretty-printed member, so
+    // every case is still syntactically valid JSON and the only defect is the
+    // repeated key.
+    let inject = |source: &str, needle: &str, replacement: &str| {
+        let injected = source.replacen(needle, replacement, 1);
+        assert_ne!(source, injected, "injection needle must exist: {needle}");
+        injected
+    };
+    // 0x5C is the JSON escape introducer; building it at runtime keeps the
+    // escaped-key spelling out of this source file as a literal.
+    let bs = char::from(0x5c);
+    let escaped_anchor = format!("\"anchor_n\": 5, \"{bs}u0061nchor_n\": 29");
+
+    let cases = [
+        (
+            "root-anchor-n.json",
+            inject(
+                &pretty,
+                "\"anchor_n\": 29",
+                "\"anchor_n\": 5, \"anchor_n\": 29",
+            ),
+            "/anchor_n",
+        ),
+        (
+            "root-endpoint.json",
+            inject(
+                &pretty,
+                "\"endpoint\": \"binary\"",
+                "\"endpoint\": \"continuous\", \"endpoint\": \"binary\"",
+            ),
+            "/endpoint",
+        ),
+        (
+            "nested-audit-sample-n.json",
+            inject(
+                &audit_pretty,
+                "\"sample_n\": 15",
+                "\"sample_n\": 10, \"sample_n\": 15",
+            ),
+            "/audit/sample_n",
+        ),
+        (
+            "array-object.json",
+            inject(
+                &pretty,
+                "\"schema_version\": \"res1-plan-request-1\"",
+                "\"schema_version\": \"res1-plan-request-1\", \"probe_arr\": [{\"k\":1,\"k\":2}]",
+            ),
+            "/probe_arr/0/k",
+        ),
+        (
+            "escaped-anchor-n.json",
+            inject(&pretty, "\"anchor_n\": 29", &escaped_anchor),
+            "/anchor_n",
+        ),
+        (
+            "unknown-slash.json",
+            inject(
+                &pretty,
+                "\"schema_version\": \"res1-plan-request-1\"",
+                "\"schema_version\": \"res1-plan-request-1\", \"a/b\": 1, \"a/b\": 2",
+            ),
+            "/a~1b",
+        ),
+        (
+            "unknown-tilde.json",
+            inject(
+                &pretty,
+                "\"schema_version\": \"res1-plan-request-1\"",
+                "\"schema_version\": \"res1-plan-request-1\", \"a~b\": 1, \"a~b\": 2",
+            ),
+            "/a~0b",
+        ),
+    ];
+
+    for (name, text, pointer) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--res1-plan", path.to_str().expect("utf-8 path")]);
+        assert_eq!(exit_code(&output), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "a duplicate-key typed error must not write a plan: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("{pointer}: duplicate object key")),
+            "case {name} stderr must carry the exact pointer {pointer} before the duplicate-key message: {stderr}"
+        );
+        assert!(
+            stderr.contains("invalid plan request"),
+            "case {name} must be the typed InvalidRequest surface: {stderr}"
+        );
+    }
+
+    // A duplicate-free pretty document keeps the accepted surface and digest.
+    let path = write_raw(&dir, "clean.json", &pretty);
+    let output = run(&["--res1-plan", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 0);
+    let value: Value = serde_json::from_slice(&output.stdout).expect("stdout is JSON");
+    assert_eq!(
+        value["request_digest"],
+        json!(plan(&binary_request()).request_digest)
+    );
+    assert_eq!(
+        value["request_digest"],
+        json!("cf20231d70ac50fbc831b4db4d68a7d084b431423e44404d5b03efcc43550ae2")
+    );
+}
+
+#[test]
+fn duplicate_key_scan_does_not_preempt_serde_errors() {
+    let dir = TempDir::new().expect("temp dir");
+    // Every document also carries a duplicate key, but serde_json must own
+    // the verdict: syntax, number-range and recursion-depth errors win.
+    let mut deep = vec![b'['; 200];
+    deep.extend_from_slice(br#"{"a":1,"a":2}"#);
+    deep.extend(vec![b']'; 200]);
+    let deep = String::from_utf8(deep).expect("ascii nesting");
+
+    let cases = [
+        ("trailing-comma.json", r#"{"a":1,"a":2,}"#.to_string()),
+        ("number-range.json", r#"{"a":1,"a":1e999}"#.to_string()),
+        ("bom.json", "\u{feff}{\"a\":1,\"a\":2}".to_string()),
+        ("deep.json", deep),
+    ];
+
+    for (name, text) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--res1-plan", path.to_str().expect("utf-8 path")]);
+        assert_eq!(exit_code(&output), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "case {name} must not produce a plan"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("invalid JSON plan request"),
+            "case {name} must remain a serde parse error: {stderr}"
+        );
+        assert!(
+            !stderr.contains("duplicate object key"),
+            "case {name} must not be reported as a duplicate key: {stderr}"
+        );
+    }
 }

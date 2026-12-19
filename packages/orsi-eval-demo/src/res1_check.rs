@@ -20,7 +20,12 @@
 //! number-range and recursion-depth errors still win, and a duplicate is
 //! reported only after the whole document parses. `check_value` receives an
 //! already-parsed `Value`, where last-wins has already collapsed any
-//! duplicate, so this guarantee does not extend to that entry point.
+//! duplicate, so this guarantee does not extend to that entry point. The
+//! scanner itself lives in [`crate::json_dup_keys`] and is shared by the other
+//! local JSON readers (`--res1-plan`, `--res1-anchor-manifest`,
+//! `--res1-anchor-sim`, `--audit-report`, `--stats`, the ledger JSONL reader,
+//! the dataset catalog and the tool-suite JSONL reader), each of which reports
+//! the same defect through its own typed error.
 //!
 //! Lineage is mechanical too: `change.generation` (default 0, max 1000000)
 //! and `change.parent_claim_id` must agree (a root generation cannot name a
@@ -172,8 +177,52 @@
 //! `plan_ref` an object (or absent/null). Any other shape is a typed
 //! `InvalidClaim`; the pending M2/S2 semantics of `transfer_edges` and
 //! `plan_ref` stay unread.
+//!
+//! Since 2026-12-19 (root-gate completion batch) the same present-only shape
+//! gates cover the remaining declared root fields: `evidence_grade`,
+//! `standard`, `status`, `prereg_id`, `caveats`, `population`, `context`,
+//! `metric`, `horizon`, `scope` and `contamination`. Absent and `null` are
+//! legal for all of them and share the digest; a wrong top-level type is a
+//! typed `InvalidClaim`, and `caveats` items are checked per item with an
+//! indexed pointer. The gates are deliberately type-only:
+//!
+//! - `evidence_grade` (deprecated alias) accepts any object: the schema
+//!   declares no properties, so no closure is added, and it is never read as
+//!   a grade or evidence source (the flat `declared_grade`/`evidence_level`
+//!   are the only sources).
+//! - `standard` and `status` accept any string, including empty and non-enum
+//!   values: their enums, defaults and lifecycle semantics (e.g. `revoked`,
+//!   draft posture) are `pending_owner_signature` and are not enforced, so
+//!   the checker's accepted surface is deliberately wider than the draft
+//!   schema enums.
+//! - `prereg_id` must be a non-empty string when present (the schema's
+//!   `minLength: 1`); unlike `supersedes` it keeps no ECMA-262 `\S`
+//!   tightening, so a whitespace-only value is legal.
+//! - `caveats` must be an array of strings; items have no minLength, so an
+//!   empty string entry is legal. This root field is unrelated to the
+//!   report's static ten `caveats`.
+//! - `population`, `context`, `metric`, `horizon` and `scope` accept any
+//!   object: their pending M2 contents (inner key types, closure,
+//!   `horizon.g_min`'s unsigned R1-10 threshold and `generations` minimum,
+//!   the deprecated `scope.expires_at` alias) are not read.
+//! - `contamination` accepts any object, exactly like `plan_ref`: its
+//!   pending_s2 required keys, status enum, probes and `provenance_digest`
+//!   are not enforced, so `contamination: {}` stays legal.
+//!
+//! These gates act on root keys only: the consumed nested fields with the
+//! same names (`defeaters[].status`, `anchor.non_inferiority.prereg.prereg_id`,
+//! `change.approval_grant.scope`) and the report's own `status`/`caveats`
+//! outputs are untouched. Root unknown keys and `x-orsi-*` extensions stay
+//! silently ignored (no root closure; R1-13/R1-17 are owner items), and the
+//! canonical_claim-only root fields keep being ignored so the v0/system
+//! fixture digests stay stable. The parse-layer gate order is fixed:
+//! `supersedes`, `transfer_edges`, `evidence_refs`, `plan_ref`, then the
+//! eleven fields above in schema declaration order (`evidence_grade` →
+//! `standard` → `status` → `prereg_id` → `caveats` → `population` →
+//! `context` → `metric` → `horizon` → `scope` → `contamination`), then the
+//! `defeaters`/`re_grade`/`re_assessment` closures; with multiple violations
+//! the first gate in that order reports.
 
-use std::collections::HashSet;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -182,6 +231,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+
+use crate::json_dup_keys::{
+    DuplicateKeyScan, duplicate_key_message, escape_pointer_token, scan_duplicate_object_keys,
+};
 
 pub const SCHEMA_VERSION: &str = "res1-check-1";
 pub const CLAIM_SCHEMA: &str = "res1-claim-1";
@@ -983,281 +1036,6 @@ struct Judge {
     same_source: Option<bool>,
 }
 
-/// The first repeated object key found in a raw JSON document.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct DuplicateObjectKey {
-    /// RFC 6901 pointer to the later occurrence.
-    pointer: String,
-    /// The key after JSON decoding, echoed in the typed error.
-    key: String,
-}
-
-/// Outcome of the duplicate-key scan over a raw document.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum DuplicateKeyScan {
-    /// The scanner reached EOF without seeing a repeated object key.
-    Clean,
-    /// The whole document scanned and at least one object key repeated.
-    Duplicate(DuplicateObjectKey),
-    /// The scanner could not classify the document; `serde_json` owns the
-    /// verdict and any syntax, number-range or recursion-depth error wins.
-    Unscannable,
-}
-
-/// Maximum number of nested containers the scanner descends into.
-/// `serde_json`'s default remaining-depth is 128, which admits at most 127
-/// nested objects/arrays, so deeper documents are `Unscannable` instead of
-/// risking a stack overflow before serde reports its recursion limit.
-const MAX_SCAN_DEPTH: usize = 127;
-
-/// One-pass recursive-descent scanner over raw JSON bytes. It only answers
-/// "does any object repeat a key?"; everything else is left to `serde_json`.
-struct DuplicateKeyScanner<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-    depth: usize,
-    /// Decoded path tokens, already RFC 6901-escaped (object keys via
-    /// `escape_pointer_token`, array positions as decimal indices).
-    path: Vec<String>,
-    duplicate: Option<DuplicateObjectKey>,
-}
-
-impl<'a> DuplicateKeyScanner<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            bytes,
-            pos: 0,
-            depth: 0,
-            path: Vec::new(),
-            duplicate: None,
-        }
-    }
-
-    /// Scan one top-level value and require EOF after trailing whitespace.
-    fn scan_document(&mut self) -> bool {
-        self.skip_whitespace();
-        if !self.scan_value() {
-            return false;
-        }
-        self.skip_whitespace();
-        self.pos == self.bytes.len()
-    }
-
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.pos).copied()
-    }
-
-    fn skip_whitespace(&mut self) {
-        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-            self.pos += 1;
-        }
-    }
-
-    fn scan_value(&mut self) -> bool {
-        self.skip_whitespace();
-        match self.peek() {
-            Some(b'{') => self.scan_object(),
-            Some(b'[') => self.scan_array(),
-            Some(b'"') => self.scan_string().is_some(),
-            Some(b'-' | b'0'..=b'9') => self.scan_number(),
-            Some(b't') => self.scan_literal(b"true"),
-            Some(b'f') => self.scan_literal(b"false"),
-            Some(b'n') => self.scan_literal(b"null"),
-            _ => false,
-        }
-    }
-
-    fn scan_object(&mut self) -> bool {
-        if !self.enter_container() {
-            return false;
-        }
-        // Consume `{`.
-        self.pos += 1;
-        let mut keys = HashSet::new();
-        self.skip_whitespace();
-        if self.peek() == Some(b'}') {
-            self.pos += 1;
-            self.depth -= 1;
-            return true;
-        }
-        loop {
-            self.skip_whitespace();
-            let Some(token) = self.scan_string() else {
-                return false;
-            };
-            let Ok(key) = serde_json::from_slice::<String>(token) else {
-                return false;
-            };
-            // Keep scanning after the first duplicate: the error is only
-            // reported when the whole document parses, so an earlier syntax
-            // error must still reach `serde_json`.
-            if !keys.insert(key.clone()) && self.duplicate.is_none() {
-                self.duplicate = Some(DuplicateObjectKey {
-                    pointer: self.pointer_for(&key),
-                    key: key.clone(),
-                });
-            }
-            self.path.push(escape_pointer_token(&key));
-            self.skip_whitespace();
-            if self.peek() != Some(b':') {
-                return false;
-            }
-            self.pos += 1;
-            if !self.scan_value() {
-                return false;
-            }
-            self.path.pop();
-            self.skip_whitespace();
-            match self.peek() {
-                Some(b',') => self.pos += 1,
-                Some(b'}') => {
-                    self.pos += 1;
-                    self.depth -= 1;
-                    return true;
-                }
-                _ => return false,
-            }
-        }
-    }
-
-    fn scan_array(&mut self) -> bool {
-        if !self.enter_container() {
-            return false;
-        }
-        self.pos += 1;
-        self.skip_whitespace();
-        if self.peek() == Some(b']') {
-            self.pos += 1;
-            self.depth -= 1;
-            return true;
-        }
-        let mut index = 0usize;
-        loop {
-            self.path.push(index.to_string());
-            if !self.scan_value() {
-                return false;
-            }
-            self.path.pop();
-            self.skip_whitespace();
-            match self.peek() {
-                Some(b',') => {
-                    self.pos += 1;
-                    index += 1;
-                }
-                Some(b']') => {
-                    self.pos += 1;
-                    self.depth -= 1;
-                    return true;
-                }
-                _ => return false,
-            }
-        }
-    }
-
-    /// Scan one string token and return it including both quotes. Only the
-    /// boundaries are validated; `serde_json` decodes the token (and rejects
-    /// bad escapes) when it is an object key.
-    fn scan_string(&mut self) -> Option<&'a [u8]> {
-        let start = self.pos;
-        if self.peek() != Some(b'"') {
-            return None;
-        }
-        self.pos += 1;
-        while let Some(byte) = self.peek() {
-            match byte {
-                b'"' => {
-                    self.pos += 1;
-                    return Some(&self.bytes[start..self.pos]);
-                }
-                b'\\' => {
-                    self.pos += 1;
-                    self.bytes.get(self.pos)?;
-                    self.pos += 1;
-                }
-                _ => self.pos += 1,
-            }
-        }
-        None
-    }
-
-    fn scan_number(&mut self) -> bool {
-        if self.peek() == Some(b'-') {
-            self.pos += 1;
-        }
-        match self.peek() {
-            Some(b'0') => self.pos += 1,
-            Some(b'1'..=b'9') => {
-                self.pos += 1;
-                while matches!(self.peek(), Some(b'0'..=b'9')) {
-                    self.pos += 1;
-                }
-            }
-            _ => return false,
-        }
-        if self.peek() == Some(b'.') {
-            self.pos += 1;
-            if !matches!(self.peek(), Some(b'0'..=b'9')) {
-                return false;
-            }
-            while matches!(self.peek(), Some(b'0'..=b'9')) {
-                self.pos += 1;
-            }
-        }
-        if matches!(self.peek(), Some(b'e' | b'E')) {
-            self.pos += 1;
-            if matches!(self.peek(), Some(b'+' | b'-')) {
-                self.pos += 1;
-            }
-            if !matches!(self.peek(), Some(b'0'..=b'9')) {
-                return false;
-            }
-            while matches!(self.peek(), Some(b'0'..=b'9')) {
-                self.pos += 1;
-            }
-        }
-        true
-    }
-
-    fn scan_literal(&mut self, literal: &[u8]) -> bool {
-        let Some(candidate) = self.bytes.get(self.pos..self.pos + literal.len()) else {
-            return false;
-        };
-        if candidate == literal {
-            self.pos += literal.len();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn enter_container(&mut self) -> bool {
-        self.depth += 1;
-        self.depth <= MAX_SCAN_DEPTH
-    }
-
-    fn pointer_for(&self, token: &str) -> String {
-        let mut pointer = String::new();
-        for segment in &self.path {
-            pointer.push('/');
-            pointer.push_str(segment);
-        }
-        pointer.push('/');
-        pointer.push_str(&escape_pointer_token(token));
-        pointer
-    }
-}
-
-fn scan_duplicate_object_keys(bytes: &[u8]) -> DuplicateKeyScan {
-    let mut scanner = DuplicateKeyScanner::new(bytes);
-    if !scanner.scan_document() {
-        return DuplicateKeyScan::Unscannable;
-    }
-    match scanner.duplicate {
-        Some(duplicate) => DuplicateKeyScan::Duplicate(duplicate),
-        None => DuplicateKeyScan::Clean,
-    }
-}
-
 /// Read and check one local JSON claim. No file is written.
 ///
 /// The raw bytes are scanned once for duplicate object keys before
@@ -1281,10 +1059,7 @@ pub fn check_path(path: &Path) -> Result<CheckReport, CheckError> {
         return Err(invalid(
             path,
             &duplicate.pointer,
-            format!(
-                "duplicate object key `{}`; object keys must decode to distinct names, and last-wins parsing would silently keep the later value",
-                duplicate.key
-            ),
+            duplicate_key_message(&duplicate.key),
         ));
     }
     check_value_with_path(path, &path.display().to_string(), &value)
@@ -1883,6 +1658,143 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
                 path,
                 "/plan_ref",
                 "field `plan_ref` must be a JSON object or null",
+            ));
+        }
+    }
+
+    // The remaining schema-declared root fields are shape-checked only, in
+    // schema declaration order: `evidence_grade`, `standard`, `status`,
+    // `prereg_id`, `caveats`, `population`, `context`, `metric`, `horizon`,
+    // `scope`, `contamination`. Like the three gates above, contents are
+    // never read, never feed findings or caps, and never enter
+    // `request_digest`; absent and `null` share the digest. The gates act on
+    // root keys only: the consumed nested fields with the same names
+    // (`defeaters[].status`, `anchor.non_inferiority.prereg.prereg_id`,
+    // `change.approval_grant.scope`) are untouched. Deliberate boundaries:
+    // `standard`/`status` gate the JSON type only (their enums, defaults and
+    // lifecycle semantics are pending_owner_signature); `prereg_id` keeps the
+    // schema's `minLength: 1` without the identity fields' `\S` tightening;
+    // `caveats` items have no minLength; the five pending M2 envelope objects
+    // and `contamination`'s pending_s2 nested contract (required keys
+    // included, `plan_ref` precedent) stay unenforced. See the module
+    // documentation for the full boundary list.
+    match object.get("evidence_grade") {
+        None | Some(Value::Null) | Some(Value::Object(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/evidence_grade",
+                "field `evidence_grade` must be a JSON object or null",
+            ));
+        }
+    }
+    match object.get("standard") {
+        None | Some(Value::Null) | Some(Value::String(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/standard",
+                "field `standard` must be a string or null",
+            ));
+        }
+    }
+    match object.get("status") {
+        None | Some(Value::Null) | Some(Value::String(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/status",
+                "field `status` must be a string or null",
+            ));
+        }
+    }
+    match object.get("prereg_id") {
+        None | Some(Value::Null) => {}
+        Some(_) => {
+            let _ = field_non_empty_string(path, object, "", "prereg_id")?;
+        }
+    }
+    match object.get("caveats") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(items)) => {
+            for (index, item) in items.iter().enumerate() {
+                match item.as_str() {
+                    Some(_) => {}
+                    _ => {
+                        return Err(invalid(
+                            path,
+                            &format!("/caveats/{index}"),
+                            "caveats entries must be strings",
+                        ));
+                    }
+                }
+            }
+        }
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/caveats",
+                "field `caveats` must be an array of strings or null",
+            ));
+        }
+    }
+    match object.get("population") {
+        None | Some(Value::Null) | Some(Value::Object(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/population",
+                "field `population` must be a JSON object or null",
+            ));
+        }
+    }
+    match object.get("context") {
+        None | Some(Value::Null) | Some(Value::Object(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/context",
+                "field `context` must be a JSON object or null",
+            ));
+        }
+    }
+    match object.get("metric") {
+        None | Some(Value::Null) | Some(Value::Object(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/metric",
+                "field `metric` must be a JSON object or null",
+            ));
+        }
+    }
+    match object.get("horizon") {
+        None | Some(Value::Null) | Some(Value::Object(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/horizon",
+                "field `horizon` must be a JSON object or null",
+            ));
+        }
+    }
+    match object.get("scope") {
+        None | Some(Value::Null) | Some(Value::Object(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/scope",
+                "field `scope` must be a JSON object or null",
+            ));
+        }
+    }
+    match object.get("contamination") {
+        None | Some(Value::Null) | Some(Value::Object(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/contamination",
+                "field `contamination` must be a JSON object or null",
             ));
         }
     }
@@ -2890,12 +2802,6 @@ fn reject_unknown_keys(
         ));
     }
     Ok(())
-}
-
-/// Escape one JSON Pointer reference token per RFC 6901: `~` becomes `~0` and
-/// `/` becomes `~1` (in that order).
-fn escape_pointer_token(token: &str) -> String {
-    token.replace('~', "~0").replace('/', "~1")
 }
 
 fn parse_field<T>(
@@ -5114,173 +5020,8 @@ fn caveats() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        DuplicateKeyScan, DuplicateObjectKey, MAX_SCAN_DEPTH, PointerError, pointer_tokens,
-        resolve_pointer, scan_duplicate_object_keys,
-    };
+    use super::{PointerError, pointer_tokens, resolve_pointer};
     use serde_json::json;
-
-    #[test]
-    fn duplicate_key_scan_finds_duplicates_across_value_forms() {
-        let duplicate = |pointer: &str, key: &str| {
-            DuplicateKeyScan::Duplicate(DuplicateObjectKey {
-                pointer: pointer.to_string(),
-                key: key.to_string(),
-            })
-        };
-        // 0x5C is the JSON escape introducer. Building it at runtime keeps
-        // escaped-key spellings out of this source file.
-        let bs = char::from(0x5c);
-
-        // Root, nested object, object inside an array and array indices all
-        // produce an RFC 6901 pointer to the later occurrence.
-        assert_eq!(
-            scan_duplicate_object_keys(br#"{"a":1,"a":2}"#),
-            duplicate("/a", "a")
-        );
-        assert_eq!(
-            scan_duplicate_object_keys(br#"{"anchor":{"min_anchor_n":5,"min_anchor_n":6}}"#),
-            duplicate("/anchor/min_anchor_n", "min_anchor_n")
-        );
-        assert_eq!(
-            scan_duplicate_object_keys(br#"{"splits":[{"split_id":"gate","split_id":"anchor"}]}"#),
-            duplicate("/splits/0/split_id", "split_id")
-        );
-        assert_eq!(
-            scan_duplicate_object_keys(br#"{"a":1,"b":{"c":[{"d":1,"d":2}]}}"#),
-            duplicate("/b/c/0/d", "d")
-        );
-        // The first duplicate wins even when more follow.
-        assert_eq!(
-            scan_duplicate_object_keys(br#"{"a":1,"a":2,"a":3}"#),
-            duplicate("/a", "a")
-        );
-
-        // Keys compare after JSON decoding: escaped spellings of the same
-        // name are duplicates, `a`/`A` and NFC/NFD variants are not.
-        let escaped_a = format!(r#"{{"a":1,"{bs}u0061":2}}"#);
-        assert_eq!(
-            scan_duplicate_object_keys(escaped_a.as_bytes()),
-            duplicate("/a", "a")
-        );
-        let escaped_claim_id = format!(r#"{{"claim_id":"x","{bs}u0063laim_id":"y"}}"#);
-        assert_eq!(
-            scan_duplicate_object_keys(escaped_claim_id.as_bytes()),
-            duplicate("/claim_id", "claim_id")
-        );
-        assert_eq!(
-            scan_duplicate_object_keys(br#"{"a":1,"A":2}"#),
-            DuplicateKeyScan::Clean
-        );
-        let nfc_nfd = format!(r#"{{"{bs}u00e9":1,"e{bs}u0301":2}}"#);
-        assert_eq!(
-            scan_duplicate_object_keys(nfc_nfd.as_bytes()),
-            DuplicateKeyScan::Clean
-        );
-
-        // `/` and `~` are RFC 6901-escaped in the pointer.
-        assert_eq!(
-            scan_duplicate_object_keys(br#"{"a/b":1,"a/b":2}"#),
-            duplicate("/a~1b", "a/b")
-        );
-        assert_eq!(
-            scan_duplicate_object_keys(br#"{"a~b":1,"a~b":2}"#),
-            duplicate("/a~0b", "a~b")
-        );
-
-        // Duplicates are found after every value form, not only numbers.
-        assert_eq!(
-            scan_duplicate_object_keys(
-                br#"{"k":[null,true,false,-0.5e+2,"s",{"x":1},[1,2]],"k":{}}"#
-            ),
-            duplicate("/k", "k")
-        );
-
-        // A duplicate-free document covering every value form is clean, and
-        // so are top-level scalars.
-        let clean_inputs: [&[u8]; 9] = [
-            br#"{"a":null,"b":true,"c":false,"d":-12.5e-3,"e":"str","f":{},"g":[],"h":[{"i":1}]}"#,
-            b"null",
-            b"true",
-            b"false",
-            b"0",
-            b"-0.0e+0",
-            br#""text""#,
-            b"[]",
-            b"{}",
-        ];
-        for clean in clean_inputs {
-            assert_eq!(
-                scan_duplicate_object_keys(clean),
-                DuplicateKeyScan::Clean,
-                "input {:?}",
-                String::from_utf8_lossy(clean)
-            );
-        }
-    }
-
-    #[test]
-    fn duplicate_key_scan_defers_malformed_and_deep_input() {
-        // Anything the scanner cannot recognize is handed back to serde_json.
-        let malformed_inputs: [&[u8]; 15] = [
-            b"",
-            b"{,}",
-            b"{\"a\":1,}",
-            b"{\"a\" 1}",
-            b"{\"a\":1",
-            b"[1,]",
-            b"[1 2]",
-            b"{\"a\":\"unterminated}",
-            b"{\"a\":01}",
-            b"{\"a\":tru}",
-            b"{\"a\":.5}",
-            b"{\"a\":1e}",
-            b"{\"a\":1} {\"b\":2}",
-            b"{\"a\":1}x",
-            b"\xef\xbb\xbf{\"a\":1}",
-        ];
-        for malformed in malformed_inputs {
-            assert_eq!(
-                scan_duplicate_object_keys(malformed),
-                DuplicateKeyScan::Unscannable,
-                "input {:?}",
-                String::from_utf8_lossy(malformed)
-            );
-        }
-
-        // serde_json's default remaining-depth is 128, so 127 nested
-        // containers are the accepted boundary and one more defers.
-        let mut boundary = vec![b'['; MAX_SCAN_DEPTH];
-        boundary.extend(vec![b']'; MAX_SCAN_DEPTH]);
-        assert_eq!(
-            scan_duplicate_object_keys(&boundary),
-            DuplicateKeyScan::Clean
-        );
-        let mut too_deep = vec![b'['; MAX_SCAN_DEPTH + 1];
-        too_deep.extend(vec![b']'; MAX_SCAN_DEPTH + 1]);
-        assert_eq!(
-            scan_duplicate_object_keys(&too_deep),
-            DuplicateKeyScan::Unscannable
-        );
-        let mut deep_duplicate = vec![b'['; 200];
-        deep_duplicate.extend_from_slice(br#"{"a":1,"a":2}"#);
-        deep_duplicate.extend(vec![b']'; 200]);
-        assert_eq!(
-            scan_duplicate_object_keys(&deep_duplicate),
-            DuplicateKeyScan::Unscannable
-        );
-
-        // Number range is not the scanner's business: `1e999` is syntactically
-        // valid JSON, so the duplicate is still found and check_path lets
-        // serde_json's out-of-range parse error win first.
-        assert_eq!(
-            scan_duplicate_object_keys(br#"{"a":1,"a":1e999}"#),
-            DuplicateKeyScan::Duplicate(DuplicateObjectKey {
-                pointer: "/a".to_string(),
-                key: "a".to_string(),
-            })
-        );
-    }
 
     #[test]
     fn pointer_tokens_unescape_rfc6901_escapes() {

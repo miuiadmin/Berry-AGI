@@ -91,6 +91,19 @@
 //!
 //! This is a single-turn suite with no anchor or transfer measurement, so the
 //! strongest claim is C1 (`gain > 0`). Zero (or negative) gain is C0.
+//!
+//! Duplicate object keys in any questions, possible-answer or predictions JSONL
+//! line are a parse-layer typed error: each line's raw bytes are scanned once
+//! before `serde_json` parses them, and a duplicate at any depth (root or nested
+//! inside `arguments`/`properties`/`ground_truth` Value maps) is a `BadJsonLine`
+//! carrying the 1-based line number and the RFC 6901 pointer to the later
+//! occurrence. serde still owns syntax errors and duplicate *known* fields (its
+//! "duplicate field" message is unchanged); the scan adds rejection of duplicate
+//! *unknown* keys serde would silently collapse last-wins. A duplicate is
+//! reported only after the whole line parses, and no report or ledger record is
+//! written. This covers `--tool-suite` and the `--run-all` tool member across all
+//! four categories. The `SHA256SUMS`/`REVISION` sidecars are not JSON and are out
+//! of scope.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -102,6 +115,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 
+use crate::json_dup_keys::{DuplicateKeyScan, duplicate_key_message, scan_duplicate_object_keys};
 use crate::model::{ClaimGrade, Decision};
 
 pub const SCHEMA_VERSION: &str = "res0-tool-call-3";
@@ -2536,12 +2550,29 @@ fn parse_lines<T: DeserializeOwned>(
                 message: "empty line".to_string(),
             });
         }
+        // Cached until the line parses; serde still owns syntax errors and
+        // duplicate known fields (its "duplicate field" message is unchanged).
+        // The scan adds rejection of duplicate unknown keys at the root and
+        // nested inside Value maps (arguments/properties/ground_truth) that
+        // serde would silently collapse last-wins.
+        let duplicate_keys = scan_duplicate_object_keys(line.as_bytes());
         let value =
             serde_json::from_str::<T>(line).map_err(|error| ToolSuiteError::BadJsonLine {
                 path: path.to_path_buf(),
                 line: line_number,
                 message: error.to_string(),
             })?;
+        if let DuplicateKeyScan::Duplicate(duplicate) = duplicate_keys {
+            return Err(ToolSuiteError::BadJsonLine {
+                path: path.to_path_buf(),
+                line: line_number,
+                message: format!(
+                    "{}: {}",
+                    duplicate.pointer,
+                    duplicate_key_message(&duplicate.key)
+                ),
+            });
+        }
         parsed.push((line_number, value));
     }
     Ok(parsed)

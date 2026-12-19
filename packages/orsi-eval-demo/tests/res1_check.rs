@@ -5870,6 +5870,568 @@ fn plan_ref_shape_is_typed() {
     assert_eq!(check(&value).request_digest, base.request_digest);
 }
 
+#[test]
+fn evidence_grade_shape_is_typed() {
+    for bad in [json!(5), json!("C1"), json!([]), json!(true)] {
+        let mut value = claim();
+        value["evidence_grade"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/evidence_grade: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `evidence_grade` must be a JSON object or null"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // The deprecated alias declares no properties: any object is legal, is
+    // never read as a grade/evidence source, and never enters the digest.
+    // Absent and null share the digest.
+    let base = check(&claim());
+    for good in [
+        json!({}),
+        json!({"claim_grade": "C1", "evidence_level": "production"}),
+        json!({"bogus": [1, null, "content"]}),
+    ] {
+        let mut value = claim();
+        value["evidence_grade"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "evidence_grade must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["evidence_grade"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+
+    // A nested evidence_grade still cannot replace the flat required fields:
+    // the rejection comes from the missing /declared_grade, not the gate.
+    let mut value = claim();
+    value
+        .as_object_mut()
+        .expect("claim is an object")
+        .remove("declared_grade");
+    value["evidence_grade"] = json!({"claim_grade": "C2", "evidence_level": "production"});
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.starts_with("/declared_grade: "),
+        "unexpected pointer: {message}"
+    );
+
+    // The older gates keep their priority: a claim violating both an old and
+    // a new gate reports the old pointer first.
+    let mut value = claim();
+    value["transfer_edges"] = json!(5);
+    value["evidence_grade"] = json!(5);
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.starts_with("/transfer_edges: "),
+        "unexpected pointer: {message}"
+    );
+}
+
+#[test]
+fn standard_shape_is_typed() {
+    for bad in [json!(5), json!({}), json!([]), json!(true)] {
+        let mut value = claim();
+        value["standard"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/standard: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `standard` must be a string or null"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // The enum and default are pending_owner_signature: any string is legal,
+    // including empty and non-enum values; no default is applied, no
+    // draft-posture semantics run, and the value never enters the digest.
+    // Absent and null share the digest.
+    let base = check(&claim());
+    for good in [
+        json!("res0"),
+        json!("res1-draft"),
+        json!("res1-0.1"),
+        json!(""),
+        json!("not_an_enum_value"),
+    ] {
+        let mut value = claim();
+        value["standard"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "standard must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["standard"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+#[test]
+fn status_shape_is_typed() {
+    for bad in [json!(5), json!({}), json!([]), json!(true)] {
+        let mut value = claim();
+        value["status"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/status: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `status` must be a string or null"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // The enum, default and lifecycle semantics are pending_owner_signature:
+    // any string is legal, including empty, non-enum and `revoked` values.
+    // The gate acts on the root key only; `defeaters[].status` keeps its
+    // consumed enum path. The value never enters the digest; absent and null
+    // share the digest.
+    let base = check(&claim());
+    for good in [
+        json!("proposed"),
+        json!("measured"),
+        json!("revoked"),
+        json!(""),
+        json!("not_an_enum_value"),
+    ] {
+        let mut value = claim();
+        value["status"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "status must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["status"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+#[test]
+fn prereg_id_shape_is_typed() {
+    for bad in [json!(5), json!({}), json!([]), json!(true)] {
+        let mut value = claim();
+        value["prereg_id"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/prereg_id: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `prereg_id` must be a string"),
+            "unexpected message: {message}"
+        );
+    }
+    // The schema's minLength: 1 makes an empty string a typed error.
+    let mut value = claim();
+    value["prereg_id"] = json!("");
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.starts_with("/prereg_id: "),
+        "unexpected pointer: {message}"
+    );
+    assert!(
+        message.contains("field `prereg_id` must be a non-empty string"),
+        "unexpected message: {message}"
+    );
+
+    // No ECMA-262 `\S` tightening (the evidence_refs precedent): a
+    // whitespace-only value is legal. The gate acts on the root key only;
+    // `anchor.non_inferiority.prereg.prereg_id` keeps its consumed path. The
+    // value never enters the digest; absent and null share the digest.
+    let base = check(&claim());
+    for good in [json!("prereg-1"), json!(" ")] {
+        let mut value = claim();
+        value["prereg_id"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "prereg_id must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["prereg_id"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+#[test]
+fn caveats_shape_is_typed() {
+    for bad in [json!(5), json!("caveat"), json!({}), json!(true)] {
+        let mut value = claim();
+        value["caveats"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/caveats: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `caveats` must be an array of strings or null"),
+            "unexpected message: {message}"
+        );
+    }
+    for (bad, pointer) in [
+        (json!([1]), "/caveats/0"),
+        (json!([null]), "/caveats/0"),
+        (json!([{}]), "/caveats/0"),
+        (json!([[]]), "/caveats/0"),
+        (json!([true]), "/caveats/0"),
+        (json!(["ok", 1]), "/caveats/1"),
+        (json!(["ok", null]), "/caveats/1"),
+        (json!(["ok", {}]), "/caveats/1"),
+    ] {
+        let mut value = claim();
+        value["caveats"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with(&format!("{pointer}: ")),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("caveats entries must be strings"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // Items have no minLength: an empty string entry is legal. This root
+    // field is unrelated to the report's static ten caveats, which stay
+    // unchanged. Contents never enter the digest; absent and null share it.
+    let base = check(&claim());
+    for good in [
+        json!([]),
+        json!([""]),
+        json!(["schema-only field"]),
+        json!(["a", ""]),
+    ] {
+        let mut value = claim();
+        value["caveats"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(report.caveats.len(), 10, "report caveats must stay static");
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "caveats must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["caveats"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+#[test]
+fn population_shape_is_typed() {
+    for bad in [json!(5), json!("pop-1"), json!([]), json!(true)] {
+        let mut value = claim();
+        value["population"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/population: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `population` must be a JSON object or null"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // The pending_m2 contents are not read: any object is legal, including
+    // wrong inner key types and unknown keys (no closure, no inner
+    // validation). Contents never enter the digest; absent and null share it.
+    let base = check(&claim());
+    for good in [
+        json!({}),
+        json!({
+            "population_id": "pop-1",
+            "task_families": ["repo_patch"],
+            "time_window": "2026-11-01/2026-11-13"
+        }),
+        json!({"task_families": 5, "bogus": [1, null]}),
+    ] {
+        let mut value = claim();
+        value["population"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "population must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["population"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+#[test]
+fn context_shape_is_typed() {
+    for bad in [json!(5), json!("harness-1"), json!([]), json!(true)] {
+        let mut value = claim();
+        value["context"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/context: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `context` must be a JSON object or null"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // The pending_m2 contents are not read: any object is legal, including
+    // wrong inner key types and unknown keys. Contents never enter the
+    // digest; absent and null share it.
+    let base = check(&claim());
+    for good in [
+        json!({}),
+        json!({"harness_version": "harness-1", "os": "macos"}),
+        json!({"harness_version": 5, "bogus": true}),
+    ] {
+        let mut value = claim();
+        value["context"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "context must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["context"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+#[test]
+fn metric_shape_is_typed() {
+    for bad in [json!(5), json!("endpoint-1"), json!([]), json!(true)] {
+        let mut value = claim();
+        value["metric"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/metric: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `metric` must be a JSON object or null"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // The pending_m2 contents are not read: any object is legal, including
+    // wrong inner key types and unknown keys. Contents never enter the
+    // digest; absent and null share it.
+    let base = check(&claim());
+    for good in [
+        json!({}),
+        json!({"endpoint_id": "endpoint-1", "unit": "pp"}),
+        json!({"endpoint_id": 5, "bogus": null}),
+    ] {
+        let mut value = claim();
+        value["metric"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "metric must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["metric"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+#[test]
+fn horizon_shape_is_typed() {
+    for bad in [json!(5), json!("P30D"), json!([]), json!(true)] {
+        let mut value = claim();
+        value["horizon"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/horizon: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `horizon` must be a JSON object or null"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // The pending_m2 contents are not read: any object is legal. The
+    // `generations` minimum and `g_min`'s unsigned R1-10 threshold are not
+    // enforced (negative generations and g_min=0 stay legal). Contents never
+    // enter the digest; absent and null share it.
+    let base = check(&claim());
+    for good in [
+        json!({}),
+        json!({"generations": 3, "evaluation_window": "P30D"}),
+        json!({"generations": -1, "g_min": 0, "bogus": "content"}),
+    ] {
+        let mut value = claim();
+        value["horizon"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "horizon must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["horizon"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+#[test]
+fn scope_shape_is_typed() {
+    for bad in [json!(5), json!("direction_only"), json!([]), json!(true)] {
+        let mut value = claim();
+        value["scope"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/scope: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `scope` must be a JSON object or null"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // The pending_m2 contents are not read: any object is legal, including
+    // the deprecated inner `expires_at` alias with a non-date value and the
+    // wording lists. The gate acts on the root key only;
+    // `change.approval_grant.scope` keeps its consumed path (the four-identity
+    // pin test exercises it through the same parser). Contents never enter
+    // the digest; absent and null share it.
+    let base = check(&claim());
+    for good in [
+        json!({}),
+        json!({"claim_scope": "direction_only", "allowed_wording": ["may improve"]}),
+        json!({"expires_at": "not-a-date", "prohibited_wording": 5, "bogus": 1}),
+    ] {
+        let mut value = claim();
+        value["scope"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "scope must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["scope"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+#[test]
+fn contamination_shape_is_typed() {
+    for bad in [json!(5), json!("unknown"), json!([]), json!(true)] {
+        let mut value = claim();
+        value["contamination"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/contamination: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `contamination` must be a JSON object or null"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // Top-level object gate only (the plan_ref precedent): the pending_s2
+    // required keys, status enum, probes shape and provenance_digest
+    // minLength are not enforced, so `{}` and arbitrary contents stay legal.
+    // Contents never enter the digest; absent and null share it.
+    let base = check(&claim());
+    for good in [
+        json!({}),
+        json!({
+            "status": "unknown",
+            "status_scope": "claim",
+            "provenance_classes": ["real_task"],
+            "probes": []
+        }),
+        json!({"status": "not_an_enum_value", "probes": [1, null], "provenance_digest": ""}),
+    ] {
+        let mut value = claim();
+        value["contamination"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "contamination must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["contamination"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+
+    // The new gates fire in schema declaration order: with every new field
+    // violated, removing the first offender advances the pointer to the next
+    // field in the fixed order.
+    let order = [
+        "evidence_grade",
+        "standard",
+        "status",
+        "prereg_id",
+        "caveats",
+        "population",
+        "context",
+        "metric",
+        "horizon",
+        "scope",
+        "contamination",
+    ];
+    let mut value = claim();
+    for field in order {
+        value[field] = json!(5);
+    }
+    for field in order {
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with(&format!("/{field}: ")),
+            "unexpected pointer: {message}"
+        );
+        value
+            .as_object_mut()
+            .expect("claim is an object")
+            .remove(field);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Duplicate JSON object keys: rejected by a pre-parse byte scan.
 // ---------------------------------------------------------------------------

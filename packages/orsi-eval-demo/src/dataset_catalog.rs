@@ -12,6 +12,16 @@
 //! `--fetch-dataset`, `--fetch-all-datasets` and `--verify-datasets`, and the
 //! new reports record the catalog identity so a run is traceable to it.
 //!
+//! Duplicate object keys in the catalog document are a parse-layer typed error
+//! for [`Catalog::from_json_str`] (and therefore every dataset command via
+//! [`Catalog::cli`], the bundled copy and test-injected catalogs alike): the raw
+//! bytes are scanned once before `serde_json` parses them, and a duplicate at
+//! any depth is a `DuplicateKey` whose RFC 6901 pointer names the later
+//! occurrence. serde still owns syntax errors and duplicate *known* fields
+//! (its "duplicate field" message is unchanged); the scan adds rejection of
+//! duplicate *unknown* keys serde would silently skip. A duplicate is reported
+//! only after the whole document parses. Unknown fields are otherwise ignored.
+//!
 //! `direct` entries are fetched one file at a time into
 //! `<dataset-dir>/<id>/<path>`. The target directory must resolve outside every
 //! repository checkout (the build checkout plus any checkout discovered by
@@ -67,9 +77,14 @@
 //! is a regular file within [`MAX_MANIFEST_BYTES`] and compared against the
 //! catalog and the observed bytes, but it is never authoritative: a corrupt,
 //! oversized or inconsistent manifest produces `manifest_warning` problems
-//! without changing the byte status. Verification only proves the local bytes
-//! match the catalog pins; it is not an upstream attestation and does not prove
-//! the dataset verifier or license.
+//! without changing the byte status. Duplicate object keys in a manifest
+//! degrade the same way (exit 0): a duplicate known field keeps serde's
+//! "cannot parse" warning, and a duplicate unknown key adds a same-prefix
+//! `manifest_warning` instead of being silently ignored; the byte-derived
+//! status never changes, and `previous_fetched_at` falls back to `None` on a
+//! duplicate exactly like a parse failure. Verification only proves the local
+//! bytes match the catalog pins; it is not an upstream attestation and does not
+//! prove the dataset verifier or license.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -84,6 +99,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::bfcl_pins::{REVISION_FILE, SHA256SUMS_FILE};
+use crate::json_dup_keys::{DuplicateKeyScan, duplicate_key_message, scan_duplicate_object_keys};
 
 /// Schema of the bundled catalog document.
 pub const CATALOG_SCHEMA_VERSION: &str = "res0-dataset-catalog-1";
@@ -255,8 +271,25 @@ impl Catalog {
     /// by tests that inject synthetic entries. SHA-256 pins are normalized to
     /// lowercase before validation, so an uppercase pin compares equal to the
     /// lowercase digest this binary computes.
+    ///
+    /// The raw bytes are scanned once for duplicate object keys before
+    /// `serde_json` parses them. serde still owns syntax errors and duplicate
+    /// *known* fields (its "duplicate field" message is unchanged); the scan
+    /// adds rejection of duplicate *unknown* keys that serde would silently
+    /// skip, reported as `DuplicateKey` with an RFC 6901 pointer to the later
+    /// occurrence. A duplicate is reported only after the whole document
+    /// parses.
     pub fn from_json_str(text: &str) -> Result<Self, CatalogError> {
+        // Cached until parsing succeeds; a duplicate only matters when the
+        // bytes are a well-formed JSON document.
+        let duplicate_keys = scan_duplicate_object_keys(text.as_bytes());
         let mut catalog: Self = serde_json::from_str(text).map_err(CatalogError::Json)?;
+        if let DuplicateKeyScan::Duplicate(duplicate) = duplicate_keys {
+            return Err(CatalogError::DuplicateKey {
+                pointer: duplicate.pointer,
+                key: duplicate.key,
+            });
+        }
         catalog.normalize();
         catalog.validate()?;
         Ok(catalog)
@@ -675,6 +708,14 @@ pub enum FetchSource {
 #[derive(Debug)]
 pub enum CatalogError {
     Json(serde_json::Error),
+    /// A duplicate object key at any depth that `serde_json` would silently
+    /// collapse (last-wins). Duplicate *known* fields are still rejected by
+    /// serde itself as `Json` ("duplicate field"); this variant covers the
+    /// duplicate *unknown* keys serde skips, so every duplicate is refused.
+    DuplicateKey {
+        pointer: String,
+        key: String,
+    },
     Read {
         path: PathBuf,
         source: io::Error,
@@ -725,6 +766,9 @@ impl fmt::Display for CatalogError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Json(error) => write!(formatter, "parse dataset catalog JSON: {error}"),
+            Self::DuplicateKey { pointer, key } => {
+                write!(formatter, "{pointer}: {}", duplicate_key_message(key))
+            }
             Self::Read { path, source } => write!(
                 formatter,
                 "failed to read dataset catalog {}: {source}",
@@ -1321,7 +1365,15 @@ fn previous_fetched_at(manifest_path: &Path, id: &str) -> Option<String> {
     }
     let bytes = fs::read(manifest_path).ok()?;
     let text = String::from_utf8(bytes).ok()?;
+    // A duplicate-key manifest degrades to None exactly like a parse failure,
+    // so the fetch resets fetched_at to now instead of trusting a last-wins
+    // value. serde errors (including duplicate known fields) already fall back
+    // through `.ok()?`.
+    let duplicate_keys = scan_duplicate_object_keys(text.as_bytes());
     let manifest: DatasetManifest = serde_json::from_str(&text).ok()?;
+    if matches!(duplicate_keys, DuplicateKeyScan::Duplicate(_)) {
+        return None;
+    }
     if manifest.id != id || manifest.fetched_at.is_empty() {
         return None;
     }
@@ -1812,6 +1864,11 @@ fn manifest_warnings(
             )];
         }
     };
+    // Degrade, do not reject: a duplicate-key manifest is a warning exactly
+    // like any other parse failure, and never changes the byte-derived status.
+    // serde still owns syntax errors and duplicate known fields (their warning
+    // text is unchanged); the scan adds the duplicate unknown keys serde skips.
+    let duplicate_keys = scan_duplicate_object_keys(text.as_bytes());
     let manifest: DatasetManifest = match serde_json::from_str(&text) {
         Ok(manifest) => manifest,
         Err(error) => {
@@ -1819,6 +1876,13 @@ fn manifest_warnings(
                 "manifest_warning: cannot parse {MANIFEST_FILE}: {error}"
             )];
         }
+    };
+    if let DuplicateKeyScan::Duplicate(duplicate) = duplicate_keys {
+        return vec![format!(
+            "manifest_warning: cannot parse {MANIFEST_FILE}: {}: {}",
+            duplicate.pointer,
+            duplicate_key_message(&duplicate.key)
+        )];
     };
     let mut warnings = Vec::new();
     if manifest.schema_version != MANIFEST_SCHEMA_VERSION {

@@ -14,6 +14,16 @@
 //! Anyone who can write the file can append to or edit it; append-only here
 //! means the writer never rewrites the file, not that the content is
 //! tamper-proof.
+//!
+//! Duplicate object keys in any ledger line are a parse-layer typed error for
+//! the JSONL reader (`read_records`, used by `--history` and `--compare`): each
+//! line's raw bytes are scanned once before `serde_json` parses them, and the
+//! first repeated key at any depth is a `DuplicateKeyLine` carrying the 1-based
+//! line number and the RFC 6901 pointer to the later occurrence. Keys compare
+//! after JSON decoding; the scan never preempts `serde_json`, so syntax errors
+//! still win and a duplicate is reported only after the whole line parses.
+//! Unknown fields are otherwise ignored (and dropped when `--history --json`
+//! re-serializes a record).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -27,6 +37,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::bfcl_pins::BfclCategory;
+use crate::json_dup_keys::{DuplicateKeyScan, duplicate_key_message, scan_duplicate_object_keys};
 use crate::provenance::Provenance;
 
 pub const SCHEMA_VERSION: &str = "res0-ledger-4";
@@ -286,6 +297,16 @@ pub enum LedgerError {
         line: usize,
         found: String,
     },
+    /// A line parsed as JSON but repeats an object key at any depth. The
+    /// 1-based line number and the RFC 6901 pointer to the later occurrence
+    /// are both reported; last-wins would otherwise silently keep the later
+    /// value. Checked after the line parses but before the schema version, so
+    /// an old-version line with a duplicate reports the duplicate.
+    DuplicateKeyLine {
+        line: usize,
+        pointer: String,
+        key: String,
+    },
 }
 
 impl fmt::Display for LedgerError {
@@ -324,6 +345,11 @@ impl fmt::Display for LedgerError {
                 formatter,
                 "line {line}: unsupported schema_version {found:?}, expected {SCHEMA_VERSION}"
             ),
+            Self::DuplicateKeyLine { line, pointer, key } => write!(
+                formatter,
+                "line {line}: {pointer}: {}",
+                duplicate_key_message(key)
+            ),
         }
     }
 }
@@ -338,7 +364,8 @@ impl std::error::Error for LedgerError {
             | Self::NotAFile(_)
             | Self::TrailingIncompleteLine { .. }
             | Self::TruncatedTail { .. }
-            | Self::UnsupportedSchema { .. } => None,
+            | Self::UnsupportedSchema { .. }
+            | Self::DuplicateKeyLine { .. } => None,
         }
     }
 }
@@ -552,6 +579,16 @@ fn ends_with_newline(path: &Path) -> Result<bool, LedgerError> {
 /// `res0-ledger-2` or `res0-ledger-3` line reports the version mismatch rather
 /// than a missing-field error. No line is skipped. An empty file is a valid
 /// empty ledger.
+///
+/// Each line's raw bytes are also scanned once for duplicate object keys
+/// before `serde_json` parses them. A duplicate at any object depth is a
+/// `DuplicateKeyLine` carrying the 1-based line number and the RFC 6901
+/// pointer to the later occurrence; it is reported after the line parses but
+/// before the schema-version check, so an old-version line that also repeats
+/// a key reports the duplicate. Syntax errors keep precedence, and a duplicate
+/// is reported only after the whole line parses. This covers both `--history`
+/// and `--compare`; an old ledger containing duplicate-key lines becomes
+/// unreadable instead of being silently misread.
 pub fn read_records(path: &Path) -> Result<Vec<LedgerRecord>, LedgerError> {
     if path.as_os_str().is_empty() {
         return Err(LedgerError::NotAFile(path.to_path_buf()));
@@ -591,8 +628,21 @@ pub fn read_records(path: &Path) -> Result<Vec<LedgerRecord>, LedgerError> {
         if !terminated && line == lines.len() {
             return Err(LedgerError::TrailingIncompleteLine { line });
         }
+        // Cached until the line parses; a duplicate only matters when the
+        // bytes are a well-formed JSON document, so serde syntax errors win.
+        let duplicate_keys = scan_duplicate_object_keys(line_bytes);
         let value: serde_json::Value = serde_json::from_slice(line_bytes)
             .map_err(|source| LedgerError::ParseLine { line, source })?;
+        // Duplicates are reported before the schema-version check, mirroring
+        // check_path's duplicates-before-semantics order: an old-version line
+        // that also repeats a key reports the duplicate, not the version.
+        if let DuplicateKeyScan::Duplicate(duplicate) = duplicate_keys {
+            return Err(LedgerError::DuplicateKeyLine {
+                line,
+                pointer: duplicate.pointer,
+                key: duplicate.key,
+            });
+        }
         let fallback = "<missing>";
         let found = value
             .get("schema_version")

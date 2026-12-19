@@ -31,6 +31,14 @@ fn write_report(dir: &TempDir, name: &str, value: &Value) -> PathBuf {
     path
 }
 
+/// Write raw JSON text directly, so tests can inject duplicate object keys
+/// that `serde_json::to_vec_pretty` would never emit.
+fn write_raw(dir: &TempDir, name: &str, text: &str) -> PathBuf {
+    let path = dir.path().join(name);
+    fs::write(&path, text).expect("write raw report");
+    path
+}
+
 fn stats_json(dir: &TempDir, name: &str, value: &Value) -> (Output, StatsReport) {
     let path = write_report(dir, name, value);
     let output = run(&["--stats", path.to_str().expect("utf-8 path"), "--json"]);
@@ -1001,4 +1009,138 @@ fn matched_measurement_failures_are_not_unaccounted() {
     let report = stats_value(&value);
     assert_eq!(report.unaccounted_missing, 0);
     assert_eq!(entry(&report, "shared", None, "gate").missing, 1);
+}
+
+// ---------------------------------------------------------------------------
+// Duplicate JSON object keys: rejected by a pre-parse byte scan (stats_path/CLI).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn duplicate_object_keys_are_typed() {
+    let dir = TempDir::new().expect("temp dir");
+    // res0-demo-1 is a top-level array; summary-2 is not a supported --stats
+    // input, so the toy array is the duplicate-injection surface here.
+    let clean = json!([demo_candidate(
+        "good",
+        vec![
+            demo_result("g1", "gate", true, true),
+            demo_result("a1", "anchor", true, false),
+        ]
+    )]);
+    let pretty = serde_json::to_string_pretty(&clean).expect("serialize toy array");
+
+    let inject = |source: &str, needle: &str, replacement: &str| {
+        let injected = source.replacen(needle, replacement, 1);
+        assert_ne!(source, injected, "injection needle must exist: {needle}");
+        injected
+    };
+    let bs = char::from(0x5c);
+    let escaped_id = format!("\"candidate_id\": \"bad\", \"{bs}u0063andidate_id\": \"good\"");
+
+    let cases = [
+        (
+            "root-candidate-id.json",
+            inject(
+                &pretty,
+                "\"candidate_id\": \"good\"",
+                "\"candidate_id\": \"bad\", \"candidate_id\": \"good\"",
+            ),
+            "/0/candidate_id",
+        ),
+        (
+            "nested-result-task-id.json",
+            inject(
+                &pretty,
+                "\"task_id\": \"g1\"",
+                "\"task_id\": \"g0\", \"task_id\": \"g1\"",
+            ),
+            "/0/results/0/task_id",
+        ),
+        (
+            "escaped-candidate-id.json",
+            inject(&pretty, "\"candidate_id\": \"good\"", &escaped_id),
+            "/0/candidate_id",
+        ),
+        (
+            "unknown-slash.json",
+            inject(
+                &pretty,
+                "\"schema_version\": \"res0-demo-1\"",
+                "\"schema_version\": \"res0-demo-1\", \"a/b\": 1, \"a/b\": 2",
+            ),
+            "/0/a~1b",
+        ),
+        (
+            "unknown-tilde.json",
+            inject(
+                &pretty,
+                "\"schema_version\": \"res0-demo-1\"",
+                "\"schema_version\": \"res0-demo-1\", \"a~b\": 1, \"a~b\": 2",
+            ),
+            "/0/a~0b",
+        ),
+    ];
+
+    for (name, text, pointer) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--stats", path.to_str().expect("utf-8 path")]);
+        assert_eq!(exit_code(&output), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "a duplicate-key typed error must not write stats: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("{pointer}: duplicate object key")),
+            "case {name} stderr must carry the exact pointer {pointer} before the duplicate-key message: {stderr}"
+        );
+        assert!(
+            stderr.contains("invalid report"),
+            "case {name} must be the typed InvalidReport surface: {stderr}"
+        );
+    }
+
+    // A duplicate-free pretty report keeps the accepted surface and entries.
+    let path = write_raw(&dir, "clean.json", &pretty);
+    let output = run(&["--stats", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 0);
+    let value: Value = serde_json::from_slice(&output.stdout).expect("stdout is JSON");
+    let expected = serde_json::to_value(stats_value(&clean).entries).expect("entries");
+    assert_eq!(value["entries"], expected);
+}
+
+#[test]
+fn duplicate_key_scan_does_not_preempt_serde_errors() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut deep = vec![b'['; 200];
+    deep.extend_from_slice(br#"{"a":1,"a":2}"#);
+    deep.extend(vec![b']'; 200]);
+    let deep = String::from_utf8(deep).expect("ascii nesting");
+
+    let cases = [
+        ("trailing-comma.json", r#"{"a":1,"a":2,}"#.to_string()),
+        ("number-range.json", r#"{"a":1,"a":1e999}"#.to_string()),
+        ("bom.json", "\u{feff}{\"a\":1,\"a\":2}".to_string()),
+        ("deep.json", deep),
+    ];
+
+    for (name, text) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--stats", path.to_str().expect("utf-8 path")]);
+        assert_eq!(exit_code(&output), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "case {name} must not produce stats"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("invalid JSON report"),
+            "case {name} must remain a serde parse error: {stderr}"
+        );
+        assert!(
+            !stderr.contains("duplicate object key"),
+            "case {name} must not be reported as a duplicate key: {stderr}"
+        );
+    }
 }

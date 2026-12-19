@@ -33,6 +33,17 @@
 //!
 //! `NOT_RUN` and `UNSCORED` are unmeasured states. They are not `C0`, not
 //! failures, and are never scored as low grades.
+//!
+//! Duplicate object keys are a parse-layer typed error for `audit_path` and the
+//! CLI: the raw bytes are scanned once before `serde_json` parses them, and the
+//! first repeated key at any depth (objects inside arrays and unknown fields
+//! included) is an `InvalidReport` whose RFC 6901 pointer names the later
+//! occurrence. Keys compare after JSON decoding; the scan never preempts
+//! `serde_json`, so syntax, number-range and recursion-depth errors still win
+//! and a duplicate is reported only after the whole document parses. Unknown
+//! fields are otherwise ignored. `audit_value` receives an already-parsed
+//! `Value`, where last-wins has already collapsed any duplicate, so this
+//! guarantee is `audit_path`/CLI-only.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -43,6 +54,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::json_dup_keys::{DuplicateKeyScan, duplicate_key_message, scan_duplicate_object_keys};
 use crate::ledger::{claim_scope_for_suite, evidence_level_for_suite};
 
 pub const SCHEMA_VERSION: &str = "res0-claim-audit-1";
@@ -122,6 +134,13 @@ pub enum AuditError {
         path: PathBuf,
         found: String,
     },
+    /// The report parsed as JSON but carries a defect the audit refuses before
+    /// judging it, such as a duplicate object key at any depth. Mirrors
+    /// `StatsError::InvalidReport`; exit 1 with no audit output.
+    InvalidReport {
+        path: PathBuf,
+        message: String,
+    },
 }
 
 impl fmt::Display for AuditError {
@@ -146,6 +165,9 @@ impl fmt::Display for AuditError {
                 path.display(),
                 SUPPORTED_SCHEMAS.join(", ")
             ),
+            Self::InvalidReport { path, message } => {
+                write!(formatter, "{}: invalid report: {message}", path.display())
+            }
         }
     }
 }
@@ -155,21 +177,42 @@ impl std::error::Error for AuditError {
         match self {
             Self::Io { source, .. } => Some(source),
             Self::Parse { source, .. } => Some(source),
-            Self::MissingSchemaVersion { .. } | Self::UnsupportedSchema { .. } => None,
+            Self::MissingSchemaVersion { .. }
+            | Self::UnsupportedSchema { .. }
+            | Self::InvalidReport { .. } => None,
         }
     }
 }
 
 /// Read and audit one local JSON report. No file is written.
+///
+/// The raw bytes are scanned once for duplicate object keys before
+/// `serde_json` parses them. A duplicate at any object depth is a typed
+/// `InvalidReport` pointing at the later occurrence; the whole document must
+/// still parse for that error to be reported, so syntax, number-range and
+/// recursion-depth errors from `serde_json` keep precedence.
 pub fn audit_path(path: &Path) -> Result<AuditReport, AuditError> {
     let bytes = fs::read(path).map_err(|source| AuditError::Io {
         path: path.to_path_buf(),
         source,
     })?;
+    // Cached until parsing succeeds; a duplicate only matters when the bytes
+    // are a well-formed JSON document.
+    let duplicate_keys = scan_duplicate_object_keys(&bytes);
     let value: Value = serde_json::from_slice(&bytes).map_err(|source| AuditError::Parse {
         path: path.to_path_buf(),
         source,
     })?;
+    if let DuplicateKeyScan::Duplicate(duplicate) = duplicate_keys {
+        return Err(AuditError::InvalidReport {
+            path: path.to_path_buf(),
+            message: format!(
+                "{}: {}",
+                duplicate.pointer,
+                duplicate_key_message(&duplicate.key)
+            ),
+        });
+    }
     audit_value(&path.display().to_string(), &value).map_err(|error| error.with_path(path))
 }
 
@@ -192,6 +235,10 @@ impl AuditError {
 ///
 /// A top-level array is the toy evaluator's multi-candidate `res0-demo-1`
 /// report; every other supported schema is a JSON object.
+///
+/// `serde_json::Value` cannot retain duplicate object keys (last-wins has
+/// already collapsed them), so duplicate-key rejection is an `audit_path`/CLI
+/// guarantee and does not apply here.
 pub fn audit_value(source: &str, value: &Value) -> Result<AuditReport, AuditError> {
     if let Some(array) = value.as_array() {
         return audit_toy_array(source, array);

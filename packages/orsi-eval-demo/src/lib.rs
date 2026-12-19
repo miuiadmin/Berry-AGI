@@ -12,6 +12,7 @@ pub mod dataset_catalog;
 pub mod evaluator;
 pub mod fixtures;
 pub mod isolated_suite;
+pub mod json_dup_keys;
 pub mod ledger;
 pub mod model;
 pub mod provenance;

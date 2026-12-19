@@ -21,6 +21,17 @@
 //! own case list, so a truncated report cannot silently under-count `n`.
 //! Claim qualifiers such as `same_code_baseline` and anchor direction-only
 //! thresholds are not evaluated; `--audit-report` owns claim self-consistency.
+//!
+//! Duplicate object keys are a parse-layer typed error for `stats_path` and the
+//! CLI: the raw bytes are scanned once before `serde_json` parses them, and the
+//! first repeated key at any depth (objects inside arrays and unknown fields
+//! included) is an `InvalidReport` whose RFC 6901 pointer names the later
+//! occurrence. Keys compare after JSON decoding; the scan never preempts
+//! `serde_json`, so syntax, number-range and recursion-depth errors still win
+//! and a duplicate is reported only after the whole document parses. Unknown
+//! fields are otherwise ignored. `stats_value` receives an already-parsed
+//! `Value`, where last-wins has already collapsed any duplicate, so this
+//! guarantee is `stats_path`/CLI-only.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -31,6 +42,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::json_dup_keys::{DuplicateKeyScan, duplicate_key_message, scan_duplicate_object_keys};
 use crate::model::Split;
 
 pub const SCHEMA_VERSION: &str = "res0-stats-1";
@@ -197,15 +209,34 @@ impl StatsError {
 }
 
 /// Read and summarize one local JSON report. No file is written.
+///
+/// The raw bytes are scanned once for duplicate object keys before
+/// `serde_json` parses them. A duplicate at any object depth is a typed
+/// `InvalidReport` pointing at the later occurrence; the whole document must
+/// still parse for that error to be reported, so syntax, number-range and
+/// recursion-depth errors from `serde_json` keep precedence.
 pub fn stats_path(path: &Path) -> Result<StatsReport, StatsError> {
     let bytes = fs::read(path).map_err(|source| StatsError::Io {
         path: path.to_path_buf(),
         source,
     })?;
+    // Cached until parsing succeeds; a duplicate only matters when the bytes
+    // are a well-formed JSON document.
+    let duplicate_keys = scan_duplicate_object_keys(&bytes);
     let value: Value = serde_json::from_slice(&bytes).map_err(|source| StatsError::Parse {
         path: path.to_path_buf(),
         source,
     })?;
+    if let DuplicateKeyScan::Duplicate(duplicate) = duplicate_keys {
+        return Err(StatsError::InvalidReport {
+            path: path.to_path_buf(),
+            message: format!(
+                "{}: {}",
+                duplicate.pointer,
+                duplicate_key_message(&duplicate.key)
+            ),
+        });
+    }
     stats_value(&path.display().to_string(), &value).map_err(|error| error.with_path(path))
 }
 
@@ -214,6 +245,10 @@ pub fn stats_path(path: &Path) -> Result<StatsReport, StatsError> {
 ///
 /// A top-level array is the toy evaluator's multi-candidate `res0-demo-1`
 /// report; every other supported schema is a JSON object.
+///
+/// `serde_json::Value` cannot retain duplicate object keys (last-wins has
+/// already collapsed them), so duplicate-key rejection is a `stats_path`/CLI
+/// guarantee and does not apply here.
 pub fn stats_value(source: &str, value: &Value) -> Result<StatsReport, StatsError> {
     if let Some(array) = value.as_array() {
         if array.is_empty() {

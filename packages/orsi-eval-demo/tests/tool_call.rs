@@ -3412,3 +3412,203 @@ fn multiple_tool_ledger_records_category_and_measurement() {
         "history distinguishes category: {stdout}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Duplicate JSON object keys: rejected per JSONL line by a pre-parse byte scan.
+// ---------------------------------------------------------------------------
+
+fn inject_line(source: &str, needle: &str, replacement: &str) -> String {
+    let injected = source.replacen(needle, replacement, 1);
+    assert_ne!(source, injected, "injection needle must exist: {needle}");
+    injected
+}
+
+#[test]
+fn predictions_duplicate_keys_are_typed() {
+    let temp = TempDir::new().expect("tempdir");
+    let clean_line = serde_json::to_string(&correct_demo_0()).expect("prediction JSON");
+    let bs = char::from(0x5c);
+    // Escape an UNKNOWN key: serde rejects duplicate known fields itself
+    // ("duplicate field"), so the scanner's decoded-key comparison is only
+    // observable on keys serde would otherwise skip.
+    let escaped_note = format!("\"survey_note\":1,\"{bs}u0073urvey_note\":2");
+
+    // (name, injected line, expected pointer substring)
+    let cases = [
+        (
+            "root-unknown",
+            inject_line(
+                &clean_line,
+                "\"id\":\"demo_0\"",
+                "\"id\":\"demo_0\",\"survey_note\":1,\"survey_note\":2",
+            ),
+            "/survey_note: duplicate object key",
+        ),
+        (
+            "nested-arguments",
+            inject_line(&clean_line, "\"base\":6", "\"base\":6,\"base\":7"),
+            "/calls/0/arguments/base: duplicate object key",
+        ),
+        (
+            "escaped-unknown",
+            inject_line(
+                &clean_line,
+                "\"id\":\"demo_0\"",
+                &format!("\"id\":\"demo_0\",{escaped_note}"),
+            ),
+            "/survey_note: duplicate object key",
+        ),
+        (
+            "unknown-slash",
+            inject_line(
+                &clean_line,
+                "\"id\":\"demo_0\"",
+                "\"id\":\"demo_0\",\"a/b\":1,\"a/b\":2",
+            ),
+            "/a~1b: duplicate object key",
+        ),
+        (
+            "unknown-tilde",
+            inject_line(
+                &clean_line,
+                "\"id\":\"demo_0\"",
+                "\"id\":\"demo_0\",\"a~b\":1,\"a~b\":2",
+            ),
+            "/a~0b: duplicate object key",
+        ),
+    ];
+
+    for (name, line, needle) in cases {
+        let path = temp.path().join(format!("{name}.jsonl"));
+        fs::write(&path, format!("{line}\n")).expect("write predictions");
+        match tool_suite::load_predictions(&path) {
+            Err(tool_suite::ToolSuiteError::BadJsonLine {
+                line: 1, message, ..
+            }) => {
+                assert!(
+                    message.contains(needle),
+                    "case {name} message must carry {needle}: {message}"
+                );
+            }
+            other => panic!("case {name}: expected BadJsonLine at line 1, got {other:?}"),
+        }
+    }
+
+    // A duplicate KNOWN field keeps serde's "duplicate field" message (no
+    // pointer), unchanged from before the scan was added.
+    let known = inject_line(
+        &clean_line,
+        "\"id\":\"demo_0\"",
+        "\"id\":\"other\",\"id\":\"demo_0\"",
+    );
+    let path = temp.path().join("known.jsonl");
+    fs::write(&path, format!("{known}\n")).expect("write predictions");
+    match tool_suite::load_predictions(&path) {
+        Err(tool_suite::ToolSuiteError::BadJsonLine {
+            line: 1, message, ..
+        }) => {
+            assert!(
+                message.contains("duplicate field `id`"),
+                "serde duplicate-field message must be unchanged: {message}"
+            );
+            assert!(
+                !message.contains("duplicate object key"),
+                "known-field duplicate must keep the serde message: {message}"
+            );
+        }
+        other => panic!("expected BadJsonLine duplicate field, got {other:?}"),
+    }
+
+    // A clean predictions file keeps its exact-byte digest.
+    let path = temp.path().join("clean.jsonl");
+    let text = format!("{clean_line}\n");
+    fs::write(&path, &text).expect("write predictions");
+    let predictions = tool_suite::load_predictions(&path).expect("clean predictions load");
+    assert_eq!(predictions.sha256, sha256_hex(text.as_bytes()));
+}
+
+#[test]
+fn tool_suite_duplicate_keys_cli_exit_1_and_write_no_report() {
+    let temp = TempDir::new().expect("tempdir");
+    let dataset = temp.path().join("bfcl");
+    let cases = vec![fixture_cases().remove(0)];
+    write_dataset(&dataset, &cases);
+    let questions = dataset.join("BFCL_v3_simple.json");
+    let answers = dataset.join("possible_answer/BFCL_v3_simple.json");
+    let clean_line = serde_json::to_string(&correct_demo_0()).expect("prediction JSON");
+    let bad_prediction = inject_line(
+        &clean_line,
+        "\"id\":\"demo_0\"",
+        "\"id\":\"demo_0\",\"survey_note\":1,\"survey_note\":2",
+    );
+
+    // Predictions duplicate: exit 1, empty stdout, line + pointer on stderr,
+    // and no report written.
+    let predictions = temp.path().join("predictions.jsonl");
+    fs::write(&predictions, format!("{bad_prediction}\n")).expect("write predictions");
+    let out = temp.path().join("report.json");
+    let output = run_tool(
+        &dataset,
+        &predictions,
+        &["--out", out.to_str().expect("path")],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        output.stdout.is_empty(),
+        "a duplicate-key line must not produce a report: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let pred_stderr = stderr(&output);
+    assert!(
+        pred_stderr.contains("invalid JSONL"),
+        "stderr: {pred_stderr}"
+    );
+    assert!(
+        pred_stderr.contains(":1:"),
+        "stderr must carry the line: {pred_stderr}"
+    );
+    assert!(
+        pred_stderr.contains("/survey_note: duplicate object key"),
+        "stderr must carry the pointer: {pred_stderr}"
+    );
+    assert!(
+        !out.exists(),
+        "a failed measurement must not write a report"
+    );
+
+    // Questions duplicate unknown key: exit 1 with line + pointer.
+    let questions_text = fs::read_to_string(&questions).expect("questions text");
+    let bad_questions = inject_line(
+        &questions_text,
+        "\"id\":\"demo_0\"",
+        "\"id\":\"demo_0\",\"survey_note\":1,\"survey_note\":2",
+    );
+    fs::write(&questions, bad_questions).expect("write questions");
+    fs::write(&predictions, format!("{clean_line}\n")).expect("restore predictions");
+    let output = run_tool(&dataset, &predictions, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let questions_stderr = stderr(&output);
+    assert!(
+        questions_stderr.contains("/survey_note: duplicate object key"),
+        "questions stderr: {questions_stderr}"
+    );
+
+    // Answers duplicate unknown key: exit 1 with line + pointer.
+    write_dataset(&dataset, &cases);
+    let answers_text = fs::read_to_string(&answers).expect("answers text");
+    let bad_answers = inject_line(
+        &answers_text,
+        "\"id\":\"demo_0\"",
+        "\"id\":\"demo_0\",\"survey_note\":1,\"survey_note\":2",
+    );
+    fs::write(&answers, bad_answers).expect("write answers");
+    let output = run_tool(&dataset, &predictions, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let answers_stderr = stderr(&output);
+    assert!(
+        answers_stderr.contains("/survey_note: duplicate object key"),
+        "answers stderr: {answers_stderr}"
+    );
+}

@@ -99,6 +99,14 @@ fn write_frame(dir: &TempDir, name: &str, value: &Value) -> PathBuf {
     path
 }
 
+/// Write raw JSON text directly, so tests can inject duplicate object keys
+/// that `serde_json::to_vec_pretty` would never emit.
+fn write_raw(dir: &TempDir, name: &str, text: &str) -> PathBuf {
+    let path = dir.path().join(name);
+    fs::write(&path, text).expect("write raw frame");
+    path
+}
+
 fn report_value(report: &ManifestReport) -> Value {
     serde_json::to_value(report).expect("serialize report")
 }
@@ -1528,4 +1536,138 @@ fn cli_does_not_write_files() {
         .collect();
     assert_eq!(before, after);
     assert_eq!(after, vec![std::ffi::OsString::from("frame.json")]);
+}
+
+// ---------------------------------------------------------------------------
+// Duplicate JSON object keys: rejected by a pre-parse byte scan (manifest_path/CLI).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn duplicate_object_keys_are_typed() {
+    let dir = TempDir::new().expect("temp dir");
+    let clean = frame(&[4], 1, pool());
+    let pretty = serde_json::to_string_pretty(&clean).expect("serialize frame");
+
+    let inject = |source: &str, needle: &str, replacement: &str| {
+        let injected = source.replacen(needle, replacement, 1);
+        assert_ne!(source, injected, "injection needle must exist: {needle}");
+        injected
+    };
+    let bs = char::from(0x5c);
+    let escaped_frame_id =
+        format!("\"frame_id\": \"frame-other\", \"{bs}u0066rame_id\": \"frame-2026-11-14\"");
+
+    let cases = [
+        (
+            "root-frame-id.json",
+            inject(
+                &pretty,
+                "\"frame_id\": \"frame-2026-11-14\"",
+                "\"frame_id\": \"frame-other\", \"frame_id\": \"frame-2026-11-14\"",
+            ),
+            "/frame_id",
+        ),
+        (
+            "array-task-id.json",
+            inject(
+                &pretty,
+                "\"task_id\": \"alpha-0\"",
+                "\"task_id\": \"alpha-x\", \"task_id\": \"alpha-0\"",
+            ),
+            "/tasks/0/task_id",
+        ),
+        (
+            "escaped-frame-id.json",
+            inject(
+                &pretty,
+                "\"frame_id\": \"frame-2026-11-14\"",
+                &escaped_frame_id,
+            ),
+            "/frame_id",
+        ),
+        (
+            "unknown-slash.json",
+            inject(
+                &pretty,
+                "\"schema_version\": \"res1-anchor-frame-1\"",
+                "\"schema_version\": \"res1-anchor-frame-1\", \"a/b\": 1, \"a/b\": 2",
+            ),
+            "/a~1b",
+        ),
+        (
+            "unknown-tilde.json",
+            inject(
+                &pretty,
+                "\"schema_version\": \"res1-anchor-frame-1\"",
+                "\"schema_version\": \"res1-anchor-frame-1\", \"a~b\": 1, \"a~b\": 2",
+            ),
+            "/a~0b",
+        ),
+    ];
+
+    for (name, text, pointer) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--res1-anchor-manifest", path.to_str().expect("utf-8 path")]);
+        assert_eq!(exit_code(&output), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "a duplicate-key typed error must not write a manifest: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("{pointer}: duplicate object key")),
+            "case {name} stderr must carry the exact pointer {pointer} before the duplicate-key message: {stderr}"
+        );
+        assert!(
+            stderr.contains("invalid anchor frame"),
+            "case {name} must be the typed InvalidFrame surface: {stderr}"
+        );
+    }
+
+    // A duplicate-free pretty frame keeps the accepted surface and frame_digest.
+    let path = write_raw(&dir, "clean.json", &pretty);
+    let output = run(&[
+        "--res1-anchor-manifest",
+        path.to_str().expect("utf-8 path"),
+        "--json",
+    ]);
+    assert_eq!(exit_code(&output), 0);
+    let value: Value = serde_json::from_slice(&output.stdout).expect("stdout is JSON");
+    assert_eq!(value["frame_digest"], json!(manifest(&clean).frame_digest));
+}
+
+#[test]
+fn duplicate_key_scan_does_not_preempt_serde_errors() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut deep = vec![b'['; 200];
+    deep.extend_from_slice(br#"{"a":1,"a":2}"#);
+    deep.extend(vec![b']'; 200]);
+    let deep = String::from_utf8(deep).expect("ascii nesting");
+
+    let cases = [
+        ("trailing-comma.json", r#"{"a":1,"a":2,}"#.to_string()),
+        ("number-range.json", r#"{"a":1,"a":1e999}"#.to_string()),
+        ("bom.json", "\u{feff}{\"a\":1,\"a\":2}".to_string()),
+        ("deep.json", deep),
+    ];
+
+    for (name, text) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--res1-anchor-manifest", path.to_str().expect("utf-8 path")]);
+        assert_eq!(exit_code(&output), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "case {name} must not produce a manifest"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("invalid JSON anchor frame"),
+            "case {name} must remain a serde parse error: {stderr}"
+        );
+        assert!(
+            !stderr.contains("duplicate object key"),
+            "case {name} must not be reported as a duplicate key: {stderr}"
+        );
+    }
 }

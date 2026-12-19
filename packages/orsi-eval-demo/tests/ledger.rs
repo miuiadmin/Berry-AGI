@@ -1178,3 +1178,213 @@ fn old_tool_record_without_category_defaults_to_simple() {
     assert_eq!(records[0].category, None);
     assert_eq!(records[0].tool_category(), BfclCategory::Simple);
 }
+
+// ---------------------------------------------------------------------------
+// Duplicate JSON object keys: rejected per line by a pre-parse byte scan.
+// ---------------------------------------------------------------------------
+
+/// Inject a duplicate by replacing one unique compact-JSON member of a record
+/// line, so the line stays syntactically valid and the only defect is the
+/// repeated key.
+fn inject_line(line: &str, needle: &str, replacement: &str) -> String {
+    let injected = line.replacen(needle, replacement, 1);
+    assert_ne!(line, injected, "injection needle must exist: {needle}");
+    injected
+}
+
+#[test]
+fn ledger_duplicate_key_line_reports_line_and_pointer() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let good = serde_json::to_string(&sample_record("toy", 1)).expect("record serializes");
+    let bs = char::from(0x5c);
+    let escaped_grade = format!("\"claim_grade\":\"C1\",\"{bs}u0063laim_grade\":\"C3\"");
+
+    // (name, injected second line, expected pointer, expected key)
+    let cases = [
+        (
+            "root-claim-grade",
+            inject_line(
+                &good,
+                "\"claim_grade\":\"C3\"",
+                "\"claim_grade\":\"C1\",\"claim_grade\":\"C3\"",
+            ),
+            "/claim_grade",
+            "claim_grade",
+        ),
+        (
+            "nested-candidate-id",
+            inject_line(&good, "\"id\":\"good\"", "\"id\":\"bad\",\"id\":\"good\""),
+            "/candidates/0/id",
+            "id",
+        ),
+        (
+            "escaped-claim-grade",
+            inject_line(&good, "\"claim_grade\":\"C3\"", &escaped_grade),
+            "/claim_grade",
+            "claim_grade",
+        ),
+        (
+            "unknown-slash",
+            inject_line(
+                &good,
+                "\"schema_version\":\"res0-ledger-4\"",
+                "\"schema_version\":\"res0-ledger-4\",\"a/b\":1,\"a/b\":2",
+            ),
+            "/a~1b",
+            "a/b",
+        ),
+        (
+            "unknown-tilde",
+            inject_line(
+                &good,
+                "\"schema_version\":\"res0-ledger-4\"",
+                "\"schema_version\":\"res0-ledger-4\",\"a~b\":1,\"a~b\":2",
+            ),
+            "/a~0b",
+            "a~b",
+        ),
+    ];
+
+    for (name, bad, pointer, key) in cases {
+        let path = dir.path().join(format!("{name}.jsonl"));
+        fs::write(&path, format!("{good}\n{bad}\n")).expect("write duplicate ledger");
+
+        match ledger::read_records(&path) {
+            Err(LedgerError::DuplicateKeyLine {
+                line: 2,
+                pointer: got_pointer,
+                key: got_key,
+            }) => {
+                assert_eq!(got_pointer, pointer, "case {name}");
+                assert_eq!(got_key, key, "case {name}");
+            }
+            other => panic!("case {name}: expected DuplicateKeyLine at line 2, got {other:?}"),
+        }
+
+        let history = run_cli(&["--history", path.to_str().expect("utf-8 path")]);
+        assert_eq!(history.status.code(), Some(1), "case {name} --history");
+        assert!(
+            history.stdout.is_empty(),
+            "case {name} --history must not print records: {}",
+            String::from_utf8_lossy(&history.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&history.stderr);
+        assert!(
+            stderr.contains(&format!("line 2: {pointer}: duplicate object key")),
+            "case {name} --history stderr must carry line + pointer: {stderr}"
+        );
+
+        let compare = run_cli(&["--compare", path.to_str().expect("utf-8 path")]);
+        assert_eq!(compare.status.code(), Some(1), "case {name} --compare");
+        assert!(
+            compare.stdout.is_empty(),
+            "case {name} --compare must not print a report: {}",
+            String::from_utf8_lossy(&compare.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&compare.stderr);
+        assert!(
+            stderr.contains(&format!("line 2: {pointer}: duplicate object key")),
+            "case {name} --compare stderr must carry line + pointer: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn ledger_duplicate_key_is_reported_before_schema_version() {
+    // Ordering pin: an old-version line that also repeats a key reports the
+    // duplicate (duplicates-before-semantics), not UnsupportedSchema.
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("old-duplicate.jsonl");
+    let old = serde_json::json!({
+        "schema_version": "res0-ledger-1",
+        "run_id": "run-deadbeefdeadbeef",
+        "created_at_unix": 1,
+        "suite": "toy",
+        "case_count": 12,
+        "claim_grade": "C3",
+        "decision": "ACCEPT",
+        "candidates": [],
+        "report_sha256": "0".repeat(64),
+    });
+    let old_line = serde_json::to_string(&old).expect("old record serializes");
+    let bad = inject_line(
+        &old_line,
+        "\"claim_grade\":\"C3\"",
+        "\"claim_grade\":\"C1\",\"claim_grade\":\"C3\"",
+    );
+    fs::write(&path, format!("{bad}\n")).expect("write old duplicate ledger");
+
+    match ledger::read_records(&path) {
+        Err(LedgerError::DuplicateKeyLine {
+            line: 1,
+            pointer,
+            key,
+        }) => {
+            assert_eq!(pointer, "/claim_grade");
+            assert_eq!(key, "claim_grade");
+        }
+        other => panic!("expected DuplicateKeyLine before UnsupportedSchema, got {other:?}"),
+    }
+}
+
+#[test]
+fn ledger_trailing_incomplete_line_wins_over_duplicate() {
+    // An unterminated final line is a truncated append even when it also
+    // carries a duplicate key; TrailingIncompleteLine keeps precedence.
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("truncated-duplicate.jsonl");
+    let good = serde_json::to_string(&sample_record("toy", 1)).expect("record serializes");
+    let bad = inject_line(
+        &good,
+        "\"claim_grade\":\"C3\"",
+        "\"claim_grade\":\"C1\",\"claim_grade\":\"C3\"",
+    );
+    fs::write(&path, format!("{good}\n{bad}")).expect("write truncated duplicate ledger");
+
+    match ledger::read_records(&path) {
+        Err(LedgerError::TrailingIncompleteLine { line: 2 }) => {}
+        other => panic!("expected TrailingIncompleteLine at line 2, got {other:?}"),
+    }
+}
+
+#[test]
+fn ledger_duplicate_key_does_not_preempt_serde_errors() {
+    // A syntactically broken line that also carries a duplicate stays a
+    // ParseLine error; serde owns the verdict.
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("broken-duplicate.jsonl");
+    let good = serde_json::to_string(&sample_record("toy", 1)).expect("record serializes");
+    fs::write(&path, format!("{good}\n{{\"a\":1,\"a\":2,}}\n")).expect("write broken ledger");
+
+    match ledger::read_records(&path) {
+        Err(LedgerError::ParseLine { line: 2, .. }) => {}
+        other => panic!("expected ParseLine at line 2, got {other:?}"),
+    }
+    let output = run_cli(&["--history", path.to_str().expect("utf-8 path")]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !stderr.contains("duplicate object key"),
+        "serde syntax error must win: {stderr}"
+    );
+}
+
+#[test]
+fn ledger_clean_records_round_trip_unchanged() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("clean.jsonl");
+    let first = sample_record("toy", 100);
+    let second = sample_record("real", 200);
+    let first_line = serde_json::to_string(&first).expect("serialize first");
+    let second_line = serde_json::to_string(&second).expect("serialize second");
+    fs::write(&path, format!("{first_line}\n{second_line}\n")).expect("write clean ledger");
+
+    let records = ledger::read_records(&path).expect("clean ledger parses");
+    assert_eq!(records, vec![first, second]);
+
+    let output = run_cli(&["--history", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(output.status.code(), Some(0));
+    let value: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("history stdout is JSON");
+    assert_eq!(value.as_array().expect("array").len(), 2);
+}

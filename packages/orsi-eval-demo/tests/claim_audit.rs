@@ -33,6 +33,14 @@ fn write_report(dir: &TempDir, name: &str, value: &Value) -> PathBuf {
     path
 }
 
+/// Write raw JSON text directly, so tests can inject duplicate object keys
+/// that `serde_json::to_vec_pretty` would never emit.
+fn write_raw(dir: &TempDir, name: &str, text: &str) -> PathBuf {
+    let path = dir.path().join(name);
+    fs::write(&path, text).expect("write raw report");
+    path
+}
+
 fn audit_text(dir: &TempDir, name: &str, value: &Value) -> (Output, claim_audit::AuditReport) {
     let path = write_report(dir, name, value);
     let output = run(&[
@@ -1518,4 +1526,161 @@ fn toy_report_claiming_real_harness_evidence_is_a_violation() {
         "reason names the relabeling: {:?}",
         entry(&report, "toy:good").reasons
     );
+}
+
+// ---------------------------------------------------------------------------
+// Duplicate JSON object keys: rejected by a pre-parse byte scan (audit_path/CLI).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn duplicate_object_keys_are_typed() {
+    let dir = TempDir::new().expect("temp dir");
+    let summary_clean = summary(vec![summary_row(
+        "toy",
+        "C3",
+        "ACCEPT",
+        "toy_rule_engine_demo",
+        Some("synthetic_mechanism_demo"),
+    )]);
+    let summary_pretty = serde_json::to_string_pretty(&summary_clean).expect("serialize summary");
+    let real_pretty = serde_json::to_string_pretty(&c2_report()).expect("serialize real suite");
+
+    let inject = |source: &str, needle: &str, replacement: &str| {
+        let injected = source.replacen(needle, replacement, 1);
+        assert_ne!(source, injected, "injection needle must exist: {needle}");
+        injected
+    };
+    let bs = char::from(0x5c);
+    let escaped_grade = format!("\"claim_grade\": \"C1\", \"{bs}u0063laim_grade\": \"C3\"");
+
+    let cases = [
+        (
+            "summary-toy-grade.json",
+            inject(
+                &summary_pretty,
+                "\"claim_grade\": \"C3\"",
+                "\"claim_grade\": \"C1\", \"claim_grade\": \"C3\"",
+            ),
+            "/suites/0/claim_grade",
+        ),
+        (
+            "real-suite-grade.json",
+            inject(
+                &real_pretty,
+                "\"claim_grade\": \"C2\"",
+                "\"claim_grade\": \"C1\", \"claim_grade\": \"C2\"",
+            ),
+            "/claim_grade",
+        ),
+        (
+            "escaped-grade.json",
+            inject(&summary_pretty, "\"claim_grade\": \"C3\"", &escaped_grade),
+            "/suites/0/claim_grade",
+        ),
+        (
+            "unknown-slash.json",
+            inject(
+                &summary_pretty,
+                "\"schema_version\": \"res0-demo-summary-2\"",
+                "\"schema_version\": \"res0-demo-summary-2\", \"a/b\": 1, \"a/b\": 2",
+            ),
+            "/a~1b",
+        ),
+        (
+            "unknown-tilde.json",
+            inject(
+                &summary_pretty,
+                "\"schema_version\": \"res0-demo-summary-2\"",
+                "\"schema_version\": \"res0-demo-summary-2\", \"a~b\": 1, \"a~b\": 2",
+            ),
+            "/a~0b",
+        ),
+    ];
+
+    for (name, text, pointer) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--audit-report", path.to_str().expect("utf-8 path")]);
+        assert_eq!(output.status.code().expect("exit code"), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "a duplicate-key typed error must not write an audit: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("{pointer}: duplicate object key")),
+            "case {name} stderr must carry the exact pointer {pointer} before the duplicate-key message: {stderr}"
+        );
+        assert!(
+            stderr.contains("invalid report"),
+            "case {name} must be the typed InvalidReport surface: {stderr}"
+        );
+    }
+
+    // The typed variant is AuditError::InvalidReport, not a serde Parse error.
+    let path = write_raw(
+        &dir,
+        "variant.json",
+        &inject(
+            &summary_pretty,
+            "\"claim_grade\": \"C3\"",
+            "\"claim_grade\": \"C1\", \"claim_grade\": \"C3\"",
+        ),
+    );
+    match claim_audit::audit_path(&path) {
+        Err(claim_audit::AuditError::InvalidReport { message, .. }) => {
+            assert!(
+                message.contains("/suites/0/claim_grade: duplicate object key"),
+                "message: {message}"
+            );
+        }
+        other => panic!("expected AuditError::InvalidReport, got {other:?}"),
+    }
+
+    // A duplicate-free pretty report keeps the accepted surface and counts.
+    let path = write_raw(&dir, "clean.json", &summary_pretty);
+    let output = run(&[
+        "--audit-report",
+        path.to_str().expect("utf-8 path"),
+        "--json",
+    ]);
+    assert_eq!(output.status.code().expect("exit code"), 0);
+    let value: Value = serde_json::from_slice(&output.stdout).expect("stdout is JSON");
+    let expected = serde_json::to_value(audit_value(&summary_clean).counts).expect("counts");
+    assert_eq!(value["counts"], expected);
+}
+
+#[test]
+fn duplicate_key_scan_does_not_preempt_serde_errors() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut deep = vec![b'['; 200];
+    deep.extend_from_slice(br#"{"a":1,"a":2}"#);
+    deep.extend(vec![b']'; 200]);
+    let deep = String::from_utf8(deep).expect("ascii nesting");
+
+    let cases = [
+        ("trailing-comma.json", r#"{"a":1,"a":2,}"#.to_string()),
+        ("number-range.json", r#"{"a":1,"a":1e999}"#.to_string()),
+        ("bom.json", "\u{feff}{\"a\":1,\"a\":2}".to_string()),
+        ("deep.json", deep),
+    ];
+
+    for (name, text) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--audit-report", path.to_str().expect("utf-8 path")]);
+        assert_eq!(output.status.code().expect("exit code"), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "case {name} must not produce an audit"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("invalid JSON report"),
+            "case {name} must remain a serde parse error: {stderr}"
+        );
+        assert!(
+            !stderr.contains("duplicate object key"),
+            "case {name} must not be reported as a duplicate key: {stderr}"
+        );
+    }
 }
