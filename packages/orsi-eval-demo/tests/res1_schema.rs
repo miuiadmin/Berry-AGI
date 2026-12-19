@@ -1374,8 +1374,9 @@ fn documented_pending_fields_are_declared_and_checker_neutral() {
         json!("pending_m2")
     );
 
-    // The checker ignores these documented fields, so they change neither
-    // validity nor the digest.
+    // The checker does not consume these documented fields (`transfer_edges`
+    // is shape-checked only), so legal values change neither validity nor the
+    // digest.
     let base = fixture();
     let base_digest = check_fixture(&base).request_digest;
     let mut extended = base;

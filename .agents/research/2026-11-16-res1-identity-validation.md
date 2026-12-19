@@ -118,7 +118,7 @@ malformed 输入的行为会变：当前它们产生 `valid=true` 的报告与 d
 
 `d1_approval_mode_must_be_one_shot`（:712）继续覆盖三个 enum 合法但非 `one_shot` 的值与 `E_D1_APPROVAL_MODE`；其非字符串 `approval_mode:true` 断言只检查 path 子串，不受影响。需要另加 d0 上的 `"bogus"`、`""` 与 d1 上的 typed error 用例。
 
-golden 侧 0 条变化：`res1_golden.rs` 的 `check()` 在 typed error 上直接 panic（:106），`ExpectCase`（:164）无法表达 pre-report typed error，165 条 vector 也没有任何四字段用例。身份负例放 `tests/res1_check.rs`，schema parity 断言放 `tests/res1_schema.rs`；若给 golden 加合法身份正例，会移动 positive 15 与总 165 的计数并牵动 README 与 checker note。
+golden 侧 0 条变化：`res1_golden.rs` 的 `check()` 在 typed error 上直接 panic（:106），`ExpectCase`（:164）无法表达 pre-report typed error，身份批次快照为 165 条 vector（positive 15），也没有任何四字段用例。身份负例放 `tests/res1_check.rs`，schema parity 断言放 `tests/res1_schema.rs`；若给 golden 加合法身份正例，会移动 positive 15 与当时的 165 计数并牵动 README 与 checker note。截至 2026-11-17 当前为 166 条 vector（8 个测试函数；boundary 11→12 由覆盖加固批次引入，positive 15 不变）。
 
 ### 3.3 fixture
 

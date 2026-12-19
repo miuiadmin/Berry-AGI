@@ -739,6 +739,26 @@ fn golden_boundary_vectors() {
                     case.id
                 );
             }
+            "boundary_profile_lite_c2_missing_anchor" => {
+                // This single vector pins the exact cap set: lite caps at C1
+                // and the missing top-level anchor adds exactly one C1. The
+                // other boundary vectors keep the existence-only contract
+                // above; only this vector is the regression gate for an extra
+                // or missing cap.
+                assert_eq!(report.caps.len(), 2, "[{}]", case.id);
+                let mut caps = report
+                    .caps
+                    .iter()
+                    .map(|cap| (cap.dimension.as_str(), cap.cap.as_str()))
+                    .collect::<Vec<_>>();
+                caps.sort_unstable();
+                assert_eq!(
+                    caps,
+                    vec![("anchor.not_modeled", "C1"), ("profile", "C1")],
+                    "[{}]",
+                    case.id
+                );
+            }
             _ => {}
         }
     }

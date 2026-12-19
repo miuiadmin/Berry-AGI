@@ -2,9 +2,9 @@
 
 Type: survey
 Status: current
-Updated: 2026-11-16
+Updated: 2026-11-17
 
-一句话说明：对 RES-1 设计、证据、S1/S2、pilot、代码与外部约束做一次全面 readiness 审查，结论是当前只能按 draft 做 Lite/C0-C1 的只读机械检查与可行性规划，不能产出任何 C2/C3/C4 证据，也不能声称 schema 已冻结或标准已生效；16 项 owner 决策 0 签署。
+一句话说明：对 RES-1 设计、证据、S1/S2、pilot、代码与外部约束做一次全面 readiness 审查，结论是当前只能按 draft 做 Lite/C0-C1 的只读机械检查与可行性规划，不能产出任何 C2/C3/C4 证据，也不能声称 schema 已冻结或标准已生效；16 项 owner 决策 0 签署（2026-11-14 审查快照；设计 §11.1 现为 R1-1..R1-17 共 17 项，全部未签）。
 
 ## 0. 问题、方法与边界
 
@@ -28,7 +28,7 @@ Updated: 2026-11-16
 
 ## 1. 结论
 
-**readiness verdict。** RES-1 现在只能按 draft 做 Lite/C0-C1 的只读机械检查与可行性规划（`--res1-plan`、`--res1-check` 机械子集、`--res1-anchor-manifest` 与 golden 回归），不能产出任何 C2/C3/C4 证据，也不能声称 schema 已冻结或标准已生效：16 项 owner 决策 0 签署、anchor 规则与 profile/budget 仍在文档层冲突、S2 pilot 无实测数据、平台与外部审计均不满足。
+**readiness verdict。** RES-1 现在只能按 draft 做 Lite/C0-C1 的只读机械检查与可行性规划（`--res1-plan`、`--res1-check` 机械子集、`--res1-anchor-manifest` 与 golden 回归），不能产出任何 C2/C3/C4 证据，也不能声称 schema 已冻结或标准已生效：16 项 owner 决策 0 签署（2026-11-14 快照；当前 R1-1..R1-17 共 17 项，0/17 签署）、anchor 规则与 profile/budget 仍在文档层冲突、S2 pilot 无实测数据、平台与外部审计均不满足。
 
 **一句话分工。**
 
@@ -41,7 +41,7 @@ Updated: 2026-11-16
 
 | 区域 | implemented | verified | provisional | blocked | next |
 |---|---|---|---|---|---|
-| RES-1 设计/决策 | `Type: spec`、`Status: draft`、`Version: 0.1`；§3.3 24 行矩阵；R1-1..R1-16 全部有建议 | 头块与 §11.1 已核对；仓库内 0/16 签署 | 全部数值默认（δ、G_min、κ、14/29、1.2×、12 个月 TTL）与 §3.3/§5.2 规则 | owner 未签；R1-1 的 RES-0 successor/profile 共存未裁决 | §11.1 加签署状态列；同批改 Updated 与 §0 现状清单 |
+| RES-1 设计/决策 | `Type: spec`、`Status: draft`、`Version: 0.1`；§3.3 24 行矩阵；R1-1..R1-16 全部有建议（2026-11-14 快照；当前 R1-1..R1-17） | 头块与 §11.1 已核对；仓库内 0/16 签署（2026-11-14 快照；当前 0/17） | 全部数值默认（δ、G_min、κ、14/29、1.2×、12 个月 TTL）与 §3.3/§5.2 规则 | owner 未签；R1-1 的 RES-0 successor/profile 共存未裁决 | §11.1 加签署状态列；同批改 Updated 与 §0 现状清单 |
 | `--res1-plan` | `res1-plan-2` 零事件上界、margin 反推 n、exact McNemar、TOST/非劣、Holm、ceiling；68 测试 | 源码自述与测试名静态核对；本轮未重跑 | 所有代入值是假设/规划算术，未接实测 σ_d/discordance | R1-3/R1-6/R1-9 未签；B1 未跑 | 只当 feasibility check；B1 实测且 owner 签署后才引用数值 |
 | `--res1-check` 机械子集 | profile/evidence_level cap、budget、verifier、split role/overlap、d1/d2、日期、re-grade、defeater 结构、anchor opt-in；115 测试 | caveat 明说完整 §3.3 矩阵未实现；本轮未重跑 | `valid=true` 只表示机械规则无 error；d1 缺 Grant 只发 error，不追加 REJECT cap | contamination、judge、verification_budget、C4、完整 schema 未建模 | 补 caveat 与 C2+ 是否绑定测量报告的规则；扩展 verification_budget；d1 缺 grant 改 REJECT cap |
 | S1 canonical schema | S1 决策包提出十项 canonical 与字段表；无 JSON Schema 文件（schema 目录不存在） | S1 自称所有字段在签署前只是 `D`；defeater 在设计稿无家 | profile、budget、role=anchor、verification_budget、contamination/judge、plan_ref、Grant、defeater 十项待签 | R1-2/R1-7/R1-8/R1-13/R1-15 未签；§3.7 示例与 checker 冲突 | owner 签 §1.2 十项；写唯一 JSON Schema；重写 §3.7 为可过 schema+checker 的 fixture |

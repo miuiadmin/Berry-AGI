@@ -32,6 +32,14 @@ fn write_claim(dir: &TempDir, name: &str, value: &Value) -> PathBuf {
     path
 }
 
+/// Write raw JSON text directly, so tests can inject duplicate object keys
+/// that `serde_json::to_vec_pretty` would never emit.
+fn write_raw(dir: &TempDir, name: &str, text: &str) -> PathBuf {
+    let path = dir.path().join(name);
+    fs::write(&path, text).expect("write raw claim");
+    path
+}
+
 fn split(role: &str, digest: &str) -> Value {
     json!({
         "split_id": format!("{role}-1"),
@@ -2445,6 +2453,33 @@ fn lineage_caveats_are_appended_after_the_existing_ones() {
     assert!(report.caveats[7].starts_with("anchor_selection_checked=true"));
     assert!(report.caveats[8].starts_with("anchor_checks_opt_in=true"));
     assert!(report.caveats[9].starts_with("anchor_thresholds_from_claim=true"));
+    // The main cap-matrix caveat names the anchor dimensions by source and
+    // ends with the judge.calibration boundary. The ten-caveat shape and the
+    // index/order above are pinned so downstream caveat consumers cannot drift.
+    let cap_caveat = &report.caveats[5];
+    assert!(
+        cap_caveat.starts_with("full RES-1 cap matrix not implemented"),
+        "unexpected caveat: {cap_caveat}"
+    );
+    for needle in [
+        "splits[].provenance_class",
+        "anchor.underpowered",
+        "anchor.synthetic",
+        "anchor.upper_bound",
+        "anchor.method",
+        "contamination",
+        "verification_budget",
+        "contents never enter a finding, cap or digest",
+    ] {
+        assert!(
+            cap_caveat.contains(needle),
+            "caveats[5] must mention {needle}, got: {cap_caveat}"
+        );
+    }
+    assert!(
+        !cap_caveat.contains("contents are never read"),
+        "the old judge.calibration wording must be gone: {cap_caveat}"
+    );
     // N1 disclosure: deleting the top-level anchor object can wash a measured
     // E_ANCHOR_REGRESSION/REJECT claim to valid=true at C1 with the same
     // digest as a clean deletion, and the policy change is owner R1-3.
@@ -5369,4 +5404,626 @@ fn defeater_target_ref_can_address_the_judge_block() {
     )]);
     let report = check(&absent);
     assert!(has_error(&report, "E_DEFEATER_TARGET_UNRESOLVED"));
+}
+
+#[test]
+fn jvr_shape_is_typed() {
+    // `jvr` is shape-checked only in this batch: absent, null and any object
+    // are legal; every other JSON type is a typed parse error.
+    for bad in [
+        json!("diagnostic_only"),
+        json!([{"diagnostic_only": true}]),
+        json!(7),
+        json!(false),
+    ] {
+        let mut value = claim();
+        value["verifier"]["jvr"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/verifier/jvr: "),
+            "jvr must fail at /verifier/jvr, got: {message}"
+        );
+        assert!(
+            message.contains("verifier.jvr must be an object"),
+            "unexpected message: {message}"
+        );
+    }
+
+    let base = check(&claim());
+
+    // The object contents are not read: an arbitrary object is legal, adds no
+    // finding or cap, and never enters the digest.
+    let mut object_jvr = claim();
+    object_jvr["verifier"]["jvr"] = json!({
+        "diagnostic_only": false,
+        "nested": {"any": ["content", null, 3]},
+    });
+    let report = check(&object_jvr);
+    assert_eq!(
+        report.request_digest, base.request_digest,
+        "jvr objects must not enter the digest"
+    );
+    assert_eq!(cap_pairs(&report), cap_pairs(&base));
+    assert_eq!(finding_triples(&report), finding_triples(&base));
+
+    // An explicit null and an absent jvr share the digest.
+    let mut null_jvr = claim();
+    null_jvr["verifier"]["jvr"] = Value::Null;
+    assert_eq!(check(&null_jvr).request_digest, base.request_digest);
+}
+
+#[test]
+fn visibility_receipt_digest_shape_is_typed() {
+    for bad in [
+        json!(0),
+        json!({"digest": "sha256:receipt"}),
+        json!(["sha256:receipt"]),
+        json!(true),
+    ] {
+        let mut value = claim();
+        value["verifier"]["visibility_receipt_digest"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/verifier/visibility_receipt_digest: "),
+            "visibility_receipt_digest must fail at its pointer, got: {message}"
+        );
+        assert!(
+            message.contains("verifier.visibility_receipt_digest must be a string"),
+            "unexpected message: {message}"
+        );
+    }
+
+    let base = check(&claim());
+
+    // The schema sets no minLength: an empty string is legal, and no string
+    // value enters the digest.
+    for good in ["", "sha256:receipt"] {
+        let mut value = claim();
+        value["verifier"]["visibility_receipt_digest"] = json!(good);
+        assert_eq!(
+            check(&value).request_digest,
+            base.request_digest,
+            "visibility_receipt_digest must not enter the digest"
+        );
+    }
+
+    let mut null_receipt = claim();
+    null_receipt["verifier"]["visibility_receipt_digest"] = Value::Null;
+    assert_eq!(check(&null_receipt).request_digest, base.request_digest);
+}
+
+#[test]
+fn supersedes_shape_is_typed() {
+    for bad in [
+        json!(7),
+        json!(["claim-000"]),
+        json!({"claim_id": "claim-000"}),
+        json!(true),
+    ] {
+        let mut value = claim();
+        value["supersedes"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/supersedes: "),
+            "supersedes must fail at /supersedes, got: {message}"
+        );
+        assert!(
+            message.contains("field `supersedes` must be a string"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // The schema only declares minLength 1; the checker is deliberately
+    // stricter and rejects every ECMA-262 whitespace-only string.
+    for blank in ["", " ", "\t\n", "\u{00A0}", "\u{2005}", "\u{FEFF}"] {
+        let mut value = claim();
+        value["supersedes"] = json!(blank);
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/supersedes: "),
+            "blank supersedes must fail at /supersedes, got: {message}"
+        );
+        assert!(
+            message.contains("non-whitespace"),
+            "unexpected message: {message}"
+        );
+    }
+
+    let base = check(&claim());
+
+    let mut with_supersedes = claim();
+    with_supersedes["supersedes"] = json!("claim-000");
+    let report = check(&with_supersedes);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_eq!(
+        report.request_digest, base.request_digest,
+        "supersedes must not enter the digest"
+    );
+
+    // A self-reference stays legal in this batch.
+    let mut self_supersedes = claim();
+    self_supersedes["supersedes"] = json!("claim-001");
+    let self_report = check(&self_supersedes);
+    assert!(
+        self_report.valid,
+        "unexpected findings: {:?}",
+        self_report.findings
+    );
+    assert_eq!(self_report.request_digest, base.request_digest);
+
+    // An explicit null and an absent supersedes share the digest.
+    let mut null_supersedes = claim();
+    null_supersedes["supersedes"] = Value::Null;
+    assert_eq!(check(&null_supersedes).request_digest, base.request_digest);
+
+    // `supersedes` is not part of the normalized view, so a defeater that
+    // targets `/supersedes` stays unresolved.
+    let mut targeted = claim();
+    targeted["supersedes"] = json!("claim-000");
+    targeted["defeaters"] = json!([defeater("d-supersedes", "/supersedes", "active")]);
+    assert!(has_error(&check(&targeted), "E_DEFEATER_TARGET_UNRESOLVED"));
+}
+
+// ---------------------------------------------------------------------------
+// Schema closure and root shape gates (2026-12-19 batch): defeaters/re_grade/
+// re_assessment unknown keys are typed; transfer_edges/evidence_refs/plan_ref
+// are shape-checked only and never enter the digest.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn defeater_unknown_keys_are_typed() {
+    // The schema closes `defeater_active` with `unevaluatedProperties: false`.
+    let mut value = claim();
+    let mut entry = defeater("d-1", "/declared_grade", "active");
+    entry["resolution_note"] = json!("misspelled extension");
+    value["defeaters"] = json!([entry]);
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.starts_with("/defeaters/0/resolution_note: "),
+        "unexpected pointer: {message}"
+    );
+    assert!(
+        message.contains("unknown field `resolution_note` in defeater"),
+        "unexpected message: {message}"
+    );
+
+    // The lexicographically first unknown key wins and the pointer escapes
+    // `/` and `~` per RFC 6901.
+    let mut value = claim();
+    let mut entry = defeater("d-1", "/declared_grade", "active");
+    entry["zeta"] = json!(1);
+    entry["a/b~c"] = json!(2);
+    value["defeaters"] = json!([entry]);
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.starts_with("/defeaters/0/a~1b~0c: "),
+        "unexpected pointer: {message}"
+    );
+
+    // The pointer names the offending array index.
+    let mut value = claim();
+    let mut second = defeater("d-2", "/declared_grade", "active");
+    second["extra"] = json!(true);
+    value["defeaters"] = json!([defeater("d-1", "/declared_grade", "active"), second]);
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.starts_with("/defeaters/1/extra: "),
+        "unexpected pointer: {message}"
+    );
+
+    // All eight declared keys are accepted, including the deprecated `status`
+    // alias; the canonical target's `declared_status` is not a declared key of
+    // the active schema and stays unknown.
+    let mut value = claim();
+    value["defeaters"] = json!([defeater("d-1", "/declared_grade", "active")]);
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    let mut value = claim();
+    let mut entry = defeater("d-1", "/declared_grade", "active");
+    entry["declared_status"] = json!("active");
+    value["defeaters"] = json!([entry]);
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.starts_with("/defeaters/0/declared_status: "),
+        "unexpected pointer: {message}"
+    );
+
+    // Non-object items keep their existing finding path: a report is still
+    // produced instead of a typed parse error.
+    let mut value = claim();
+    value["defeaters"] = json!([5]);
+    assert!(has_error(&check(&value), "E_DEFEATER_FIELD"));
+}
+
+#[test]
+fn re_grade_unknown_keys_are_typed() {
+    let mut value = claim();
+    value["re_grade"] = json!({
+        "from": "C2",
+        "to": "C1",
+        "rule_version": "rules-1",
+        "reason": "misspelled extension",
+    });
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.starts_with("/re_grade/reason: "),
+        "unexpected pointer: {message}"
+    );
+    assert!(
+        message.contains("unknown field `reason` in re_grade"),
+        "unexpected message: {message}"
+    );
+
+    // A legal re_grade keeps its findings-based semantics and its digest
+    // projection (the three known keys are hashed).
+    let mut value = claim();
+    value["re_grade"] = json!({"from": "C2", "to": "C1", "rule_version": "rules-1"});
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    assert_ne!(report.request_digest, check(&claim()).request_digest);
+
+    // Non-object shapes keep their existing finding path; null stays legal
+    // and shares the absent digest.
+    let mut value = claim();
+    value["re_grade"] = json!(5);
+    assert!(has_error(&check(&value), "E_REGRADE_FIELD"));
+    let mut value = claim();
+    value["re_grade"] = Value::Null;
+    assert_eq!(check(&value).request_digest, check(&claim()).request_digest);
+}
+
+#[test]
+fn re_assessment_unknown_keys_are_typed() {
+    let mut value = claim();
+    value["re_assessment"] = json!({
+        "trigger": "new evidence",
+        "evidence_refs": ["evidence-1"],
+        "extra": true,
+    });
+    let message = invalid_claim_message(&value);
+    assert!(
+        message.starts_with("/re_assessment/extra: "),
+        "unexpected pointer: {message}"
+    );
+    assert!(
+        message.contains("unknown field `extra` in re_assessment"),
+        "unexpected message: {message}"
+    );
+
+    // A legal re_assessment stays valid; the mutual exclusion with re_grade
+    // is unchanged.
+    let mut value = claim();
+    value["re_assessment"] = json!({"trigger": "new evidence", "evidence_refs": ["evidence-1"]});
+    let report = check(&value);
+    assert!(report.valid, "unexpected findings: {:?}", report.findings);
+    let mut value = claim();
+    value["re_grade"] = json!({"from": "C2", "to": "C1", "rule_version": "rules-1"});
+    value["re_assessment"] = json!({"trigger": "new evidence", "evidence_refs": ["evidence-1"]});
+    assert!(has_error(&check(&value), "E_REGRADE_CONFLICT"));
+
+    // Non-object shapes keep their existing finding path; null stays legal.
+    let mut value = claim();
+    value["re_assessment"] = json!([]);
+    assert!(has_error(&check(&value), "E_REASSESSMENT_FIELD"));
+    let mut value = claim();
+    value["re_assessment"] = Value::Null;
+    assert_eq!(check(&value).request_digest, check(&claim()).request_digest);
+}
+
+#[test]
+fn transfer_edges_shape_is_typed() {
+    for bad in [json!(5), json!("edge"), json!({}), json!(true)] {
+        let mut value = claim();
+        value["transfer_edges"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/transfer_edges: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `transfer_edges` must be an array of objects or null"),
+            "unexpected message: {message}"
+        );
+    }
+    for (bad, pointer) in [
+        (json!([1]), "/transfer_edges/0"),
+        (json!([null]), "/transfer_edges/0"),
+        (json!(["edge"]), "/transfer_edges/0"),
+        (json!([{}, {"from": "gate-1"}, 3]), "/transfer_edges/2"),
+    ] {
+        let mut value = claim();
+        value["transfer_edges"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with(&format!("{pointer}: ")),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("transfer_edges entries must be JSON objects"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // Contents are not read: any object entries are legal, add no finding or
+    // cap, and never enter the digest. Absent and null share the digest.
+    let base = check(&claim());
+    for good in [
+        json!([]),
+        json!([{"from": "gate-1", "to": "anchor-1"}]),
+        json!([{"any": ["content", 3, null]}, {}]),
+    ] {
+        let mut value = claim();
+        value["transfer_edges"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "transfer_edges must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["transfer_edges"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+#[test]
+fn evidence_refs_shape_is_typed() {
+    for bad in [json!(5), json!("evidence-1"), json!({}), json!(true)] {
+        let mut value = claim();
+        value["evidence_refs"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/evidence_refs: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `evidence_refs` must be an array of strings or null"),
+            "unexpected message: {message}"
+        );
+    }
+    for (bad, pointer) in [
+        (json!([1]), "/evidence_refs/0"),
+        (json!([null]), "/evidence_refs/0"),
+        (json!([""]), "/evidence_refs/0"),
+        (json!(["evidence-1", ""]), "/evidence_refs/1"),
+        (json!(["evidence-1", {}]), "/evidence_refs/1"),
+    ] {
+        let mut value = claim();
+        value["evidence_refs"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with(&format!("{pointer}: ")),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("evidence_refs entries must be non-empty strings"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // The gate is schema-faithful `minLength: 1`, not the stricter ECMA-262
+    // `\S` rule used for identity fields: a whitespace-only entry is legal.
+    // Values are never read and never enter the digest.
+    let base = check(&claim());
+    for good in [
+        json!([]),
+        json!(["evidence-1"]),
+        json!([" "]),
+        json!(["a", "b"]),
+    ] {
+        let mut value = claim();
+        value["evidence_refs"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "evidence_refs must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["evidence_refs"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+#[test]
+fn plan_ref_shape_is_typed() {
+    for bad in [json!(5), json!("plan-1"), json!([]), json!(true)] {
+        let mut value = claim();
+        value["plan_ref"] = bad;
+        let message = invalid_claim_message(&value);
+        assert!(
+            message.starts_with("/plan_ref: "),
+            "unexpected pointer: {message}"
+        );
+        assert!(
+            message.contains("field `plan_ref` must be a JSON object or null"),
+            "unexpected message: {message}"
+        );
+    }
+
+    // The pending_s2 contents are not read: any object is legal, adds no
+    // finding or cap, and never enters the digest. Absent and null share the
+    // digest.
+    let base = check(&claim());
+    for good in [
+        json!({}),
+        json!({"schema_version": "res1-plan-2", "request": {"endpoint": "binary"}}),
+        json!({"bogus": [1, null, "content"]}),
+    ] {
+        let mut value = claim();
+        value["plan_ref"] = good;
+        let report = check(&value);
+        assert!(report.valid, "unexpected findings: {:?}", report.findings);
+        assert_eq!(
+            report.request_digest, base.request_digest,
+            "plan_ref must not enter the digest"
+        );
+        assert_eq!(cap_pairs(&report), cap_pairs(&base));
+        assert_eq!(finding_triples(&report), finding_triples(&base));
+    }
+    let mut value = claim();
+    value["plan_ref"] = Value::Null;
+    assert_eq!(check(&value).request_digest, base.request_digest);
+}
+
+// ---------------------------------------------------------------------------
+// Duplicate JSON object keys: rejected by a pre-parse byte scan.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn duplicate_object_keys_are_typed() {
+    let dir = TempDir::new().expect("temp dir");
+    let pretty = serde_json::to_string_pretty(&claim()).expect("serialize claim");
+    let anchor_pretty =
+        serde_json::to_string_pretty(&anchor_claim()).expect("serialize anchor claim");
+
+    // Inject each duplicate by replacing one unique pretty-printed member, so
+    // every case is still syntactically valid JSON and the only defect is the
+    // repeated key.
+    let inject = |source: &str, needle: &str, replacement: &str| {
+        let injected = source.replacen(needle, replacement, 1);
+        assert_ne!(source, injected, "injection needle must exist: {needle}");
+        injected
+    };
+
+    let cases = [
+        (
+            "root-claim-id.json",
+            inject(
+                &pretty,
+                "\"claim_id\": \"claim-001\"",
+                "\"claim_id\": \"claim-000\", \"claim_id\": \"claim-001\"",
+            ),
+            "/claim_id",
+        ),
+        (
+            "root-declared-grade.json",
+            inject(
+                &pretty,
+                "\"declared_grade\": \"C2\"",
+                "\"declared_grade\": \"C1\", \"declared_grade\": \"C2\"",
+            ),
+            "/declared_grade",
+        ),
+        (
+            "nested-anchor.json",
+            inject(
+                &anchor_pretty,
+                "\"min_anchor_n\": 5",
+                "\"min_anchor_n\": 4, \"min_anchor_n\": 5",
+            ),
+            "/anchor/non_inferiority/min_anchor_n",
+        ),
+        (
+            "array-split.json",
+            inject(
+                &pretty,
+                "\"split_id\": \"gate-1\"",
+                "\"split_id\": \"gate-0\", \"split_id\": \"gate-1\"",
+            ),
+            "/splits/0/split_id",
+        ),
+        (
+            "escaped-claim-id.json",
+            inject(
+                &pretty,
+                "\"claim_id\": \"claim-001\"",
+                "\"claim_id\": \"claim-000\", \"\\u0063laim_id\": \"claim-001\"",
+            ),
+            "/claim_id",
+        ),
+        (
+            "unknown-slash.json",
+            inject(
+                &pretty,
+                "\"schema_version\": \"res1-claim-1\"",
+                "\"schema_version\": \"res1-claim-1\", \"a/b\": 1, \"a/b\": 2",
+            ),
+            "/a~1b",
+        ),
+        (
+            "unknown-tilde.json",
+            inject(
+                &pretty,
+                "\"schema_version\": \"res1-claim-1\"",
+                "\"schema_version\": \"res1-claim-1\", \"a~b\": 1, \"a~b\": 2",
+            ),
+            "/a~0b",
+        ),
+    ];
+
+    for (name, text, pointer) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--res1-check", path.to_str().expect("utf-8 path")]);
+        assert_eq!(exit_code(&output), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "a duplicate-key typed error must not write a report: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("{pointer}: duplicate object key")),
+            "case {name} stderr must carry the exact pointer {pointer} before the duplicate-key message: {stderr}"
+        );
+        assert!(
+            stderr.contains("duplicate object key"),
+            "case {name} stderr must name the duplicate key error: {stderr}"
+        );
+    }
+
+    // A duplicate-free pretty document keeps the accepted surface and digest:
+    // the CLI result matches the in-process check and the pinned digest.
+    let path = write_raw(&dir, "clean.json", &pretty);
+    let output = run(&["--res1-check", path.to_str().expect("utf-8 path"), "--json"]);
+    assert_eq!(exit_code(&output), 0);
+    let value = json_stdout(&output);
+    assert_eq!(value["valid"], true);
+    let expected = check(&claim()).request_digest;
+    assert_eq!(value["request_digest"], json!(expected));
+    assert_eq!(
+        value["request_digest"],
+        json!("0cf90557ad4d60fb2f82328b35773315a46214821f6db7ba9b739a859c01b0a8")
+    );
+}
+
+#[test]
+fn duplicate_key_scan_does_not_preempt_serde_errors() {
+    let dir = TempDir::new().expect("temp dir");
+    // Every document also carries a duplicate key, but serde_json must own
+    // the verdict: syntax, number-range and recursion-depth errors win.
+    let mut deep = vec![b'['; 200];
+    deep.extend_from_slice(br#"{"a":1,"a":2}"#);
+    deep.extend(vec![b']'; 200]);
+    let deep = String::from_utf8(deep).expect("ascii nesting");
+
+    let cases = [
+        ("trailing-comma.json", r#"{"a":1,"a":2,}"#.to_string()),
+        ("number-range.json", r#"{"a":1,"a":1e999}"#.to_string()),
+        ("bom.json", "\u{feff}{\"a\":1,\"a\":2}".to_string()),
+        ("deep.json", deep),
+    ];
+
+    for (name, text) in cases {
+        let path = write_raw(&dir, name, &text);
+        let output = run(&["--res1-check", path.to_str().expect("utf-8 path")]);
+        assert_eq!(exit_code(&output), 1, "case {name}");
+        assert!(
+            output.stdout.is_empty(),
+            "case {name} must not produce a report"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("invalid JSON claim"),
+            "case {name} must remain a serde parse error: {stderr}"
+        );
+        assert!(
+            !stderr.contains("duplicate object key"),
+            "case {name} must not be reported as a duplicate key: {stderr}"
+        );
+    }
 }

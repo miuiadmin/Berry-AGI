@@ -2,7 +2,7 @@
 
 Type: survey
 Status: current
-Updated: 2026-11-16
+Updated: 2026-11-17
 
 一句话说明：本报告综合四路只读审计，核对 2026-11-16 fail-closed 加固批次在工作树中的四条规则、测试、文档与提交面，给出已闭合项、仍开放的规则分支、测试与文档漂移、提交前清单，以及需 owner 或外部资源裁决的事项。
 
@@ -156,7 +156,7 @@ Updated: 2026-11-16
 
 ### 4.2 计数与版本
 
-**计数口径。** 需要区分两个基线：HEAD `5fd77bb` 的静态计数是 workspace 1,012、package 851、`res1_check` 133、golden 163 条 vector、RES-1 374（integration 356 + unit 18）；未提交的 fail-closed 工作树（含本报告批次）是 workspace 1,023、package 862、`res1_check` 144、golden 165 条、RES-1 385（integration 367 + unit 18）。复盘 §1 执行摘要（:47）的 163/374、§2（:80）、§3（:93）与 §5.2 表（:216-220）写的 1,012/851/133/163 正是 HEAD 值，且同文 :180 已声明为 `9a4e2b9` 快照，不应按「旧值漂移」处理，只需在表头注明快照口径；真正需要改的是把工作树批次值写成 current 的文档（如 fail-closed 加固 §6 与根 README）。checker note 的 37 行仍写 116/15，31 与 43 行写 144/17；评测器 README 768 写 15 条 S2，实际 17；fail-closed 加固 §0.2 仍写 133/163，§6 写 144/17。根 README 的 1,023 与本次工作树静态计数一致，但「复跑通过」缺可核对记录。
+**计数口径。** 需要区分两个基线：HEAD `5fd77bb` 的静态计数是 workspace 1,012、package 851、`res1_check` 133、golden 163 条 vector、RES-1 374（integration 356 + unit 18）；fail-closed 批次快照（2026-11-16）：workspace 1,023、package 862、`res1_check` 144、golden 165 条、RES-1 385（integration 367 + unit 18）。复盘 §1 执行摘要（:47）的 163/374、§2（:80）、§3（:93）与 §5.2 表（:216-220）写的 1,012/851/133/163 正是 HEAD 值，且同文 :180 已声明为 `9a4e2b9` 快照，不应按「旧值漂移」处理，只需在表头注明快照口径；真正需要改的是把工作树批次值写成 current 的文档（如 fail-closed 加固 §6 与根 README）。checker note 的 37 行仍写 116/15，31 与 43 行写 144/17；评测器 README 768 写 15 条 S2，实际 17；fail-closed 加固 §0.2 仍写 133/163，§6 写 144/17。根 README 的 1,023 与本次工作树静态计数一致，但「复跑通过」缺可核对记录。当前计数（2026-11-17 收敛修复后）：`tests/res1_check.rs` 172、package 892、workspace 1,053。
 
 **版本日期。** 设计头块 `Version: 0.2` 与 §10.2 的 0.1 冲突；[judge authority 实现](2026-11-15-res1-judge-authority-implementation.md) 的 J-12 与 §2.5 在 2026-11-16 被改写，但头块 `Updated` 仍是 2026-11-15。检查脚本不查 `Updated` 新鲜度，这类漂移只能靠评审。
 
@@ -275,7 +275,7 @@ Updated: 2026-11-16
 
 **已落地。** 新增 `packages/orsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json`（`claim_id=res1-c2-anchor-fixture-001`），固定 C2 anchor-backed 正向路径：`valid=true`、`effective_grade=C2`、`findings=[]`、caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`、`anchor.status=ok`、`anchor.caps=[]`、`request_digest=92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`、`caveats.len()==10`。它是合成测试数据，`evidence_level=production` 只为避开 `mechanism_demo` 的 C1 cap，不能发布、采纳或引用为 C2 证据。`tests/res1_check.rs` 154→157（lite C2 双 C1 cap、缺 provenance + same-code 双 C1 cap、exact 正事件 + point 回归双 error/双 cap、diagnostic exact 正事件 invalid 但无 C cap 四条组合断言，配 `cap_pairs` 完整集合与 `finding_triples` 顺序断言）；`tests/res1_schema.rs` 28→29（C2 fixture 根 shape、嵌套键声明、checker 往返与 digest pin）；`tests/res1_golden.rs` boundary 11→12、vector 165→166。checker 语义、active schema、CLI 13 键 shape 与旧 pin 不变；主 caveat 的已实现维度补 `anchor.not_modeled`/`anchor.provenance_missing`/`anchor.method`，未实现侧保留 `anchor thresholds outside the opt-in anchor object`。
 
-**正文快照登记（本批关闭但未改正文）。** 本批可改范围限定为 fixture、三个测试、checker caveat、评测器 README、checker note、设计 §3.3 状态句与本审计。下列正文仍保留批次前口径，按「覆盖加固批次前快照」读取，关闭证据见上段与对应测试：§2.3:62（diagnostic exact 正事件「没有任何测试」）、§3.6:120/122（组合行为「没有测试固定」与「规则 1–3 没有任何 fixture 级覆盖；仓内也没有 C2+ claim」）、§4.2:159（工作树 144/165）与 §4.1:152-154（评测器 README:768 的 15 条 S2 anchor vector / 总 vector 165、根 README 1,023 与能力快照）。当前计数：`tests/res1_check.rs` 157、`tests/res1_schema.rs` 29、golden 166 条 vector、`cargo test -p orsi-eval-demo --offline` 877 项；根 README 已在本批后续同步为 1,038 项，workspace 当前静态计数为 1,038 项（877 + 其他包 161；本批新增 4 项）。全面复盘、C2 anchor readiness、readiness review、claim schema consolidation、身份字段校验与 fail-closed 加固中的旧句（仍写「缺 anchor 只 warning / grade 不变」或「只有三份 C1 fixture」）同样不在本批 allowlist，仍待对应 owner/批次清理。
+**正文快照登记（本批关闭但未改正文）。** 本批可改范围限定为 fixture、三个测试、checker caveat、评测器 README、checker note、设计 §3.3 状态句与本审计。下列正文仍保留批次前口径，按「覆盖加固批次前快照」读取，关闭证据见上段与对应测试：§2.3:62（diagnostic exact 正事件「没有任何测试」）、§3.6:120/122（组合行为「没有测试固定」与「规则 1–3 没有任何 fixture 级覆盖；仓内也没有 C2+ claim」）、§4.2:159（工作树 144/165）与 §4.1:152-154（评测器 README:768 的 15 条 S2 anchor vector / 总 vector 165、根 README 1,023 与能力快照）。当前计数：`tests/res1_check.rs` 157、`tests/res1_schema.rs` 29、golden 166 条 vector、`cargo test -p orsi-eval-demo --offline` 877 项；根 README 已在本批后续同步为 1,038 项，workspace 当前静态计数为 1,038 项（877 + 其他包 161；本批新增 4 项）。全面复盘、C2 anchor readiness、readiness review、claim schema consolidation、身份字段校验与 fail-closed 加固中的旧句（仍写「缺 anchor 只 warning / grade 不变」或「只有三份 C1 fixture」）同样不在本批 allowlist；本批已更新 checker note/identity/readiness/coverage/mutation/second-pass 的指定行，仍保留的批次前快照以各文标注为准。当前计数（2026-11-17 收敛修复后）：`tests/res1_check.rs` 172、package 892、workspace 1,053。
 
 **延期与 caveat 措辞。** `tests/res1_anchor_manifest.rs` 的 `anchor_claim()` 仍不写 `provenance_class`/`exposure_status`/`evaluation_points`，manifest round-trip 的 claim 仍是 C1（N6）；该文件不在本批 allowlist，补字段与 `effective_grade=C2` 断言登记为后续批次。评测器 README 的 manifest 填写契约（README:393）已补这三个字段与对应 `anchor.provenance_missing`/`anchor.exposure`/`anchor.single_arm` C1 的说明。主 caveat 已改为区分 `anchor.not_modeled`（缺顶层 anchor 对象）与对象内的 `anchor.provenance_missing`/`anchor.method`，并点名其余已实现的 `anchor.*` 维度；`caveats.len()==10` 与 CLI 13 键 shape 不变。
 

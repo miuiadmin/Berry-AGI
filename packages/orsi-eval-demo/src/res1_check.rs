@@ -10,6 +10,18 @@
 //! or replace an owner signature. `valid = true` means only that no mechanical
 //! rule in this module produced an error finding.
 //!
+//! Duplicate object keys are a parse-layer typed error for `check_path` and
+//! the CLI: the raw bytes are scanned once before `serde_json` parses them,
+//! and the first repeated key at any depth (objects inside arrays and unknown
+//! fields included) is reported as an `InvalidClaim` whose RFC 6901 pointer
+//! names the later occurrence. Keys compare after JSON decoding, so `a` and
+//! `\u0061` are duplicates while `a` and `A` are not; no Unicode
+//! normalization is applied. The scan never preempts `serde_json`: syntax,
+//! number-range and recursion-depth errors still win, and a duplicate is
+//! reported only after the whole document parses. `check_value` receives an
+//! already-parsed `Value`, where last-wins has already collapsed any
+//! duplicate, so this guarantee does not extend to that entry point.
+//!
 //! Lineage is mechanical too: `change.generation` (default 0, max 1000000)
 //! and `change.parent_claim_id` must agree (a root generation cannot name a
 //! parent; a later generation must name a different, non-blank parent), and an
@@ -67,10 +79,13 @@
 //!   and must match the schema shape first: `verifier_id` is a non-empty
 //!   string, `calibration_id` is any string (the schema sets no minLength), so
 //!   a wrong type or an empty `verifier_id` is a typed `InvalidClaim`.
-//!   `jvr` is also unread in this batch: J-09 (the error/cap level for a
-//!   non-diagnostic JVR) is unsigned and would require a schema change, so the
-//!   design's v0.1 `diagnostic_only` rule is not enforced by this checker
-//!   here. The judge's presence and its two booleans enter `request_digest`;
+//!   `jvr` is shape-checked only: absent, `null` or an object is legal and any
+//!   other type is a typed `InvalidClaim`, while the object's contents and
+//!   J-09's unsigned `diagnostic_only` semantics are not read and `jvr` never
+//!   enters `request_digest`. `visibility_receipt_digest` is shape-checked the
+//!   same way: absent, `null` or any string (including an empty one) is legal,
+//!   any other type is a typed `InvalidClaim`, and it never enters the digest.
+//!   The judge's presence and its two booleans enter `request_digest`;
 //!   absent, null and default identity fields write no key, so a claim written
 //!   before those fields existed keeps its previous digest.
 //! - `splits`: a declared C1+ needs a `gate`; C2+ needs `gate` + `anchor`;
@@ -142,8 +157,23 @@
 //!
 //! Defeater semantics are structural only: fields, enums, duplicate ids,
 //! JSON Pointer syntax and resolution are checked, but defeaters never change
-//! `effective_grade` in this round.
+//! `effective_grade` in this round. Since 2026-12-19 the schema's
+//! `unevaluatedProperties: false` closure is enforced at parse time for each
+//! `defeaters[]` object (eight declared keys), `re_grade` (`from`/`to`/
+//! `rule_version`) and `re_assessment` (`trigger`/`evidence_refs`): an unknown
+//! key is a typed `InvalidClaim` naming the lexicographically first offender,
+//! while known-field semantics and non-object shapes keep their existing
+//! finding paths.
+//!
+//! Schema-declared root fields the checker does not consume are shape-checked
+//! only, and their contents never enter a finding, cap or `request_digest`:
+//! `transfer_edges` must be an array of objects (or absent/null),
+//! `evidence_refs` an array of non-empty strings (or absent/null), and
+//! `plan_ref` an object (or absent/null). Any other shape is a typed
+//! `InvalidClaim`; the pending M2/S2 semantics of `transfer_edges` and
+//! `plan_ref` stay unread.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -953,21 +983,319 @@ struct Judge {
     same_source: Option<bool>,
 }
 
+/// The first repeated object key found in a raw JSON document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DuplicateObjectKey {
+    /// RFC 6901 pointer to the later occurrence.
+    pointer: String,
+    /// The key after JSON decoding, echoed in the typed error.
+    key: String,
+}
+
+/// Outcome of the duplicate-key scan over a raw document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DuplicateKeyScan {
+    /// The scanner reached EOF without seeing a repeated object key.
+    Clean,
+    /// The whole document scanned and at least one object key repeated.
+    Duplicate(DuplicateObjectKey),
+    /// The scanner could not classify the document; `serde_json` owns the
+    /// verdict and any syntax, number-range or recursion-depth error wins.
+    Unscannable,
+}
+
+/// Maximum number of nested containers the scanner descends into.
+/// `serde_json`'s default remaining-depth is 128, which admits at most 127
+/// nested objects/arrays, so deeper documents are `Unscannable` instead of
+/// risking a stack overflow before serde reports its recursion limit.
+const MAX_SCAN_DEPTH: usize = 127;
+
+/// One-pass recursive-descent scanner over raw JSON bytes. It only answers
+/// "does any object repeat a key?"; everything else is left to `serde_json`.
+struct DuplicateKeyScanner<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+    depth: usize,
+    /// Decoded path tokens, already RFC 6901-escaped (object keys via
+    /// `escape_pointer_token`, array positions as decimal indices).
+    path: Vec<String>,
+    duplicate: Option<DuplicateObjectKey>,
+}
+
+impl<'a> DuplicateKeyScanner<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            pos: 0,
+            depth: 0,
+            path: Vec::new(),
+            duplicate: None,
+        }
+    }
+
+    /// Scan one top-level value and require EOF after trailing whitespace.
+    fn scan_document(&mut self) -> bool {
+        self.skip_whitespace();
+        if !self.scan_value() {
+            return false;
+        }
+        self.skip_whitespace();
+        self.pos == self.bytes.len()
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn skip_whitespace(&mut self) {
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.pos += 1;
+        }
+    }
+
+    fn scan_value(&mut self) -> bool {
+        self.skip_whitespace();
+        match self.peek() {
+            Some(b'{') => self.scan_object(),
+            Some(b'[') => self.scan_array(),
+            Some(b'"') => self.scan_string().is_some(),
+            Some(b'-' | b'0'..=b'9') => self.scan_number(),
+            Some(b't') => self.scan_literal(b"true"),
+            Some(b'f') => self.scan_literal(b"false"),
+            Some(b'n') => self.scan_literal(b"null"),
+            _ => false,
+        }
+    }
+
+    fn scan_object(&mut self) -> bool {
+        if !self.enter_container() {
+            return false;
+        }
+        // Consume `{`.
+        self.pos += 1;
+        let mut keys = HashSet::new();
+        self.skip_whitespace();
+        if self.peek() == Some(b'}') {
+            self.pos += 1;
+            self.depth -= 1;
+            return true;
+        }
+        loop {
+            self.skip_whitespace();
+            let Some(token) = self.scan_string() else {
+                return false;
+            };
+            let Ok(key) = serde_json::from_slice::<String>(token) else {
+                return false;
+            };
+            // Keep scanning after the first duplicate: the error is only
+            // reported when the whole document parses, so an earlier syntax
+            // error must still reach `serde_json`.
+            if !keys.insert(key.clone()) && self.duplicate.is_none() {
+                self.duplicate = Some(DuplicateObjectKey {
+                    pointer: self.pointer_for(&key),
+                    key: key.clone(),
+                });
+            }
+            self.path.push(escape_pointer_token(&key));
+            self.skip_whitespace();
+            if self.peek() != Some(b':') {
+                return false;
+            }
+            self.pos += 1;
+            if !self.scan_value() {
+                return false;
+            }
+            self.path.pop();
+            self.skip_whitespace();
+            match self.peek() {
+                Some(b',') => self.pos += 1,
+                Some(b'}') => {
+                    self.pos += 1;
+                    self.depth -= 1;
+                    return true;
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    fn scan_array(&mut self) -> bool {
+        if !self.enter_container() {
+            return false;
+        }
+        self.pos += 1;
+        self.skip_whitespace();
+        if self.peek() == Some(b']') {
+            self.pos += 1;
+            self.depth -= 1;
+            return true;
+        }
+        let mut index = 0usize;
+        loop {
+            self.path.push(index.to_string());
+            if !self.scan_value() {
+                return false;
+            }
+            self.path.pop();
+            self.skip_whitespace();
+            match self.peek() {
+                Some(b',') => {
+                    self.pos += 1;
+                    index += 1;
+                }
+                Some(b']') => {
+                    self.pos += 1;
+                    self.depth -= 1;
+                    return true;
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    /// Scan one string token and return it including both quotes. Only the
+    /// boundaries are validated; `serde_json` decodes the token (and rejects
+    /// bad escapes) when it is an object key.
+    fn scan_string(&mut self) -> Option<&'a [u8]> {
+        let start = self.pos;
+        if self.peek() != Some(b'"') {
+            return None;
+        }
+        self.pos += 1;
+        while let Some(byte) = self.peek() {
+            match byte {
+                b'"' => {
+                    self.pos += 1;
+                    return Some(&self.bytes[start..self.pos]);
+                }
+                b'\\' => {
+                    self.pos += 1;
+                    self.bytes.get(self.pos)?;
+                    self.pos += 1;
+                }
+                _ => self.pos += 1,
+            }
+        }
+        None
+    }
+
+    fn scan_number(&mut self) -> bool {
+        if self.peek() == Some(b'-') {
+            self.pos += 1;
+        }
+        match self.peek() {
+            Some(b'0') => self.pos += 1,
+            Some(b'1'..=b'9') => {
+                self.pos += 1;
+                while matches!(self.peek(), Some(b'0'..=b'9')) {
+                    self.pos += 1;
+                }
+            }
+            _ => return false,
+        }
+        if self.peek() == Some(b'.') {
+            self.pos += 1;
+            if !matches!(self.peek(), Some(b'0'..=b'9')) {
+                return false;
+            }
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.pos += 1;
+            }
+        }
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            self.pos += 1;
+            if matches!(self.peek(), Some(b'+' | b'-')) {
+                self.pos += 1;
+            }
+            if !matches!(self.peek(), Some(b'0'..=b'9')) {
+                return false;
+            }
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.pos += 1;
+            }
+        }
+        true
+    }
+
+    fn scan_literal(&mut self, literal: &[u8]) -> bool {
+        let Some(candidate) = self.bytes.get(self.pos..self.pos + literal.len()) else {
+            return false;
+        };
+        if candidate == literal {
+            self.pos += literal.len();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn enter_container(&mut self) -> bool {
+        self.depth += 1;
+        self.depth <= MAX_SCAN_DEPTH
+    }
+
+    fn pointer_for(&self, token: &str) -> String {
+        let mut pointer = String::new();
+        for segment in &self.path {
+            pointer.push('/');
+            pointer.push_str(segment);
+        }
+        pointer.push('/');
+        pointer.push_str(&escape_pointer_token(token));
+        pointer
+    }
+}
+
+fn scan_duplicate_object_keys(bytes: &[u8]) -> DuplicateKeyScan {
+    let mut scanner = DuplicateKeyScanner::new(bytes);
+    if !scanner.scan_document() {
+        return DuplicateKeyScan::Unscannable;
+    }
+    match scanner.duplicate {
+        Some(duplicate) => DuplicateKeyScan::Duplicate(duplicate),
+        None => DuplicateKeyScan::Clean,
+    }
+}
+
 /// Read and check one local JSON claim. No file is written.
+///
+/// The raw bytes are scanned once for duplicate object keys before
+/// `serde_json` parses them. A duplicate at any object depth is a typed
+/// `InvalidClaim` pointing at the later occurrence; the whole document must
+/// still parse for that error to be reported, so syntax, number-range and
+/// recursion-depth errors from `serde_json` keep precedence.
 pub fn check_path(path: &Path) -> Result<CheckReport, CheckError> {
     let bytes = fs::read(path).map_err(|source| CheckError::Io {
         path: path.to_path_buf(),
         source,
     })?;
+    // Cached until parsing succeeds; a duplicate only matters when the bytes
+    // are a well-formed JSON document.
+    let duplicate_keys = scan_duplicate_object_keys(&bytes);
     let value: Value = serde_json::from_slice(&bytes).map_err(|source| CheckError::Parse {
         path: path.to_path_buf(),
         source,
     })?;
+    if let DuplicateKeyScan::Duplicate(duplicate) = duplicate_keys {
+        return Err(invalid(
+            path,
+            &duplicate.pointer,
+            format!(
+                "duplicate object key `{}`; object keys must decode to distinct names, and last-wins parsing would silently keep the later value",
+                duplicate.key
+            ),
+        ));
+    }
     check_value_with_path(path, &path.display().to_string(), &value)
 }
 
 /// Check an already-parsed claim. `source` is only echoed into the output.
 /// This is the entry point used by tests.
+///
+/// `serde_json::Value` cannot retain duplicate object keys (last-wins has
+/// already collapsed them), so duplicate-key rejection is a `check_path`/CLI
+/// guarantee and does not apply here.
 pub fn check_value(source: &str, value: &Value) -> Result<CheckReport, CheckError> {
     check_value_with_path(Path::new(source), source, value)
 }
@@ -1430,6 +1758,34 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
             ));
         }
     }
+    // `jvr` and `visibility_receipt_digest` are schema fields this checker
+    // does not read for any finding, cap or digest. A present, non-null value
+    // must still match the schema shape: `jvr` is an object (its contents and
+    // the unsigned J-09 `diagnostic_only` rule are not read) and
+    // `visibility_receipt_digest` is any string (the schema sets no minLength,
+    // so an empty string is legal). A wrong type is a typed `InvalidClaim`.
+    match verifier_object.get("jvr") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/verifier/jvr",
+                "verifier.jvr must be an object",
+            ));
+        }
+    }
+    match verifier_object.get("visibility_receipt_digest") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/verifier/visibility_receipt_digest",
+                "verifier.visibility_receipt_digest must be a string",
+            ));
+        }
+    }
     let judge = parse_judge(path, verifier_object, "/verifier")?;
     // `$defs/verifier` sets `unevaluatedProperties: false`. A misspelled
     // identity key (`verifierId`, `calibrationId`) must be a typed error;
@@ -1453,17 +1809,132 @@ fn parse_claim(path: &Path, value: &Value) -> Result<Claim, CheckError> {
         &VERIFIER_KEYS,
     )?;
 
-    // `defeaters`, `re_grade` and `re_assessment` are optional and are checked
-    // as findings in `check_defeaters`/`check_re_grade`/`check_re_assessment`.
-    if let Some(defeaters) = object.get("defeaters")
-        && !defeaters.is_null()
-        && !defeaters.is_array()
-    {
-        return Err(invalid(
-            path,
-            "/defeaters",
-            "field `defeaters` must be an array",
-        ));
+    // The root exposes an optional `supersedes` identity. The checker enforces
+    // the schema type shape plus a deliberately stricter non-blank rule:
+    // absent or `null` is legal, and a present, non-null value must be a
+    // non-blank string. The schema only declares `minLength: 1` for this field,
+    // so rejecting an all-whitespace value (ECMA-262 `\S`) is a checker-side
+    // tightening beyond the schema. The value is not stored and not projected
+    // into `request_digest`, a self-reference is not rejected, and the
+    // normalized view has no `/supersedes` key, so a defeater that targets
+    // `/supersedes` stays unresolved.
+    match object.get("supersedes") {
+        None | Some(Value::Null) => {}
+        Some(_) => {
+            let _ = field_non_blank_string(path, object, "", "supersedes")?;
+        }
+    }
+
+    // Schema-declared root fields the checker does not consume are
+    // shape-checked only: contents are never read, never feed findings or
+    // caps, and never enter `request_digest`. `transfer_edges` (pending_m2)
+    // is an array of objects, `evidence_refs` an array of non-empty strings
+    // (the schema's `minLength: 1`), and `plan_ref` (pending_s2) an object.
+    // Absent and `null` are the same opt-in boundary for all three.
+    match object.get("transfer_edges") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(items)) => {
+            for (index, item) in items.iter().enumerate() {
+                if !item.is_object() {
+                    return Err(invalid(
+                        path,
+                        &format!("/transfer_edges/{index}"),
+                        "transfer_edges entries must be JSON objects",
+                    ));
+                }
+            }
+        }
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/transfer_edges",
+                "field `transfer_edges` must be an array of objects or null",
+            ));
+        }
+    }
+    match object.get("evidence_refs") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(items)) => {
+            for (index, item) in items.iter().enumerate() {
+                match item.as_str() {
+                    Some(text) if !text.is_empty() => {}
+                    _ => {
+                        return Err(invalid(
+                            path,
+                            &format!("/evidence_refs/{index}"),
+                            "evidence_refs entries must be non-empty strings",
+                        ));
+                    }
+                }
+            }
+        }
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/evidence_refs",
+                "field `evidence_refs` must be an array of strings or null",
+            ));
+        }
+    }
+    match object.get("plan_ref") {
+        None | Some(Value::Null) | Some(Value::Object(_)) => {}
+        Some(_) => {
+            return Err(invalid(
+                path,
+                "/plan_ref",
+                "field `plan_ref` must be a JSON object or null",
+            ));
+        }
+    }
+
+    // `defeaters`, `re_grade` and `re_assessment` are optional; their known
+    // fields are checked as findings in
+    // `check_defeaters`/`check_re_grade`/`check_re_assessment`. The schema
+    // closes all three containers with `unevaluatedProperties: false`, so an
+    // unknown key is a typed parse error (lexicographically first, RFC 6901
+    // pointer) instead of a silently dropped extension that would leave the
+    // digest unchanged. Non-object shapes keep their existing finding paths.
+    if let Some(defeaters) = object.get("defeaters").filter(|value| !value.is_null()) {
+        let Some(items) = defeaters.as_array() else {
+            return Err(invalid(
+                path,
+                "/defeaters",
+                "field `defeaters` must be an array",
+            ));
+        };
+        const DEFEATER_KEYS: [&str; 8] = [
+            "defeater_id",
+            "kind",
+            "target_kind",
+            "target_ref",
+            "trigger",
+            "evidence_refs",
+            "resolution",
+            "status",
+        ];
+        for (index, item) in items.iter().enumerate() {
+            if let Some(entry) = item.as_object() {
+                reject_unknown_keys(
+                    path,
+                    entry,
+                    &format!("/defeaters/{index}"),
+                    "defeater",
+                    &DEFEATER_KEYS,
+                )?;
+            }
+        }
+    }
+    for (key, known) in [
+        ("re_grade", &["from", "to", "rule_version"][..]),
+        ("re_assessment", &["trigger", "evidence_refs"][..]),
+    ] {
+        if let Some(entry) = object
+            .get(key)
+            .filter(|value| !value.is_null())
+            .and_then(Value::as_object)
+        {
+            reject_unknown_keys(path, entry, &format!("/{key}"), key, known)?;
+        }
     }
 
     Ok(Claim {
@@ -1626,9 +2097,11 @@ fn is_blank_identity(value: &str) -> bool {
 /// unchanged: surrounding spaces are legal and never trimmed, so an ID that
 /// carries them keeps its exact digest. The identity fields `claim_id`,
 /// `change.case_id` and `splits[].split_id` parse through this helper; the
-/// optional `parent_claim_id` shares `is_blank_identity` in the lineage check,
-/// while the schema's other minLength-only strings keep
-/// `field_non_empty_string`.
+/// optional `parent_claim_id` shares `is_blank_identity` in the lineage check.
+/// The top-level `supersedes` also parses through this helper even though the
+/// schema only declares `minLength: 1` for it: rejecting an all-whitespace
+/// value is a deliberate checker-side tightening beyond the schema. The
+/// schema's remaining minLength-only strings keep `field_non_empty_string`.
 fn field_non_blank_string(
     path: &Path,
     object: &Map<String, Value>,
@@ -4165,9 +4638,10 @@ fn normalize_claim(value: &Value) -> Value {
     // The verifier keeps its three required keys byte-for-byte; an optional
     // judge block adds only its presence and the two consumed booleans, so a
     // claim without judge (or with an explicit judge: null) keeps its
-    // previous digest. Calibration, jvr and unknown keys never enter; a
-    // present non-null verifier_id/calibration_id is projected by
-    // normalize_verifier as an identity binding.
+    // previous digest. Calibration, jvr, visibility_receipt_digest and
+    // schema-undeclared keys never enter; a present non-null
+    // verifier_id/calibration_id is projected by normalize_verifier as an
+    // identity binding.
     if let Some(verifier) = object.get("verifier").filter(|value| !value.is_null()) {
         normalized.insert("verifier".to_string(), normalize_verifier(verifier));
     }
@@ -4206,8 +4680,9 @@ fn normalize_claim(value: &Value) -> Value {
 /// judge because presence and the two booleans are hashed). `verifier_id` and
 /// `calibration_id` are identity bindings: present non-null values are written
 /// verbatim, while absent, `null` and the identity default write no key, so an
-/// old claim without them keeps its digest. Calibration, `jvr` and
-/// schema-undeclared keys never enter the digest.
+/// old claim without them keeps its digest. Calibration, `jvr`,
+/// `visibility_receipt_digest` and schema-undeclared keys never enter the
+/// digest.
 fn normalize_verifier(value: &Value) -> Value {
     let Some(object) = value.as_object() else {
         return value.clone();
@@ -4624,7 +5099,7 @@ fn caveats() -> Vec<String> {
             .to_string(),
         "ApprovalGrant shape only: a d1 improvement claim must carry a one-shot change.approval_grant (owner, scope, max_uses, expires_at, rollback_ref; approval_mode absent or one_shot). A d1 without one, or with approval_mode other than one_shot, is E_D1_NO_APPROVAL_GRANT / E_D1_APPROVAL_MODE and also appends a change.approval_grant REJECT cap, so effective_grade becomes REJECT while valid stays false. The grant's authenticity, its correspondence to a real M3 ApprovalGrant and the d2 R3 authorization are not verified."
             .to_string(),
-        "full RES-1 cap matrix not implemented: only the dimensions in this checker are applied (profile, evidence_level, budget design/usage, verifier same_source/VQ/VI, judge advisory-only authority (judge.authority) and judge.same_source, split roles and digest overlap, recursion degree with impact_radius floors, the anchor dimension family (anchor.not_modeled when the top-level anchor object is absent, anchor.provenance_missing and anchor.method inside the opt-in anchor object, and the remaining anchor.* dimensions described by the anchor_checks_opt_in caveat, such as anchor.freeze, anchor.same_code, anchor.exposure, anchor.single_arm, anchor.regression, anchor.proxy and anchor.overlap.*), diagnostic budget/anchor gates, C4 closed); contamination, anchor thresholds outside the opt-in anchor object, main-effect precision, horizon, safety gates, verification_budget and independent D2 recheck are not modeled. Judge coverage is proxy-only: a judge that produces a verdict or that raises a grade through calibration is not mechanically detectable, and judge.calibration contents are never read."
+        "full RES-1 cap matrix not implemented: only the dimensions in this checker are applied (profile, evidence_level, budget design/usage, verifier same_source/VQ/VI, judge advisory-only authority (judge.authority) and judge.same_source, split roles and digest overlap, recursion degree with impact_radius floors, the anchor dimension family (anchor.not_modeled when the top-level anchor object is absent; inside the opt-in anchor object, anchor.underpowered when coverage is below the claim's min_anchor_n, anchor.provenance_missing when an anchor split omits splits[].provenance_class, anchor.synthetic for provenance_class=synthetic, anchor.upper_bound when rule=point_only_rejects and the upper bound exceeds margin_pp, anchor.method from anchor.non_inferiority.method with exact_zero_event_upper still capping C1 on positive events, and the remaining anchor.* dimensions described by the anchor_checks_opt_in caveat, such as anchor.freeze, anchor.same_code, anchor.exposure, anchor.single_arm, anchor.regression, anchor.proxy and anchor.overlap.*), diagnostic budget/anchor gates, C4 closed); contamination, anchor thresholds outside the opt-in anchor object, main-effect precision, horizon, safety gates, verification_budget and independent D2 recheck are not modeled. Judge coverage is proxy-only: a judge that produces a verdict or that raises a grade through calibration is not mechanically detectable, and judge.calibration contents never enter a finding, cap or digest."
             .to_string(),
         "lineage_parent_not_resolved=true: lineage identity is checked inside one claim only (generation defaults to 0 with a 1000000 maximum; generation>0 requires a non-blank parent_claim_id different from claim_id, and generation=0 must omit it). The parent claim is not loaded or resolved, so cross-claim lineage chains, cycles across generations and parent approval are not verified."
             .to_string(),
@@ -4639,8 +5114,173 @@ fn caveats() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PointerError, pointer_tokens, resolve_pointer};
+    use super::{
+        DuplicateKeyScan, DuplicateObjectKey, MAX_SCAN_DEPTH, PointerError, pointer_tokens,
+        resolve_pointer, scan_duplicate_object_keys,
+    };
     use serde_json::json;
+
+    #[test]
+    fn duplicate_key_scan_finds_duplicates_across_value_forms() {
+        let duplicate = |pointer: &str, key: &str| {
+            DuplicateKeyScan::Duplicate(DuplicateObjectKey {
+                pointer: pointer.to_string(),
+                key: key.to_string(),
+            })
+        };
+        // 0x5C is the JSON escape introducer. Building it at runtime keeps
+        // escaped-key spellings out of this source file.
+        let bs = char::from(0x5c);
+
+        // Root, nested object, object inside an array and array indices all
+        // produce an RFC 6901 pointer to the later occurrence.
+        assert_eq!(
+            scan_duplicate_object_keys(br#"{"a":1,"a":2}"#),
+            duplicate("/a", "a")
+        );
+        assert_eq!(
+            scan_duplicate_object_keys(br#"{"anchor":{"min_anchor_n":5,"min_anchor_n":6}}"#),
+            duplicate("/anchor/min_anchor_n", "min_anchor_n")
+        );
+        assert_eq!(
+            scan_duplicate_object_keys(br#"{"splits":[{"split_id":"gate","split_id":"anchor"}]}"#),
+            duplicate("/splits/0/split_id", "split_id")
+        );
+        assert_eq!(
+            scan_duplicate_object_keys(br#"{"a":1,"b":{"c":[{"d":1,"d":2}]}}"#),
+            duplicate("/b/c/0/d", "d")
+        );
+        // The first duplicate wins even when more follow.
+        assert_eq!(
+            scan_duplicate_object_keys(br#"{"a":1,"a":2,"a":3}"#),
+            duplicate("/a", "a")
+        );
+
+        // Keys compare after JSON decoding: escaped spellings of the same
+        // name are duplicates, `a`/`A` and NFC/NFD variants are not.
+        let escaped_a = format!(r#"{{"a":1,"{bs}u0061":2}}"#);
+        assert_eq!(
+            scan_duplicate_object_keys(escaped_a.as_bytes()),
+            duplicate("/a", "a")
+        );
+        let escaped_claim_id = format!(r#"{{"claim_id":"x","{bs}u0063laim_id":"y"}}"#);
+        assert_eq!(
+            scan_duplicate_object_keys(escaped_claim_id.as_bytes()),
+            duplicate("/claim_id", "claim_id")
+        );
+        assert_eq!(
+            scan_duplicate_object_keys(br#"{"a":1,"A":2}"#),
+            DuplicateKeyScan::Clean
+        );
+        let nfc_nfd = format!(r#"{{"{bs}u00e9":1,"e{bs}u0301":2}}"#);
+        assert_eq!(
+            scan_duplicate_object_keys(nfc_nfd.as_bytes()),
+            DuplicateKeyScan::Clean
+        );
+
+        // `/` and `~` are RFC 6901-escaped in the pointer.
+        assert_eq!(
+            scan_duplicate_object_keys(br#"{"a/b":1,"a/b":2}"#),
+            duplicate("/a~1b", "a/b")
+        );
+        assert_eq!(
+            scan_duplicate_object_keys(br#"{"a~b":1,"a~b":2}"#),
+            duplicate("/a~0b", "a~b")
+        );
+
+        // Duplicates are found after every value form, not only numbers.
+        assert_eq!(
+            scan_duplicate_object_keys(
+                br#"{"k":[null,true,false,-0.5e+2,"s",{"x":1},[1,2]],"k":{}}"#
+            ),
+            duplicate("/k", "k")
+        );
+
+        // A duplicate-free document covering every value form is clean, and
+        // so are top-level scalars.
+        let clean_inputs: [&[u8]; 9] = [
+            br#"{"a":null,"b":true,"c":false,"d":-12.5e-3,"e":"str","f":{},"g":[],"h":[{"i":1}]}"#,
+            b"null",
+            b"true",
+            b"false",
+            b"0",
+            b"-0.0e+0",
+            br#""text""#,
+            b"[]",
+            b"{}",
+        ];
+        for clean in clean_inputs {
+            assert_eq!(
+                scan_duplicate_object_keys(clean),
+                DuplicateKeyScan::Clean,
+                "input {:?}",
+                String::from_utf8_lossy(clean)
+            );
+        }
+    }
+
+    #[test]
+    fn duplicate_key_scan_defers_malformed_and_deep_input() {
+        // Anything the scanner cannot recognize is handed back to serde_json.
+        let malformed_inputs: [&[u8]; 15] = [
+            b"",
+            b"{,}",
+            b"{\"a\":1,}",
+            b"{\"a\" 1}",
+            b"{\"a\":1",
+            b"[1,]",
+            b"[1 2]",
+            b"{\"a\":\"unterminated}",
+            b"{\"a\":01}",
+            b"{\"a\":tru}",
+            b"{\"a\":.5}",
+            b"{\"a\":1e}",
+            b"{\"a\":1} {\"b\":2}",
+            b"{\"a\":1}x",
+            b"\xef\xbb\xbf{\"a\":1}",
+        ];
+        for malformed in malformed_inputs {
+            assert_eq!(
+                scan_duplicate_object_keys(malformed),
+                DuplicateKeyScan::Unscannable,
+                "input {:?}",
+                String::from_utf8_lossy(malformed)
+            );
+        }
+
+        // serde_json's default remaining-depth is 128, so 127 nested
+        // containers are the accepted boundary and one more defers.
+        let mut boundary = vec![b'['; MAX_SCAN_DEPTH];
+        boundary.extend(vec![b']'; MAX_SCAN_DEPTH]);
+        assert_eq!(
+            scan_duplicate_object_keys(&boundary),
+            DuplicateKeyScan::Clean
+        );
+        let mut too_deep = vec![b'['; MAX_SCAN_DEPTH + 1];
+        too_deep.extend(vec![b']'; MAX_SCAN_DEPTH + 1]);
+        assert_eq!(
+            scan_duplicate_object_keys(&too_deep),
+            DuplicateKeyScan::Unscannable
+        );
+        let mut deep_duplicate = vec![b'['; 200];
+        deep_duplicate.extend_from_slice(br#"{"a":1,"a":2}"#);
+        deep_duplicate.extend(vec![b']'; 200]);
+        assert_eq!(
+            scan_duplicate_object_keys(&deep_duplicate),
+            DuplicateKeyScan::Unscannable
+        );
+
+        // Number range is not the scanner's business: `1e999` is syntactically
+        // valid JSON, so the duplicate is still found and check_path lets
+        // serde_json's out-of-range parse error win first.
+        assert_eq!(
+            scan_duplicate_object_keys(br#"{"a":1,"a":1e999}"#),
+            DuplicateKeyScan::Duplicate(DuplicateObjectKey {
+                pointer: "/a".to_string(),
+                key: "a".to_string(),
+            })
+        );
+    }
 
     #[test]
     fn pointer_tokens_unescape_rfc6901_escapes() {

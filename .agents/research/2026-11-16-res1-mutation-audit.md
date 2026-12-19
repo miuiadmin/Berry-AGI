@@ -2,7 +2,7 @@
 
 Type: survey
 Status: current
-Updated: 2026-11-16
+Updated: 2026-11-17
 
 一句话说明：本报告综合只读变异审计、owner/design 边界裁决与第二轮遗漏审计回归三路结果，用 226 份变异 claim 复核当前 `--res1-check` 的 C2/C3 路径，列出现行 fail-open、owner 待签项、可直接落地的机械检查与最危险的误读；它不认证任何证据，不改代码，不改现有文档。
 
@@ -12,7 +12,7 @@ Updated: 2026-11-16
 
 **方法。** 所有变异由同一份 `target/debug/orsi-eval-demo --res1-check <path> --json` 执行，共 226 份 claim：`/tmp/res1-mutations/run.py` 148 条字段/小组合变异加 40 条 digest 对照，`run2.py` 14 条变异加 17 条 digest 对照，`run3.py` 7 条 anchor 洗白与未知键探测；每份写在 `/tmp/res1-mutations/cases*/claim.json`。综合阶段重跑基线、`A10 → N1`、gate provenance、C3 transfer-only、C3 sealed unverified 与 contamination 六组，并重跑 `run3.py`；本报告引用的输出均为当前 tree 实测。
 
-**基线。** `--res1-check` 返回 exit 0、`valid=true`、`effective_grade=C2`、`findings=[]`、`request_digest=92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`、caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`、`anchor.status=ok`、`anchor.count=29`。fixture 的 gate-1 只有 `split_id`/`role`/`task_set_digest`，没有 `measured_n`/`task_count`/`evaluation_points`；anchor-1 为 `measured_n=29`、`task_count=29`、`provenance_class=real_task`、`exposure_status=sealed_read`。
+**基线。** `--res1-check` 返回 exit 0、`valid=true`、`effective_grade=C2`、`findings=[]`、`request_digest=92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`、caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`、`anchor.status=ok`、`anchor.count=29`。fixture 的 gate-1 声明 `split_id`/`role`/`task_set_digest` 与显式 `provenance_class=real_task`（默认值、不改变 digest），没有 `measured_n`/`task_count`/`evaluation_points`；anchor-1 为 `measured_n=29`、`task_count=29`、`provenance_class=real_task`、`exposure_status=sealed_read`。
 
 **边界。** fixture 是合成测试数据，`evidence_level=production` 只为避开 `mechanism_demo` 的 C1 cap，不能发布、采纳或引用为 C2 证据；变异只证明机械接受面，不证明证据真实、统计有效或 grade 应得。所有变异在 `/tmp`，仓库代码与现有文档未改，本报告是唯一新增文件；CLI 结论只对当前 tree 的调试二进制成立；未做外部 anchor 池、数据许可、独立审计或真实 sealed 平台核查。
 

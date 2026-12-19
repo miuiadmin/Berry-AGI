@@ -13,7 +13,7 @@ Status: implemented — `--res1-check` 把 `claim_id`/`case_id` 与 `parent_clai
 - `splits[]` 的 `split_id` 同时要求非空白与唯一：非空白复用 `field_non_blank_string`（与 `claim_id`/`case_id` 同 ECMA-262 `\S` 口径，U+FEFF 算空白、U+0085 不算），纯空白是 parse 层 typed error、无报告与 digest；唯一性仍在解析层检查，重复时返回 typed error，pointer 指向后出现的 `/splits/{index}/split_id`，message 回指首次使用。判重是 exact-string，不做大小写、Unicode 或首尾空白归一化。理由是所有下游检查按 `position()` 解析 split id，重复会让报告无法唯一命名；这条与重复 `anchor.split_refs`/`evaluation_points` 的 parse 层约定一致。
 - N1 披露：`caveats` 保持 10 条、顺序与前缀不变，`anchor_checks_opt_in=true` 的正文新增「删除顶层 `anchor` 可把已测 `E_ANCHOR_REGRESSION`/REJECT 洗成 `valid=true`/C1，且 `request_digest` 与从未带 anchor 相同；checker 不保留 NOT_RUN/regression receipt」；并限定该 C1 结果只在 anchor 回归是该 claim 唯一 error 且无更严重 cap 的 pinned 场景下成立，若还有 `budget.usage_match=unknown` 则得到 `valid=true`/`UNSCORED`，若还有 `E_CANDIDATE_DIGEST_SAME` 等 error 则仍 `valid=false`。评测器 README 新增同内容段落并链到变异审计 §3.2。新增回归 pin `anchor_regression_deleted_anchor_is_valid_c1_with_clean_digest` 固定当前行为：删除 anchor 后 C1、digest 等于干净删除、不同于回归 claim。删除顶层 `anchor` 也会擦掉 anchor-scoped 的 `/anchor/non_inferiority/prereg/frozen_at` `E_DATE_ORDER`：future prereg 的 claim 带 anchor 时 `valid=false`、`effective_grade` 不变，删除后 `valid=true`/C1 且 digest 等于干净删除；回归 pin `anchor_prereg_date_order_deleted_anchor_is_valid_c1_with_clean_digest` 固定这条路径。政策归属拆开：缺 anchor 的 C1 政策与 NOT_RUN receipt 改判归 owner R1-3；把 anchor 存在性本身写入 `request_digest` 属 R1-13/R1-17 的 canonicalization；本批只披露并加 pin，不改政策。
 - C2 fixture `res1_claim_c2_anchor_v0.json` 的 `gate-1` 显式声明 `provenance_class=real_task`，并补 `res1_schema` 断言：fixture 仍标为合成数据（`claim_id` 含 `fixture`）、gate split 不带 `measured_n`/`task_count`（不声称 gate 测量）。显式 provenance 只是声明值，checker 不读非 anchor provenance、不施加 cap，`request_digest` pin 仍为 `92a1891b…`。
-- 测试计数：`tests/res1_check.rs` 157 → 163（原批次新增 6 项：`blank_claim_id_is_a_typed_error`、`blank_case_id_is_a_typed_error`、`ids_with_surrounding_whitespace_are_valid`、`duplicate_split_id_is_a_typed_error`、`anchor_prereg_frozen_at_after_measured_at_is_an_error`、`anchor_regression_deleted_anchor_is_valid_c1_with_clean_digest`）→ 165（后审计修复再加 2 项：`blank_split_id_is_a_typed_error`、`anchor_prereg_date_order_deleted_anchor_is_valid_c1_with_clean_digest`）；`tests/res1_schema.rs` 维持 29 项；package 885、workspace 1046。
+- 测试计数（2026-11-16 机械加固批次快照）：`tests/res1_check.rs` 157 → 163（原批次新增 6 项：`blank_claim_id_is_a_typed_error`、`blank_case_id_is_a_typed_error`、`ids_with_surrounding_whitespace_are_valid`、`duplicate_split_id_is_a_typed_error`、`anchor_prereg_frozen_at_after_measured_at_is_an_error`、`anchor_regression_deleted_anchor_is_valid_c1_with_clean_digest`）→ 165（后审计修复再加 2 项：`blank_split_id_is_a_typed_error`、`anchor_prereg_date_order_deleted_anchor_is_valid_c1_with_clean_digest`）；`tests/res1_schema.rs` 维持 29 项；package 885、workspace 1046。当前计数见 Follow-up（2026-11-17）。
 
 ## 备选
 
@@ -39,11 +39,12 @@ Status: implemented — `--res1-check` 把 `claim_id`/`case_id` 与 `parent_clai
 - `parent_claim_id` 的空白口径补逐字符矩阵 `parent_claim_id_whitespace_matrix`：16 个 ECMA-262 空白代表逐字符报 `E_LINEAGE_PARENT`（path `/change/parent_claim_id`）并原样回显，NEL/ZWSP/WJ/ZWNJ/ZWJ/LRI 六个非空白字符接受，U+200B-only parent 在 anchor claim 上仍 C2 且 `parent_resolved=false`。
 - `disjoint_from` 零重叠未解析目标是只读 pin `disjoint_from_zero_overlap_unresolved_target_is_silent_c2`：`task_overlap_count=0` 的 entry 在目标解析前被跳过，ghost 或空白 `split_id` 静默、不报 warning、不 cap，保持 C2；`task_overlap_count=1` 才报 `W_ANCHOR_DISJOINT_REF` 与 `anchor.overlap.unresolved` C1。第三项是 pin 已知缺口而非修复：零重叠先跳过再解析的行为未改；「重复 `disjoint_from` 拒绝」与「零重叠未解析目标改为报错/先解析」都仍未做，改报告面仍归 owner/schema。
 
-计数：`tests/res1_check.rs` 169、`tests/res1_schema.rs` 29、package 889、workspace 1,050；文档面仍 123 篇、0 告警。
+计数（2026-11-17 重复键批次后）：`tests/res1_check.rs` 174、`tests/res1_schema.rs` 29、package 896、workspace 1,057；文档面仍 123 篇、0 告警。本批增量：三个 parse 层形状门（`verifier.jvr` 对象、`visibility_receipt_digest` 字符串、顶层 `supersedes` 非空白字符串，均不投影 digest）、`caveats[5]` 措辞与 contains 断言、golden `boundary_profile_lite_c2_missing_anchor` 精确 cap 断言。重复键批次（2026-11-17）闭合重复 JSON 对象键缺口：`check_path` 在 `serde_json::from_slice` 前按原始字节扫描拒绝，任意对象层级、key 按 JSON 解码后比较、RFC 6901 pointer 指向后出现键；整份文档仍须 serde 解析成功，语法/数字范围/递归深度错误优先；`src/res1_check.rs` 另有 2 个 scanner 单元测试。
 
 ## 相关
 
 - [RES-1 变异审计](../../../research/2026-11-16-res1-mutation-audit.md)
+- [RES-1 schema 闭合第三批 note（2026-12-19 后续批次）](2026-12-19-res1-schema-closure-shape-gates.md)
 - [RES-1 机械加固后实施审计](../../../research/2026-11-16-res1-mechanical-hardening-verification.md)
 - [RES-1 fail-closed 加固研究](../../../research/2026-11-16-res1-fail-closed-hardening.md)
 - [RES-1 身份字段校验研究](../../../research/2026-11-16-res1-identity-validation.md)
