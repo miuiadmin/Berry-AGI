@@ -2,13 +2,13 @@
 
 Type: plan
 Status: draft
-Updated: 2026-11-06
+Updated: 2026-12-19
 
 一句话说明：把 M1 规格拆成可执行的 crate/模块图、任务 DAG、关键路径、de-risking spike、测试分母与 ADR 门，判定当前 M0 工作树能否作为 M1 起点；本文是实施计划，不是代码实现，也不改变 M1 的已冻结范围。
 
 ## 0. 决策摘要
 
-- **当前不具备直接实施 M1 的条件**：M0 代码真实存在且有 161 个仓内测试，但 `packages/`、`Cargo.toml`、`Cargo.lock`、`.cargo/` 全部是 untracked；没有 baseline commit/tag、v1 golden、ADR、迁移、checkpoint、单写者锁、FailPoint、性能基线或独立 verifier。
+- **当前不具备直接实施 M1 的条件**：M0 代码真实存在，M0 三 crate 有 161 个仓内测试；`packages/`、`Cargo.toml`、`Cargo.lock`、`.cargo/` 自 60c7b23（2026-11-08）起已 tracked，baseline commit 已存在，但仍无 baseline tag/run-manifest、v1 golden、ADR、迁移、checkpoint、单写者锁、FailPoint、性能基线或独立 verifier。
 - M1.0 必须先做 T0/T1/T2：冻结 M0 工作树为 baseline commit/tag、导出 3 份 v1 golden、签署 ADR-0/1/2/3/7/10；未完成前不写 Runtime 持久代码。
 - **crate 归属先裁决**：候选是保留 `orsi-core` 作为唯一类型/canonical/hash 家，新增 `orsi-runtime`、`orsi-model-fixture`、`orsi-tool-fixture`、`orsi-tool-supervisor`、`orsi-verify`；`orsi-verify` 零 workspace 依赖，或共享 `orsi-types` + Python 第二实现。ADR-0 不签，core/runtime 归属会边写边漂。
 - **PlanValidator 必须在 core**：runtime 的 Planner 只产 draft；否则 `ActivatePlan`/`CreateRun` 的校验无法在单事务内完成，会引入 TOCTOU 或 core→runtime 环。
@@ -21,9 +21,9 @@ Updated: 2026-11-06
 
 ## 1. 当前状态
 
-- Workspace 只有 3 个成员：`orsi-core`、`orsi-cli`、`orsi-adapter-fixture`；没有 `[features]`；依赖只有 serde/serde_json/rusqlite/sha2/uuid/thiserror/chrono/clap/anyhow/tempfile；`Cargo.lock` 无 proptest/serde_jcs/fs2/nix。
+- Workspace 有 4 个成员：`orsi-core`、`orsi-cli`、`orsi-adapter-fixture`、`orsi-eval-demo`（M0 内核 crate 仍是前三者；`orsi-eval-demo` 是 RES-1 demo crate）；没有 `[features]`；依赖只有 serde/serde_json/rusqlite/sha2/uuid/thiserror/chrono/clap/anyhow/tempfile；`Cargo.lock` 无 proptest/serde_jcs/fs2/nix。
 - `orsi-core` 暴露 14 个模块：adapter/canonical/cas/command/doctor/error/event/home/kernel/projection/schema/state/store/types；没有 `version.rs`、`migrate.rs`、`event_registry.rs`、`lock.rs`、`checkpoint.rs`、`migrations/`。
-- 仓内 `#[test]` 共 161 个：core src 96 + core tests 40 + CLI src 9 + CLI tests 12 + adapter 4；M0 note 自述 2026-11-05 用 cargo 1.99.1/rustc 1.99.1 复跑通过，但本报告未重新运行；无 CI 日志、硬件 digest。
+- M0 三 crate 仓内 `#[test]` 共 161 个：core src 96 + core tests 40 + CLI src 9 + CLI tests 12 + adapter 4；M0 note 自述 2026-11-05 用 cargo 1.99.1/rustc 1.99.1 复跑通过，但本报告未重新运行；无 CI 日志、硬件 digest。
 - 持久化表面：8 类 M0 事件、4 张投影表、6 张必需表、单一 schema 版本 1；events 表 13 列。
 - Append 路径：每次 append 在同一 IMMEDIATE 事务内先全链 `verify_chain_in`，再在新内存库全量重放投影并比较 digest；单条 O(n)、批量 O(n²)；没有 chain/projection checkpoint。
 - 版本机制：唯一常量 `SCHEMA_VERSION=1`；doctor 只有单轴；config.json 另写一份 schema_version，doctor 不读。
@@ -38,13 +38,13 @@ Updated: 2026-11-06
 - CLI：status/events/doctor/adapter list 直接 pretty-print 裸 JSON；main 把所有错误压成退出码 1；没有 3/4/5/130/143，没有 --dry-run/--idempotency-key/--legacy-json；只有 bin target。
 - 写路径不封闭：`Kernel::store()/store_mut()` 与 `EventStore::conn()/append()` 都是 pub；测试直接用 `store_mut().append(forged)` 绕过命令校验。
 - 表规模差距：M1 要求 19 张 PROJECTED_TABLES（4 原有 + 15 新增）与 3 张 RUNTIME_TABLES（tool_sessions/leases/workspace_leases），另加 object_refs 控制表；当前 reset 硬编码 4 条 DELETE、state_digest 硬编码 4 张表、REQUIRED_TABLES 硬编码 6 张。
-- **M0 代码全部 untracked**：`git status` 显示 `?? packages/`、`?? Cargo.toml`、`?? Cargo.lock`、`?? .cargo/`；`git ls-files packages` 为空；HEAD 是研究文档提交。没有 baseline/tag 就无法复现 golden、回滚迁移或二分哈希回归。
+- **M0 代码已 tracked，但仍无 baseline tag**：`packages/`、`Cargo.toml`、`Cargo.lock`、`.cargo/` 自 60c7b23（2026-11-08「升级 Curia 2.4.1，提交 M0 内核与 M1-M3 规格」）起 tracked；`git ls-files packages` 非空（92 个文件）；baseline commit 已存在，但 `git tag` 仍为空。没有 tag 就无法复现 golden、回滚迁移或二分哈希回归。
 
 ## 2. 需求映射（R0-R28）
 
 | 需求 | 现状 | 缺口/任务 |
 |---|---|---|
-| R0 baseline/golden | 无提交、无 fixtures | T0/T1；改 event.rs 前导出 3 份 v1 golden |
+| R0 baseline/golden | 代码已 tracked（60c7b23）；无 tag、无 fixtures | T0/T1；改 event.rs 前导出 3 份 v1 golden |
 | R1 五轴版本 | 只有 SCHEMA_VERSION=1，doctor 单轴 | T3 `version.rs`、doctor 五轴、config/meta 对齐 |
 | R2 事件 v2 信封 | v1 四可选 id + 裸 payload，13 列 | T4 `envelope.rs` + schema 列 + 字段矩阵；补 plan_id/proposal_id/payload_version |
 | R3 双哈希域 | 单域、无分派、None 省略 | T5 冻结 v1 函数 + v2 函数 + golden |
@@ -144,7 +144,7 @@ runtime（执行策略，不打开 SQLite）：
 
 | 任务 | 依赖 | 交付物 | Gate | 主要风险 |
 |---|---|---|---|---|
-| T0 冻结 M0 基线 | 无 | 把 untracked 的 packages/Cargo.toml/Cargo.lock/.cargo 提交为 baseline commit + tag；保存 cargo/rustc、OS/CPU/FS、命令、起止时间、逐测试结果、硬件 digest 的 run manifest | Pre-G0/K1/K2 | M0 全部 untracked，没有 tag 无法复现/回滚/二分 |
+| T0 冻结 M0 基线 | 无 | 代码已 tracked（60c7b23，2026-11-08）；为冻结的 baseline commit 补 tag；保存 cargo/rustc、OS/CPU/FS、命令、起止时间、逐测试结果、硬件 digest 的 run manifest | Pre-G0/K1/K2 | 代码已 tracked 但仍无 tag/run-manifest，基线无法复现/回滚/二分 |
 | T1 导出 3 份 v1 golden | T0 | 未改动二进制导出 task/run/step/proposal 生命周期与篡改负例的 3 份 v1 JSONL + expected.json；v2 golden 由独立 canonical 实现生成 | G0/K1 | 当前 0 fixtures；必须在 event.rs 改动前导出 |
 | T2 ADR 第一批 | T0 | ADR-0（crate/workspace/feature/public surface）、ADR-1（事件 v2/64KiB）、ADR-2（迁移 forward-only/备份/epoch/restore）、ADR-3（checkpoint/STRICT）、ADR-4（Plan 激活/step 物化/plan-scoped）、ADR-7（批量幂等/event_id）、ADR-10（CLI envelope/legacy）、ADR-11（verifier 独立性）；同时记录 cargo 离线/vendoring、release profile、target 体积预算 | Pre-G0 | 未签就只能边写边改；ADR-4 必须前移到 T6 前 |
 | T3 五轴版本 | T2 | version.rs 五轴；schema::SCHEMA_VERSION 作为 DB 轴别名；doctor 五轴；config/meta 版本对齐或废弃 config 版本 | G0 | config/meta 双源；doctor 单轴 |
@@ -155,7 +155,7 @@ runtime（执行策略，不打开 SQLite）：
 | T8 CLI envelope 与 ErrorCode | T3,T4 | core ErrorCode/map_error；orsi-cli lib.rs/output.rs；CliEnvelope；退出码 0/1/2/4/5；--dry-run/--idempotency-key；更新 M0 裸 JSON 契约测试；**补 orsi migrate/--restore、model/tool reconcile、plan reject/withdraw 的 CLI 入口** | G1/CLI | 3/130/143 语义要等 M1.7；--legacy-json 覆盖范围未定 |
 | T9 测试支撑 | T0,T2 | 不依赖 crate feature 的 FailPoint 抽象、kill -9 运行器、perf_append.rs（1k/3k/10k，release，median of 5，硬件 digest）、MIG 注入脚手架、golden 导出脚本；failpoint feature 等 ADR-0 后置；加 proptest/tests/architecture.rs/cargo tree 断言 | G0/K2/K5/K7 | 当前无 proptest/FailPoint/性能基线；共享 CI 绝对阈值误报 |
 | T10 Kernel 批量 API | T5,T7,T2 | execute_with/execute_batch/append_batch_guarded/append_event/event_by_id/dry_run + CommandContext；event_id=cmd-派生；all-or-none 幂等；store_mut/conn/append 收紧到 test-util/doc-hidden | G1 | append_event 幂等未定义；M0 forged 测试需要 raw API |
-| T10b 创建 runtime crate | T2,T10 | 新建 orsi-runtime 骨架，更新 Cargo.toml members/default-members；定义 wire DTO 家（orsi-wire 或 JSON schema）；cargo metadata/依赖方向检查 | Pre-T11 | crate_graph 假定 8 成员，当前只有 3 |
+| T10b 创建 runtime crate | T2,T10 | 新建 orsi-runtime 骨架，更新 Cargo.toml members/default-members；定义 wire DTO 家（orsi-wire 或 JSON schema）；cargo metadata/依赖方向检查 | Pre-T11 | crate_graph 假定 8 成员，当前只有 4 |
 | T11 Plan/Step/requeue | T10b | core plan/{types,digest,validate}；PlanV1/StepV1/PlanStatus；7 个 Plan 命令；step_id 派生；run/plan_bound 单事务物化 N 条 step/created；Step Running→Ready 仅 requeue | G1 | steps.run_id NOT NULL；PlanValidator 必须在 core |
 | T12 Attempt | T11,T10 | attempt.rs 的 AttemptStatus/AttemptTrigger/validate；attempts 表/投影；Create/Transition/Interrupt/Reconcile 命令；with_attempt 接线 | G1 | attempt_id 是所有后续事件族 join key，晚接线会全体返工 |
 | T13 单写者锁 | T6,T2 | lock.rs/HomeLock；第二写者 WriterBusy；stale 策略由 ADR 定；maintenance_epoch；doctor 报告 lock/home FS | G1 | 两个 Kernel 同时打开；NFS/SMB 必须拒绝 |
@@ -195,7 +195,7 @@ runtime（执行策略，不打开 SQLite）：
 
 | Spike | 问题 | 最小实验 | 退出 | 时间盒/失败 |
 |---|---|---|---|---|
-| S1 T0/T1 | untracked 工作树能否作为可复现 baseline 并导出 3 份 v1 golden | 隔离分支提交 packages/Cargo 并打 tag；未改动二进制导出 3 份日志；同二进制重放逐行比较 | 3/3 seq/payload_json/prev_hash/hash 逐行相等；tag checkout 可复跑 161；无未提交代码参与 | 1-2 人日；失败先修 M0，不进 M1.0 |
+| S1 T0/T1 | 已 tracked 工作树（代码自 60c7b23 tracked；tag/run-manifest/golden 仍缺）能否作为可复现 baseline 并导出 3 份 v1 golden | 在冻结的 baseline commit 上打 tag；未改动二进制导出 3 份日志；同二进制重放逐行比较 | 3/3 seq/payload_json/prev_hash/hash 逐行相等；tag checkout 可复跑 161；无未提交代码参与 | 1-2 人日；失败先修 M0，不进 M1.0 |
 | S2 T5 | 能否不改 v1 哈希结果新增 v2 | 冻结 v1 map 构造；另写 v2 显式 null；3 golden 逐字节；v2 逐字段 tamper + proptest 差分；v1 draft 带 v2 字段应 InvalidEnvelope | 3/3 byte-exact；11 类信封篡改仍拒绝；v2 null 与缺省不同 | 3-5 人日；K1 停线 |
 | S3 T6 | v1→v2 forward-only、崩溃安全、fingerprint 相等 | 0001 去 IF NOT EXISTS/INSERT OR IGNORE；0002 additive；ledger/journal/VACUUM INTO/quick_check；MIG 4 点 ×10；fingerprint 排除 created_at；旧二进制并发写 | 3/3 golden 逐行；fresh/upgraded equal；4/4 kill 点可恢复；0002 幂等；v3 SchemaTooNew；v1 写打开 SchemaUpgradeRequired | 5-8 人日；K2，不发布 v2 |
 | S4 T4 | 冻结 M0 8 类后未知事件能否 fail-closed | 登记 8 类；Applied::{Projected,LogOnly}；未知返回 UnsupportedEvent；future/unknown 改拒绝；扫描 3 golden event_type | 8/8 replay；append/rebuild/doctor typed 失败；`_ => {}` 删除 | 2-3 人日；旧日志未登记类型先加 LogOnly allowlist |
@@ -252,7 +252,7 @@ runtime（执行策略，不打开 SQLite）：
 
 | ID | 级别 | 风险 | 触发信号 | 缓解 |
 |---|---|---|---|---|
-| R-01 | high | 基线不可复现：M0 全部 untracked，无 commit/tag | git status 显示 packages/Cargo 全 ?? | T0 先提交并打 tag；golden 只在 tag 上生成 |
+| R-01 | high | 基线不可复现：代码已 tracked（60c7b23），但仍无 tag/run-manifest | `git tag` 为空；无 run manifest | T0 补 baseline tag 与 run manifest；golden 只在 tag 上生成 |
 | R-02 | high | v1 哈希回归（K1）：None 省略 vs 显式 null | 3 份 golden 不能逐字节 | T5 冻结 v1 函数；v2 独立；逐字段 tamper |
 | R-03 | high | 迁移不可逆（K2）：半 v2/ledger 不一致/fingerprint 不等 | MIG 点不能恢复；fresh≠upgraded | T6 VACUUM INTO/journal/单事务/4 点/epoch；S3 |
 | R-04 | high | crate 归属冲突：Plan/Budget/Lease/Checkpoint 同时在 core/runtime | 两套 BudgetDims/LeaseGuard 或 core→runtime 环 | ADR-0 先签所有权表；PlanValidator 在 core |
@@ -368,7 +368,7 @@ runtime（执行策略，不打开 SQLite）：
 ### 10.3 证据缺口
 
 - not-run：本报告未重跑 cargo test；M0 note 与 2026-11-05/06 复跑记录是 161 项通过，但本报告没有新的 CI 日志/硬件 digest；缺 manifest 记 NOT_RUN。
-- not-found：无 baseline commit/tag；packages/Cargo.toml/Cargo.lock/.cargo 全部 untracked；`git ls-files packages` 为空。
+- not-found：无 baseline tag/run-manifest；packages/Cargo.toml/Cargo.lock/.cargo 自 60c7b23（2026-11-08）起 tracked，`git ls-files packages` 非空（92 个文件），但 `git tag` 为空。
 - not-found：无 v1 golden/expected.json/fixtures；G0 的 3/3 逐行相等不可执行。
 - not-found：无 v2 golden 哈希向量；v2 由被测实现自产会构成循环证据。
 - not-found：无 ADR-0 到 ADR-12 文件。
@@ -376,7 +376,7 @@ runtime（执行策略，不打开 SQLite）：
 - not-found：无性能基线；3000 p95、10k verify、R0/R2、RSS、model/tool p95 都未测。
 - not-found：无 proptest/quickcheck；Cargo.lock 无 proptest。
 - not-found：无 ORSI-CANON-1 实现；M1 cassette key 写 request_digest_jcs，但依赖无 JCS；M2 已冻结 ORSI-CANON-1，规范冲突未裁决。
-- not-found：无 orsi-runtime/model fixture/tool fixture/supervisor/verify crate；packages 只有 3 个 crate。
+- not-found：无 orsi-runtime/model fixture/tool fixture/supervisor/verify crate；packages 只有 4 个 crate（core/cli/adapter-fixture/eval-demo）。
 - not-found：无 PlanV1/StepV1/Attempt/Workspace/Artifact/Tool/Model/Context 的 Rust 类型、表或投影。
 - not-found：无真实 model provider/adapter/API key/usage/cassette。
 - not-found：无 sandbox backend 实测；本机无 bwrap，macOS sandbox-exec 弃用。
@@ -413,7 +413,7 @@ runtime（执行策略，不打开 SQLite）：
 ## 12. 适用边界
 
 - 本文是实施计划，不是代码；M1 的字段、状态、阈值、任务 DAG 与估算都是候选，落地前需 ADR 与 owner 签字。
-- M0 工作树 untracked；T0 未完成前不能把任何 golden/迁移/性能结论当可复现证据。
+- M0 代码已 tracked（60c7b23，2026-11-08），但仍无 baseline tag/run-manifest；T0 未完成前不能把任何 golden/迁移/性能结论当可复现证据。
 - 161 项测试是 M0 基线；本报告未重跑，缺 CI 日志/硬件 digest 记 NOT_RUN。
 - M1 只做单 Agent 纵切、1 条真实任务 + 2 条 smoke；10 条池/EvalContract 归 M2，ApprovalGrant/Verified sandbox 归 M2x，daemon 归 M2x/M4。
 - M1.x-H/R/E 独立 gate，不计入 M1 exit；M1.x-H 的 999.0.0-restored 不是官方 2.1.311，不能当 live conformance。

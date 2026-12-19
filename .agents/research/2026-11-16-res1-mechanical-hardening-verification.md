@@ -598,6 +598,40 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **文档面。** 两篇 implemented note（根字段形状门补全、跨入口重复键 parity）随实施批次落盘，收尾补互链与机械加固 note 链接；checker note 已含两条 2026-12-19 状态条与 191 快照链；评测器 README 的 `--res1-check` 契约/退出码段、跨入口重复键节、各受影响入口的重复键策略声明与测试清单（含补上的 `tests/dataset_catalog.rs` 条目）同步；根 README 特性从句与 1,097 计数句同步。本节是合并树计数的单点。
 
+## 18. 2026-12-19 机械收尾与 owner 决策提案包
+
+**范围与结论。** 本节记录彻底实施批次收尾（§17）之后的机械收尾轮。owner 口径：只实施「设计/schema 已确定修法、不发明新政策」的纯机械项；真正需 owner 选择的（cap 维度、例外对、自引用拒绝形态、digest 投影、阈值、语义）只产出决策提案。本轮落地两项纯机械改动（serde 深度对齐回归 pin、m1-readiness 过期事实刷新），产出 [RES-1 owner 决策提案包](../plans/2026-12-19-res1-owner-decision-dossier.md)（41 项待签），完成独立验证与文档收尾；不实施任何 owner 政策。本节只追加，不改 §0-§17；§17.2 的「合并树以本节为准」是当时快照口径，收尾后合并树计数以本节为准。决策与备选见 [机械收尾 note](../notes/implemented/architecture/2026-12-19-res1-mechanical-closeout.md)。
+
+### 18.1 机械项落地
+
+**深度对齐回归 pin（纯测试）。** [json_dup_keys.rs](../../packages/orsi-eval-demo/src/json_dup_keys.rs) 的 `tests` 新增 `serde_default_depth_boundary_matches_max_scan_depth`，把 serde_json 1.0.154（Cargo.lock 实测版本）默认接受边界与 `MAX_SCAN_DEPTH=127` 双向钉住：127 层数组/对象/混合嵌套（63 数组 + 64 对象）parse 成功且 scan Clean，128 层 serde 报 Syntax 类「recursion limit exceeded」且 scan Unscannable；边界处（126 层数组 + 重复键对象，共 127 容器）parse 成功且 scan 报精确 RFC 6901 pointer（`/0`×126+`/a`），128 容器 serde 递归错误先赢，无静默 last-wins 缺口。所有文档从 `MAX_SCAN_DEPTH` 常量构造、不写死深度：serde 升级改默认或单边改常量都会红。这是提案包 SCANNER-BOUNDARY 选项 (a)（实施前置条件无、纯测试），给 §12.3 登记的耦合风险一个仓内机械守卫；不改接受面/digest/shape/caveats。
+
+**m1-readiness 过期事实刷新（纯文档）。** [M1 实施就绪报告](../plans/2026-11-06-m1-implementation-readiness.md) 就地更正：M0 代码自 60c7b23（2026-11-08）起 tracked（`git ls-files packages` 92 文件、`git tag` 为空，本轮复核）、workspace 4 成员、R0 行现状/T0/S1/R-01/§10.3/§12 措辞同步，Updated 2026-11-06→2026-12-19。门禁保持开放：T0/S1 不标完成，tag/run-manifest/golden 仍缺，R-01 仍 high，「T0 未完成前不能把 golden/迁移/性能结论当可复现证据」保留；M0 内部事实（14 模块、161 分母、依赖清单与 Cargo.lock 排除项）不动。
+
+### 18.2 合并树实测计数（单点，2026-12-19 机械收尾复跑）
+
+**全量回归。** `cargo test --workspace --offline` exit 0：workspace 1,098 项 = package orsi-eval-demo 937 + 其余 crate 161（orsi-core 136、orsi-cli 21、orsi-adapter-fixture 4）。相对 §17.2 基线（workspace 1,097 / package 936 / lib 58）唯一增量是 lib 58→59（+1 即 18.1 深度对齐测试，回归日志确认 `serde_default_depth_boundary_matches_max_scan_depth ... ok`）；其余逐文件计数与 §17.2 一致（res1_check 191、res1_schema 29、res1_golden 8 函数/166 vector、res1_plan 70、manifest 46、sim 78、claim_audit 71、stats 46、ledger 32、dataset_catalog 69、tool_call 97、demo 58、compare 38、report 13、provenance 6、bfcl_fetch 21、run_all_tool 5）。复跑日志在 `/tmp/orsi-closeout-regression.log`。
+
+**工具链与门禁。** cargo/rustc 1.100.0；`cargo fmt --all --check` exit 0；`cargo clippy -p orsi-eval-demo --all-targets --offline -- -D warnings` exit 0（仅既有 workspace `rust-version` manifest 警告，与本批无关）；`node .agents/tools/check-docs.mjs --strict` 128 篇/0 告警（基线 127 + 机械收尾 note 1）、`--health` exit 0；`git diff --check` 干净；schema 文件 diff 0 行。四个硬 pin 逐字节不变，由测试钉住并随 1,098 项通过（断言单点：tests/res1_check.rs `legacy_pins_unchanged` :5296 覆盖 claim()/v0+system/身份三组，tests/res1_schema.rs `c2_anchor_fixture_matches_active_root_and_checker` :1914/:2072 覆盖 C2 fixture pin 捆绑）；验证侧另有 CLI 逐字节复验（§18.3）。13 键 shape 与 10 条 caveats 不变。
+
+**文档面。** 新增机械收尾 note 与本节；评测器 README 测试清单补 lib 深度对齐测试句（lib 58→59）、跨入口重复键节补耦合 pin 句、标准节补提案包指针；根 README workspace 总数句就地更新（1098）并补提案包条目；checker note 追加 2026-12-19 机械收尾状态条（res1_check 191 快照链不变）。提案包两处精度同步：pin 单点指针补 tests/res1_schema.rs 的 C2 bundle 断言位置（§18.3 minor 修复），§4 候选 2 与 SCANNER-BOUNDARY 选项 (a) 标已落地（提案包撰写与机械实施并行，原文「本轮未实施」对候选 2 已过期）。新增计数只在本节单点记录。
+
+### 18.3 owner 决策提案包与独立验证结论
+
+**提案包。** [RES-1 owner 决策提案包](../plans/2026-12-19-res1-owner-decision-dossier.md)（plan/draft）：41 项待 owner 裁定 = §2 标准级 R1-1..R1-17 共 17 项 + §3 代码级 24 项（含 §10.2 四个代码 gap CG-1..CG-4，gap 与决策按同一项计不重复计数）；每项含实施影响、pin 风险、依赖与保守推荐、签署位（签/退/改）。breaksDigestPin=true 共 6 项（R1-13/R1-15/R1-17/ROOT-1/VBUDGET/CANONVER），三个实测陷阱（根闭合/canonical 根切换、verification_budget 缺失惩罚、canon 版本落点）与 DATE-2 次级陷阱见提案包 §1。§17.4 所列剩余 owner 项全部转入提案包 §2/§3 待签；warning-only 披露与 `\S` 收紧在提案包 §4 列为候选，待 owner 确认，本轮未实施。提案包不是签署、不是现行规则；签署前 checker 只跑已落地机械子集，`valid=true`/C2 仍是机械结论。
+
+**独立验证（pass-with-notes，43 探针）。** `/tmp/orsi-verify-closeout` 的 43 条独立只读 CLI 探针全部通过：深度边界 CLI 级对齐（根对象占 serde 128 预算中的 1 层，126 层嵌套 parse + digest 不变、127 层 serde 递归错误；127 总容器重复键报精确 pointer、128 serde 先赢）、反引号/换行/NUL/斜杠/波浪号重复键拒绝且合法单现保持 digest `92a1891b…`、22 条政策中立探针确认 CG-1..CG-4/N2/VBUDGET/CONTAM/REVOKED/ROOT-1/J09/GMIN/DATE-1/DATE-2/GRANT-1/SUPERSEDES/WHITESPACE 保持 fail-open/未签原状。全量回归 1,098 通过、四 pin CLI 逐字节复验（C2 fixture exit 0/valid/C2/findings=[]/caveats=10/caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`）、fmt/clippy/check-docs 干净。初始 2 个探针失败均为探针侧伪影（脚本签名 bug；`splits[].split_id` 自 2026-11-16 批次已非空白门，提案包 WHITESPACE 清单正确排除它），修正后全绿。
+
+**验证记账项（非缺陷）。** (1) minor：提案包 §0/§6 pin 单点指针原只指 `legacy_pins_unchanged`（3/4 pin），漏 tests/res1_schema.rs 的 C2 bundle 断言——本轮已修（§18.2 文档面）。(2) 提案包引用的 §17.2 计数相对收尾后树过期——已知同步项，由本节承接。(3) C3-SEALED 决策数据行号（res1_plan.rs:1148/:1600-1614）是 2026-11-16 二轮快照，当前位置 :1184-1186/:1650，实质准确、决策数据已标转引、提案包正文用符号名。(4) GATEMAIN/CONTAM 标 breaksDigestPin=false 在提案包「自然实现」口径下成立，但强制缺失→insufficient/缺省→unknown 路径会破 C2 pin，提案包 prose 已标明，owner 须读 pin 风险文本而非只看布尔。
+
+### 18.4 新登记 owner 项与覆盖限制
+
+**新发现（本轮机械摸底，code-confirmed）：orsi-core AdapterManifest 重复键 last-wins。** [adapter.rs](../../packages/orsi-core/src/adapter.rs) 的 `AdapterManifest::load`（:66-70）对本地 manifest 文件 `fs::read_to_string` 后裸 `serde_json::from_str`，无重复键扫描；运行时被 `orsi-cli adapter list`（cli.rs `collect_adapters` :612）与 `adapter check`（经 core `conformance` :459-460）使用，重复 manifest 键静默 last-wins。该读取者不在 §13.1 入口矩阵（矩阵只覆盖 eval-demo 入口 + adapter-fixture JSON-RPC），也未登记于 RES-1 加固 lineage。共享扫描器在 orsi-eval-demo（core 不依赖它；eval-demo→core 依赖会把 rusqlite 拉进独立 demo crate），hook 它须 owner 裁决扫描器 crate 落点（移入 core/复制/新建共享 crate）、文档化保证范围扩到另一 crate 的 CLI 面、typed-error/message 形态（`OrsiError::InvalidManifest` 还是新变体）——跨 crate 架构+范围+措辞政策，本轮不实施；不在提案包 41 项（RES-1 范围）内，登记于此待 owner 裁定或后续提案包修订。adapter stdout JSON-RPC 通道与 isolated_suite `parse_worker_output` 属进程通道（类比已文档化的 fixture 例外），是另一范围问题，非本地文件读取者。
+
+**治理项（归属不变）。** m2-foundation note 的 Proposal/Status 张力仍留 owner 在 M2.0 澄清（§17.3，不能机械翻 implemented：无签署/验证）；RES-0/R1 owner 签署、M2.0 ADR 签署不变。
+
+**覆盖限制。** 结论只对当前工作树与重建后的 `target/debug/orsi-eval-demo` 成立；验证探针在 `/tmp/orsi-verify-closeout`、收尾复跑日志在 `/tmp/orsi-closeout-regression.log`（只读验证不改仓内文件）；未引入 JSON Schema validator，未做模型调用、真实 sealed/M2x receipt、跨版本 digest canonicalization 或 owner 签署。提案包 41 项全部未签，本文不代签；`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
+
 ## 相关
 
 - [RES-1 变异审计](2026-11-16-res1-mutation-audit.md)
@@ -606,7 +640,10 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 - [RES-1 schema 闭合第三批 note](../notes/implemented/architecture/2026-12-19-res1-schema-closure-shape-gates.md)
 - [RES-1 根字段形状门补全 note](../notes/implemented/architecture/2026-12-19-res1-root-gate-completion.md)
 - [RES-1 跨入口重复键 parity note](../notes/implemented/architecture/2026-12-19-res1-dup-key-parity.md)
+- [RES-1 机械收尾 note](../notes/implemented/architecture/2026-12-19-res1-mechanical-closeout.md)
+- [RES-1 owner 决策提案包](../plans/2026-12-19-res1-owner-decision-dossier.md)
 - [RES-1 设计草案](../plans/2026-11-13-res1-design.md)
 - [RES-1 claim envelope 检查器](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)
+- [M1 实施就绪报告](../plans/2026-11-06-m1-implementation-readiness.md)
 - [评测器 README](../../packages/orsi-eval-demo/README.md)
 - [C2 anchor fixture](../../packages/orsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json)

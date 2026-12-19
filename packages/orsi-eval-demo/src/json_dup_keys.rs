@@ -487,6 +487,106 @@ mod tests {
     }
 
     #[test]
+    fn serde_default_depth_boundary_matches_max_scan_depth() {
+        // Pin serde_json's own acceptance boundary to MAX_SCAN_DEPTH in both
+        // directions: serde's default remaining-depth is 128, so it accepts
+        // at most MAX_SCAN_DEPTH nested containers and rejects one more with
+        // a syntax-category recursion error. If a serde upgrade moves that
+        // limit, or someone bumps MAX_SCAN_DEPTH alone, this test turns red
+        // instead of silently opening a last-wins gap between what serde
+        // accepts and what the scanner can scan. Every document is built
+        // from the constant, never from a hardcoded depth.
+        let nested = |open: &str, close: &str, depth: usize| -> String {
+            format!("{}0{}", open.repeat(depth), close.repeat(depth))
+        };
+        let parses = |bytes: &[u8]| serde_json::from_slice::<serde_json::Value>(bytes).is_ok();
+        let recursion_error = |bytes: &[u8]| {
+            let err = serde_json::from_slice::<serde_json::Value>(bytes)
+                .expect_err("document beyond the recursion limit must not parse");
+            assert_eq!(err.classify(), serde_json::error::Category::Syntax);
+            assert!(
+                err.to_string().contains("recursion limit exceeded"),
+                "unexpected error: {err}"
+            );
+        };
+
+        // Arrays: MAX_SCAN_DEPTH containers parse and scan clean, one more
+        // defers to serde's recursion error on both sides.
+        let arrays = nested("[", "]", MAX_SCAN_DEPTH);
+        assert!(parses(arrays.as_bytes()));
+        assert_eq!(
+            scan_duplicate_object_keys(arrays.as_bytes()),
+            DuplicateKeyScan::Clean
+        );
+        let arrays_over = nested("[", "]", MAX_SCAN_DEPTH + 1);
+        recursion_error(arrays_over.as_bytes());
+        assert_eq!(
+            scan_duplicate_object_keys(arrays_over.as_bytes()),
+            DuplicateKeyScan::Unscannable
+        );
+
+        // Objects spend depth exactly like arrays.
+        let objects = nested(r#"{"k":"#, "}", MAX_SCAN_DEPTH);
+        assert!(parses(objects.as_bytes()));
+        assert_eq!(
+            scan_duplicate_object_keys(objects.as_bytes()),
+            DuplicateKeyScan::Clean
+        );
+        let objects_over = nested(r#"{"k":"#, "}", MAX_SCAN_DEPTH + 1);
+        recursion_error(objects_over.as_bytes());
+        assert_eq!(
+            scan_duplicate_object_keys(objects_over.as_bytes()),
+            DuplicateKeyScan::Unscannable
+        );
+
+        // Mixed nesting spends the same shared budget.
+        let array_levels = MAX_SCAN_DEPTH / 2;
+        let object_levels = MAX_SCAN_DEPTH - array_levels;
+        let mixed = format!(
+            "{}{}0{}{}",
+            "[".repeat(array_levels),
+            r#"{"k":"#.repeat(object_levels),
+            "}".repeat(object_levels),
+            "]".repeat(array_levels)
+        );
+        assert!(parses(mixed.as_bytes()));
+        assert_eq!(
+            scan_duplicate_object_keys(mixed.as_bytes()),
+            DuplicateKeyScan::Clean
+        );
+        let mixed_over = format!("[{mixed}]");
+        recursion_error(mixed_over.as_bytes());
+        assert_eq!(
+            scan_duplicate_object_keys(mixed_over.as_bytes()),
+            DuplicateKeyScan::Unscannable
+        );
+
+        // No silent gap at the boundary: with exactly MAX_SCAN_DEPTH
+        // containers serde still parses and the scanner reports the
+        // duplicate; one container deeper serde's recursion error wins and
+        // the scan defers.
+        let mut at_limit = vec![b'['; MAX_SCAN_DEPTH - 1];
+        at_limit.extend_from_slice(br#"{"a":1,"a":2}"#);
+        at_limit.extend(vec![b']'; MAX_SCAN_DEPTH - 1]);
+        assert!(parses(&at_limit));
+        assert_eq!(
+            scan_duplicate_object_keys(&at_limit),
+            DuplicateKeyScan::Duplicate(DuplicateObjectKey {
+                pointer: format!("{}/a", "/0".repeat(MAX_SCAN_DEPTH - 1)),
+                key: "a".to_string(),
+            })
+        );
+        let mut over_limit = vec![b'['; MAX_SCAN_DEPTH];
+        over_limit.extend_from_slice(br#"{"a":1,"a":2}"#);
+        over_limit.extend(vec![b']'; MAX_SCAN_DEPTH]);
+        recursion_error(&over_limit);
+        assert_eq!(
+            scan_duplicate_object_keys(&over_limit),
+            DuplicateKeyScan::Unscannable
+        );
+    }
+
+    #[test]
     fn duplicate_key_message_is_the_shared_error_tail() {
         // Pin the exact wording every entry point echoes after its pointer
         // (and, for the ledger, its line number). A drift here would silently

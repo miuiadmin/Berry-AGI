@@ -54,12 +54,16 @@ Status: implemented — 新增只读 `--res1-check <path>`，读 `res1-claim-1` 
 
 - 2026-12-19 跨入口重复键 parity 状态：`DuplicateKeyScanner` 及辅助类型从 `src/res1_check.rs` 逐字提取为共享模块 `src/json_dup_keys.rs`（新增 `duplicate_key_message` 统一 message 尾巴），`check_path` 改引用后 `--res1-check` 的 report bytes/digest/stderr/exit 逐字节不变；上文「`src/res1_check.rs` 另有 2 个 scanner 单元测试」是历史快照，两个 scanner 测试现已随模块迁至 `json_dup_keys::tests` 并另加 message 尾巴 pin（lib 单元测试 57→58）。重复键拒绝扩展到全部 path/CLI JSON 读取入口（`--res1-plan`/`--res1-anchor-manifest`/`--res1-anchor-sim`/`--audit-report`/`--stats`/ledger JSONL 逐行（`--history`/`--compare`）/catalog 覆盖文件/`--predictions`/`--bfcl-data`），各入口按其 typed error 形态 exit 1、stdout 空、stderr 带 pointer（ledger 带行号），serde 语法/数字/深度错误仍优先；`--verify-datasets` MANIFEST 重复键降级 `manifest_warning`/exit 0、`orsi-adapter-fixture` 协议不变是文档化例外，value-based `*_value` 入口不提供保证。`tests/res1_check.rs` 191 不变，package 913→936、workspace 1,074→1,097，四个硬 pin（`0cf90557…`/`92a1891b…`/`a1e0a3fc…`/`53327f12…`）与 13 键 shape、10 条 caveats 不变（单点证据见审计 §16）。决策与备选见 [跨入口重复键 parity note](2026-12-19-res1-dup-key-parity.md)。
 
+- 2026-12-19 机械收尾状态：`json_dup_keys::tests` 新增 `serde_default_depth_boundary_matches_max_scan_depth`，把 serde_json 1.0.154 默认接受边界与 `MAX_SCAN_DEPTH=127` 双向钉住（文档全部从常量构造：边界处 parse 成功且 scan Clean，深一层 serde 递归错误先赢且 scan Unscannable，边界处重复键仍报精确 pointer；serde 升级改默认或单边改常量即红），给审计 §12.3 登记的耦合风险一个仓内机械守卫。纯测试，接受面/digest/shape/caveats 不变，`tests/res1_check.rs` 191 不变，四个硬 pin 不变；实测计数单点证据见审计 §18。剩余 owner 项全部收敛进 [owner 决策提案包](../../../plans/2026-12-19-res1-owner-decision-dossier.md) 待签，本轮不实施任何 owner 政策。决策与备选见 [机械收尾 note](2026-12-19-res1-mechanical-closeout.md)。
+
 ## 相关
 
 - [RES-1：change-centric RSI/Agent 评测标准（设计草案）](../../../plans/2026-11-13-res1-design.md)
 - [RES-1 schema 闭合第三批 note](2026-12-19-res1-schema-closure-shape-gates.md)
 - [RES-1 根字段形状门补全 note](2026-12-19-res1-root-gate-completion.md)
 - [RES-1 跨入口重复键 parity note](2026-12-19-res1-dup-key-parity.md)
+- [RES-1 机械收尾 note](2026-12-19-res1-mechanical-closeout.md)
+- [RES-1 owner 决策提案包](../../../plans/2026-12-19-res1-owner-decision-dossier.md)
 - [RES-1 P0 协议](../../../research/2026-11-13-res1-p0-protocol.md)
 - [RES-1 决策计算器笔记](2026-11-13-res1-decision-calculator.md)
 - [评测器 README（`--res1-check` 输入输出与示例）](../../../../packages/orsi-eval-demo/README.md)
