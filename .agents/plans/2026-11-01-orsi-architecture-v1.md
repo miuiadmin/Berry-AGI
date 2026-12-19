@@ -2,7 +2,7 @@
 
 Type: spec
 Status: draft
-Updated: 2026-11-01
+Updated: 2026-12-19
 
 一句话说明：ORSI 是一个以事件日志为唯一事实源、确定性内核调度、能力化运行时执行、进程化适配器扩展、内建 RSI 闭环的 Agent runtime；CLI 是控制面，Host Adapter 是外部 Agent 的执行器，资产与评测贯穿两者。
 
@@ -282,4 +282,4 @@ P0 的起手顺序是 M0 → M1 → M2 → M3；M4 与前三阶段并行探索�
 
 ## 17. 与 v0 的关系
 
-本文件取代 v0 架构草案中「ORSI 不接管用户入口、不做 Agent runtime」的范围假设；v0 的 RSI 闭环、资产模型、Adapter Contract、证据包与评测协议仍然有效，作为本架构的子系统保留。v0 文档保留为历史，见 [ORSI 架构草案](2026-10-31-orsi-architecture.md) 与 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
+本文件取代 v0 架构草案（`2026-10-31-orsi-architecture.md`，已翻 superseded）中「ORSI 不接管用户入口、不做 Agent runtime」的范围假设；v0 的 RSI 闭环、资产模型、Adapter Contract、证据包与评测协议仍然有效，作为本架构的子系统保留。v0 文档保留为历史，历史关系与决策因果见 [架构 v1 实现笔记](../notes/implemented/architecture/2026-11-01-architecture-v1.md) 与 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。

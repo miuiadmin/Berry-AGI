@@ -2,13 +2,13 @@
 
 Type: plan
 Status: active
-Updated: 2026-11-01
+Updated: 2026-12-19
 
 一句话说明：登记并关闭 ORSI 的定位、形态与边界决策；每个决策定稿后回写对应文档，并在 `notes/` 记录因果。
 
 ## 背景
 
-产品名已定 ORSI，同时包含 Agent runtime 与 RSI 改进层；Harness 是资产与评测底座，层级为 ORSI ⊃（Runtime + RSI Core + Harness）⊃ Adapter × N。目标 Agent 名单为 Claude Code、Codex、DSH、Qoder、WorkBuddy。本计划只保留尚未定稿的问题，已定事项见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)、[架构草案](2026-10-31-orsi-architecture.md) 与 [术语表](../GLOSSARY.md)。
+产品名已定 ORSI，同时包含 Agent runtime 与 RSI 改进层；Harness 是资产与评测底座，产品层级以 [产品层级契约](orsi-rsi-layer-charter/design.md) 为准。目标 Agent 名单为 Claude Code、Codex、DSH、Qoder、WorkBuddy。本计划只保留尚未定稿的问题，已定事项见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)、[架构 v1](2026-11-01-orsi-architecture-v1.md) 与 [产品层级契约](orsi-rsi-layer-charter/design.md)。
 
 ## 调研输入
 
@@ -36,7 +36,7 @@ Updated: 2026-11-01
 ## 步骤
 
 1. 按优先级认领问题，记录真实考虑过的选项与落选原因。
-2. 定稿后把结论回写到对应文档：定位写 [立项提案](2026-10-31-orsi-proposal.md)，架构写 [架构草案](2026-10-31-orsi-architecture.md)，排期写 [路线图](2026-10-31-orsi-roadmap.md)。
+2. 定稿后把结论回写到对应文档：定位写 [产品层级契约](orsi-rsi-layer-charter/design.md)，架构写 [架构 v1](2026-11-01-orsi-architecture-v1.md)，排期写 [路线图](2026-10-31-orsi-roadmap.md)。
 3. 非平凡决策在 `.agents/notes/` 新开一篇决策笔记，状态与所在 lifecycle 目录一致。
 4. 决策一旦落地，从本计划移除，不在正文保留历史；历史在 git 与笔记。
 

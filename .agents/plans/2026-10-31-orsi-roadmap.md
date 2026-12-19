@@ -2,7 +2,7 @@
 
 Type: plan
 Status: active
-Updated: 2026-11-01
+Updated: 2026-12-19
 
 一句话说明：现有阶段覆盖 RSI 改进层与多宿主适配；2026-11-01 创始人决定加入完整 Agent runtime，runtime 阶段与 P0 起手顺序待补充。
 
@@ -14,7 +14,7 @@ Updated: 2026-11-01
 
 ## 背景
 
-项目当前处于构思期，文档先行，尚无代码。阶段估算按单人全职计，仅作参考。待决事项集中在 [决策计划](2026-10-31-orsi-open-decisions.md)，架构约束见 [架构草案](2026-10-31-orsi-architecture.md)。
+项目处于早期实现（M0 内核骨架已落地，M1 与 M2 未开始），工程状态以根 README「当前状态」段为准。阶段估算按单人全职计，仅作参考。待决事项集中在 [决策计划](2026-10-31-orsi-open-decisions.md)，架构约束见 [架构 v1](2026-11-01-orsi-architecture-v1.md)。
 
 ## 步骤
 
@@ -41,7 +41,7 @@ P5 的范围：适配器 SDK 与示例、公开任务集与评测方法、与 Ag
 
 ## 未完成事项
 
-- [ ] P0：完成三个 spike（事件保真度、注入稳定性、跨 Agent 迁移与评测可复现性），结论回写 [架构草案](2026-10-31-orsi-architecture.md)。
+- [ ] P0：完成三个 spike（事件保真度、注入稳定性、跨 Agent 迁移与评测可复现性），结论回写 [架构 v1](2026-11-01-orsi-architecture-v1.md)。
 - [ ] P0：按 [决策计划](2026-10-31-orsi-open-decisions.md) 关闭首批决策项（命名细节、首个适配 Agent、WorkBuddy 扩展调研、形态组合）。
 - [ ] P0：建立 `packages/` 代码骨架与零依赖检查命令。
 - [ ] P1：实现首个适配器与 Skill 资产的安装、卸载、采集与回滚。

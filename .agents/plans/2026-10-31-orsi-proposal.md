@@ -1,8 +1,9 @@
 # ORSI 立项提案
 
 Type: proposal
-Status: draft
-Updated: 2026-11-01
+Status: superseded
+Superseded-by: [orsi-rsi-layer-charter 总体设计](orsi-rsi-layer-charter/design.md)
+Updated: 2026-12-19
 
 一句话说明：本提案 v0 的原始定位是「为现有 Agent 提供可安装的 RSI 层」；2026-11-01 创始人决定扩展为「完整 Agent runtime + RSI」，以下内容保留为历史，v1 提案待重写。
 

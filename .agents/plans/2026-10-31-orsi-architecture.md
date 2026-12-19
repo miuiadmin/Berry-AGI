@@ -1,8 +1,9 @@
 # ORSI 架构草案
 
 Type: spec
-Status: draft
-Updated: 2026-11-01
+Status: superseded
+Superseded-by: [ORSI 架构 v1](2026-11-01-orsi-architecture-v1.md)
+Updated: 2026-12-19
 
 一句话说明：本文件 v0 定义 Agent 无关的改进层内核、适配器契约、RSI 闭环与资产模型；2026-11-01 创始人决定扩展为完整 Agent runtime + RSI，以下正文保留为 v0 参考，runtime 架构待 v1 重写。
 
