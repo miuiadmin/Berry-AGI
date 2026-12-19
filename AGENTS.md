@@ -1,0 +1,5 @@
+# AGENTS.md — Berry-AGI
+
+- 仓库概览与目录布局见 [README.md](README.md)。
+- `rsi/` 是独立子项目：在 `rsi/` 内工作或修改文档时，以其 `rsi/AGENTS.md` 与 `rsi/.agents/README.md` 为准，并在 `rsi/` 下运行 `node .agents/tools/check-docs.mjs`。
+- `rsi/target/` 与 `rsi/参考项目/*/` 是本地统一管理的大文件/参考源码，不入 Git，不要 `git add -f`。
