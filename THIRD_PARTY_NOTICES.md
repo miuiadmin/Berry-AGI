@@ -2,7 +2,7 @@
 
 ## Curia
 
-本仓的 Curia 2.7 文档管理方案文件（`.agents/README.md`、`.agents/tools/check-docs.mjs`、`docs/README.md` 及模板规则）取自 [miuiadmin/curia-md](https://github.com/miuiadmin/curia-md) 的 tag `curia-v2.7.1`（commit `0f026c5`），按 MIT License 使用。
+本仓的 Curia 2.7 文档管理方案文件（`.agents/README.md`、`.agents/tools/check-docs.mjs`、`docs/README.md` 及模板规则）取自 [miuiadmin/curia-md](https://github.com/miuiadmin/curia-md) 的 tag `curia-v2.7.4`（commit `1829fe5`），按 MIT License 使用。
 
 MIT License
 

@@ -7,4 +7,4 @@
 ## 项目入口
 
 - **产品层级、领域术语与目录契约**：见 [orsi-rsi-layer-charter 总体设计](.agents/plans/orsi-rsi-layer-charter/design.md)。
-- **Curia 基线**：`create-curia 2.7.1`（原版检查器 `ff16df94`）。
+- **Curia 基线**：`create-curia 2.7.4`（原版检查器 `ff16df94`）。

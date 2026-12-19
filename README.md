@@ -39,7 +39,7 @@ cargo run -p orsi-eval-demo --offline
 
 ## 文档入口
 
-本项目使用 Curia 2.7 管理文档（采用 create-curia 2.7.1）。放东西之前先读 [Curia 规范](.agents/README.md)，工作区规则见 [AGENTS.md](AGENTS.md)。
+本项目使用 Curia 2.7 管理文档（采用 create-curia 2.7.4）。放东西之前先读 [Curia 规范](.agents/README.md)，工作区规则见 [AGENTS.md](AGENTS.md)。
 
 - [ORSI 立项提案](.agents/plans/2026-10-31-orsi-proposal.md)：v0 定位、目标与范围变更记录（runtime 扩展已取代原始「不做 Agent」假设）。
 - [ORSI 架构 v1](.agents/plans/2026-11-01-orsi-architecture-v1.md)：事件源内核、能力化 runtime、进程化适配器与内建 RSI。
