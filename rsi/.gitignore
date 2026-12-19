@@ -1,7 +1,7 @@
-# 参考源码为本地只读克隆，不入库；来源与版本见 参考项目/SOURCES.md
-参考项目/*/
-参考项目/claude-code-999.0.0-restored
-参考项目/codex-0.163.0
+# 参考源码为本地只读克隆，不入库；来源与版本见 references/SOURCES.md
+references/*/
+references/claude-code-999.0.0-restored
+references/codex-0.163.0
 
 # 本地评测集数据（第三方数据，不入库）
 datasets/
@@ -12,8 +12,8 @@ datasets/
 target/
 **/*.rs.bk
 
-# ORSI local state
-.orsi/
+# RSI local state
+.rsi/
 *.db
 *.db-wal
 *.db-shm

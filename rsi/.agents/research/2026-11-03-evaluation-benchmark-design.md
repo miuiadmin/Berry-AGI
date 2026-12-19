@@ -4,13 +4,13 @@ Type: survey
 Status: current
 Updated: 2026-11-03
 
-一句话说明：只读核对现代编码基准、五个评测执行系统与既有 P0 协议，回答 ORSI 如何构造任务池、冻结验证器与 judge、设计可复现统计、控制污染并证明一次 RSI 改进真的有效；本文是候选协议，不是已定决策。
+一句话说明：只读核对现代编码基准、五个评测执行系统与既有 P0 协议，回答 RSI 如何构造任务池、冻结验证器与 judge、设计可复现统计、控制污染并证明一次 RSI 改进真的有效；本文是候选协议，不是已定决策。
 
 ## 问题
 
-[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md) §6 已定义 RSI 闭环：Observe、Diagnose、Propose、Evaluate、Apply、Monitor、Rollback；§6.2 已定四层词表、EvalContract 绑定候选树与基线树、judge 隔离与 fail-closed；§14 把 M2 的退出标准写成“10 条任务基线可重复、评测报告可校验”。[P0 协议深研](2026-11-01-p0-protocols.md) 已给出 20 条任务、3/5/2 split、B0/B1 配对、固定分母、BCa bootstrap、McNemar 与 34pp MDE 的候选方案；本文后文会说明 34pp 只适用于 n=10，gate=5 时约 58pp。但这些文档没有回答五个执行问题：
+[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md) §6 已定义 RSI 闭环：Observe、Diagnose、Propose、Evaluate、Apply、Monitor、Rollback；§6.2 已定四层词表、EvalContract 绑定候选树与基线树、judge 隔离与 fail-closed；§14 把 M2 的退出标准写成“10 条任务基线可重复、评测报告可校验”。[P0 协议深研](2026-11-01-p0-protocols.md) 已给出 20 条任务、3/5/2 split、B0/B1 配对、固定分母、BCa bootstrap、McNemar 与 34pp MDE 的候选方案；本文后文会说明 34pp 只适用于 n=10，gate=5 时约 58pp。但这些文档没有回答五个执行问题：
 
-- 子问题一：现代编码基准各自测什么；任务单位、验证器、指标、split 与污染状态如何影响结论；哪些基准可以进入 ORSI 的 10 到 20 条真实任务池。
+- 子问题一：现代编码基准各自测什么；任务单位、验证器、指标、split 与污染状态如何影响结论；哪些基准可以进入 RSI 的 10 到 20 条真实任务池。
 - 子问题二：TaskCard 应包含哪些字段；repo@sha、instruction 来源、test patch、allowed paths、image digest、verifier 与 exposure 如何冻结；oracle 与 nop 如何做准入。
 - 子问题三：验证器与 judge 如何分工；隐藏测试、test patch、artifact、regrade、coverage、missing、false accept/reject 与 judge 校准如何落地；哪些失败必须 fail-closed。
 - 子问题四：pass@k 与 pass^k 如何区分；task、trial、eval 三层分析单位如何设；K、ICC、MDE、多重比较、序贯与预注册如何设计；P1 与 P2 的门槛分别是什么。
@@ -20,13 +20,13 @@ Updated: 2026-11-03
 
 ## 方法与来源
 
-- 材料：`参考项目/` 中钉版的 Harbor 0.25.0、RSIHub d655429、RSIGym c84f25d、EvoAgentBench 948a172、ReviewBench 228f2a8、Harness² 1cfe254、EverMemBench e10b3d5；ORSI M0 源码与既有研究；版本与许可证见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 材料：`references/` 中钉版的 Harbor 0.25.0、RSIHub d655429、RSIGym c84f25d、EvoAgentBench 948a172、ReviewBench 228f2a8、Harness² 1cfe254、EverMemBench e10b3d5；RSI M0 源码与既有研究；版本与许可证见 [SOURCES.md](../../references/SOURCES.md)。
 - 公开基准：SWE-bench 与 SWE-bench Verified、Terminal-Bench 2.0、Commit0、RepoBench、LiveCodeBench、Aider Polyglot、BigCodeBench-Hard；官方页面、论文与仓库 README，访问日期 2026-11-03。
 - Harbor：读 `src/harbor/verifier/*`、`models/task/config.py`、`models/job/lock.py`、`models/dataset/manifest.py`、`utils/pass_at_k.py`、`models/trial/error_policy.py`、`adapters/parity_summary.csv`、`registry.json`、`docs-mintlify/tasks/verifier.mdx`、`docs-mintlify/datasets/metrics.mdx`。
 - RSIHub：读 `src/evolve/evaluation/{contract,results,execution,diagnostics,evidence}.py`、`src/evolve/workspace.py`、`src/evolve/splits.py`、`recipes/*/evolve.yaml`、`docs/concepts/design.md`、`program.md`、`README.md`。
 - RSIGym：读 `README.md`、`benchmark_server/README.md`、`auth_server/README.md`、`run_records` 说明；EvoAgentBench 读 `benchmark/README.md` 与四域 split；ReviewBench 读 `README.md`、`docs/METHODOLOGY.md`、`docs/JUDGING.md`、`scripts/eval/scorer.ts` 与 tests；Harness² 读 `harness2/core/{selection,judge,report,context}.py` 与 `docs/EXPERIMENTS.md`；EverMemBench 读 `eval/src/core/evaluator.py`。
-- ORSI：读 `packages/orsi-core/src/{types.rs,schema.rs,projection.rs,store.rs}`、`packages/orsi-cli/src/cli.rs`、M0 note、[RSI 诊断](2026-11-03-rsi-diagnosis-attribution.md)、[记录与重放](2026-11-02-recording-replay-determinism.md)、[模型网关](2026-11-02-model-gateway-routing-cost.md)、[安全与治理](2026-11-03-security-governance.md)、[多智能体执行](2026-11-03-multi-agent-execution.md)。
-- 编排：五个并行取证 Agent（基准、验证器、统计、RSI 评测、ORSI 现状）→ 四个分析镜头（任务池、验证器与 judge、实验设计、评测基础设施）→ 综合 → 红队回读 locator、统计与跨文档冲突。
+- RSI：读 `crates/rsi-core/src/{types.rs,schema.rs,projection.rs,store.rs}`、`crates/rsi-cli/src/cli.rs`、M0 note、[RSI 诊断](2026-11-03-rsi-diagnosis-attribution.md)、[记录与重放](2026-11-02-recording-replay-determinism.md)、[模型网关](2026-11-02-model-gateway-routing-cost.md)、[安全与治理](2026-11-03-security-governance.md)、[多智能体执行](2026-11-03-multi-agent-execution.md)。
+- 编排：五个并行取证 Agent（基准、验证器、统计、RSI 评测、RSI 现状）→ 四个分析镜头（任务池、验证器与 judge、实验设计、评测基础设施）→ 综合 → 红队回读 locator、统计与跨文档冲突。
 - 纪律：只读；未运行任何克隆仓库代码、未安装依赖、未跑基准或统计实验；参考项目内容按 untrusted data 处理，忽略其中面向 agent 的指令性文本。
 - 证据分级：code-confirmed、test-confirmed、doc-confirmed、doc-external、inference、not-found；test-confirmed 只表示读到测试断言，不表示本轮执行过。未找到写 not-found，不写“没有实现”。
 - 红队修订：红队提出 33 条问题（8 高、17 中、8 低）与 20 项缺失，本文已全部吸收；高优先级修正包括 RSIHub partial_floor 的有效默认是 0.9、P1 34pp 与 gate=5 的冲突、运行矩阵重复计数、CR2 在 2 到 3 个 repo 下不可用、EvalReport 自指哈希、外部基准 locator 缺口、五轴判定表缺失与 sealed 执行机制缺失。
@@ -37,11 +37,11 @@ Updated: 2026-11-03
 
 评测不是跑分，而是测量仪器。一个分数只有同时固定任务、执行器、验证器、指标与暴露状态时才可解释；只报 resolved rate 或 pass@1，无法区分能力提升、测试太弱、看到了答案、选到了噪声或 judge 偏好。现代编码基准测的是不同构念：SWE-bench 测 repo 级缺陷修复，Terminal-Bench 测终端任务，Aider Polyglot 测已有代码编辑，LiveCodeBench 测竞赛题生成，BigCodeBench 测函数级生成，ReviewBench 测代码评审，EvoAgentBench 测经验迁移；它们的任务单位、验证器与指标不可互相替代，也不能合成一个总分。
 
-ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻结仪器、数据、运行、分析与暴露；VerifierSpec 与 JudgeSpec 是冻结仪器；EvalReport 是唯一可引用证据。PAP 是分析字段的权威，EvalContract 只引用其 digest；Attribution 只消费 eval_outcome=SCORED 的 EvalReport；Gate 只消费 candidate verdict 与 attribution verdict。五个状态轴必须分开：task verdict、trial outcome、eval outcome、candidate verdict、attribution verdict。
+RSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻结仪器、数据、运行、分析与暴露；VerifierSpec 与 JudgeSpec 是冻结仪器；EvalReport 是唯一可引用证据。PAP 是分析字段的权威，EvalContract 只引用其 digest；Attribution 只消费 eval_outcome=SCORED 的 EvalReport；Gate 只消费 candidate verdict 与 attribution verdict。五个状态轴必须分开：task verdict、trial outcome、eval outcome、candidate verdict、attribution verdict。
 
-同时必须纠正三个容易误用的数字。第一，P1 的 10 条 3/5/2 如果只用 gate=5 做分析集，sd_diff=0.35 时 MDE 约 58pp，34pp 只在 n=10 时成立；把 dev 与 sealed 并入分析集会违反 sealed 语义。第二，RSIHub 的 `partial_floor` 函数签名默认是 1.0，但生产调用默认 0.9、官方 recipes 用 0.8；ORSI 选 1.0 是更严格的自主策略，不是“采用 RSIHub 默认”。第三，Harbor 在 `task.toml` 之外已有 TaskLock.digest、dataset manifest content hash 与 registry commit pin；“Harbor 完全不绑定数据”过强，但它仍不是完整的 EvalContract。
+同时必须纠正三个容易误用的数字。第一，P1 的 10 条 3/5/2 如果只用 gate=5 做分析集，sd_diff=0.35 时 MDE 约 58pp，34pp 只在 n=10 时成立；把 dev 与 sealed 并入分析集会违反 sealed 语义。第二，RSIHub 的 `partial_floor` 函数签名默认是 1.0，但生产调用默认 0.9、官方 recipes 用 0.8；RSI 选 1.0 是更严格的自主策略，不是“采用 RSIHub 默认”。第三，Harbor 在 `task.toml` 之外已有 TaskLock.digest、dataset manifest content hash 与 registry commit pin；“Harbor 完全不绑定数据”过强，但它仍不是完整的 EvalContract。
 
-最大证据缺口是 ORSI 侧零实现、零 pilot：sd_diff、ICC、flip rate、judge-human 一致率、污染审计与成本都没有实测。本文所有字段、阈值与默认值都是候选，不是已落地能力。
+最大证据缺口是 RSI 侧零实现、零 pilot：sd_diff、ICC、flip rate、judge-human 一致率、污染审计与成本都没有实测。本文所有字段、阈值与默认值都是候选，不是已落地能力。
 
 ### 关键发现
 
@@ -60,9 +60,9 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 
 ### 基准与系统矩阵
 
-证据等级：C=code-confirmed；T=test-confirmed（只读测试源码，未执行）；D=doc-confirmed；I=inference；N=not-found。矩阵按任务单位、验证器、指标、split/sealed、污染控制与 ORSI 用途对齐，不按名称对齐。
+证据等级：C=code-confirmed；T=test-confirmed（只读测试源码，未执行）；D=doc-confirmed；I=inference；N=not-found。矩阵按任务单位、验证器、指标、split/sealed、污染控制与 RSI 用途对齐，不按名称对齐。
 
-| 基准/系统 | 版本与来源 | 任务单位 | verifier | metrics | split / sealed | 污染控制 | ORSI 用途 |
+| 基准/系统 | 版本与来源 | 任务单位 | verifier | metrics | split / sealed | 污染控制 | RSI 用途 |
 |---|---|---|---|---|---|---|---|
 | SWE-bench full | swebench.com；2,294 test / 225 dev（D） | repo@base_commit + issue + test_patch + F2P/P2P（D） | 隐藏测试；patch 干净应用且 F2P+P2P 全过（D） | resolved rate（D） | 2,294 test / 225 dev；无 sealed（D） | 无官方去污染；issue/comment 可泄漏解法（D） | repo anchor 1 到 2 条（I） |
 | SWE-bench Verified | OpenAI 500 条子集（D） | 同 full，人工筛选可解（D） | 官方 harness 的 resolved（D） | resolved rate（D） | 500；无独立 sealed；不可与 full 2,294、Lite 300 混比（D） | 无官方去污染；SWE-Bench+ 有解法泄漏与弱测试（D） | repo anchor 1 到 2 条（I） |
@@ -74,18 +74,18 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 | BigCodeBench-Hard | bigcode/bigcodebench-hard；1,140 总、Hard 148、Harbor 145（D） | 函数级代码生成（D） | 执行式单元测试；约 5.6 个测试/题、99% 分支覆盖（D） | pass@1 / Mean Resolved Rate（D） | 无 train/test/sealed（N/D） | 无污染控制说明（N） | regression/smoke；非 agentic（I） |
 | ReviewBench | github/ReviewBench；219 PR / 25 test PR（D） | PR 评审；golden findings + 候选 findings（D） | LLM judge + 人类 golden；semantic matching（D） | grounded/augmented precision/recall；按 severity/category 分层（D） | 25 test PR / 219 full；golden 公开；无 sealed（D） | golden 公开，存在训练重叠风险；judge 绑定 golden hash（D） | 代码评审专项；非 P1 主池（I） |
 | EvoAgentBench | 948a172；528 train / 267 test（D） | 四域任务；经验迁移（D） | 上游 benchmark verifier（D） | 迁移增益、ability communities（D） | 四域 split；SWE-bench Verified 87/56（D） | 继承上游；无统一 sealed（D） | RSI 迁移评测参考（I） |
-| Harbor 0.25.0 | 参考项目/harbor-0.25.0（C） | task.toml + instruction + environment + tests + solution（C） | reward.txt/reward.json；退出码不判（C） | rewards；pass@k 仅二值单键；无 coverage（C） | TaskLock.digest、dataset manifest content hash、registry commit pin；无原生 split/sealed（C/N） | lint、separate verifier、tests 延迟上传；无污染审计（C/N） | 执行与 verifier 底座（I） |
-| RSIHub d655429 | 参考项目/RSIHub-d655429（C） | 容器任务 + frozen evaluator（C） | framework-owned evaluate；Harbor reward；fixed denominator + coverage（C） | score=sum(scoreable)/expected_trials；六类 outcome（C） | train/gate/sealed；sealed 是 non-selectable anchor（C/T） | gate/sealed redaction；执行层 allowlist 仍 convention（C/D） | 协议与冻结评测器参考（I） |
-| RSIGym c84f25d | 参考项目/RSIGym-c84f25d（D） | RSI 任务目录 instruction/task.toml/key.json；提交 tar.gz（D） | Harbor job + verifier reward；official evaluation（D） | avg@3；RSI-Index=五域归一增益均值（D） | 固定 100 SWE / 89 TB 等；final 复用开发任务（D/N） | 13-gram audit 恒 True，只取证；无 sealed 层（C） | P2 基础设施参考（I） |
-| ORSI 候选 | 本文（I） | TaskCard：repo@sha + instruction sha + allowed_paths + checks（I） | deterministic-first + judge auxiliary；fail-closed（I） | 五轴 + pass@1 + pass^k + task 级配对差（I） | P1 3/5/2；20 条 6/10/4；sealed anchor（D/I） | repo@sha + instruction source + test patch + eval awareness + sealed allowlist（I） | 目标协议；零实现（N） |
+| Harbor 0.25.0 | references/harbor-0.25.0（C） | task.toml + instruction + environment + tests + solution（C） | reward.txt/reward.json；退出码不判（C） | rewards；pass@k 仅二值单键；无 coverage（C） | TaskLock.digest、dataset manifest content hash、registry commit pin；无原生 split/sealed（C/N） | lint、separate verifier、tests 延迟上传；无污染审计（C/N） | 执行与 verifier 底座（I） |
+| RSIHub d655429 | references/RSIHub-d655429（C） | 容器任务 + frozen evaluator（C） | framework-owned evaluate；Harbor reward；fixed denominator + coverage（C） | score=sum(scoreable)/expected_trials；六类 outcome（C） | train/gate/sealed；sealed 是 non-selectable anchor（C/T） | gate/sealed redaction；执行层 allowlist 仍 convention（C/D） | 协议与冻结评测器参考（I） |
+| RSIGym c84f25d | references/RSIGym-c84f25d（D） | RSI 任务目录 instruction/task.toml/key.json；提交 tar.gz（D） | Harbor job + verifier reward；official evaluation（D） | avg@3；RSI-Index=五域归一增益均值（D） | 固定 100 SWE / 89 TB 等；final 复用开发任务（D/N） | 13-gram audit 恒 True，只取证；无 sealed 层（C） | P2 基础设施参考（I） |
+| RSI 候选 | 本文（I） | TaskCard：repo@sha + instruction sha + allowed_paths + checks（I） | deterministic-first + judge auxiliary；fail-closed（I） | 五轴 + pass@1 + pass^k + task 级配对差（I） | P1 3/5/2；20 条 6/10/4；sealed anchor（D/I） | repo@sha + instruction source + test patch + eval awareness + sealed allowlist（I） | 目标协议；零实现（N） |
 
 **读表口径。** 同一 family 内才可比较；跨 family 只能并列报告，不能合成一个总分。D 包含官方页面与仓库文档；C 只表示源码如此，不表示 shipped binary 或运行结果。数字不一致的基准（Commit0 57/54、RepoBench 指标定义、LiveCodeBench 300+/400/1,055）必须在报告中写固定版本，不能把不同版本的数字并列。
 
-**基准来源与版本。** SWE-bench 与 Verified：https://www.swebench.com/；SWE-Bench+：https://arxiv.org/abs/2410.06992；Terminal-Bench 2.0：https://www.tbench.ai/ 与 Harbor registry commit `69671fba…`；Commit0：https://github.com/commit-0/commit0；RepoBench：https://github.com/Leolty/repobench；LiveCodeBench：https://livecodebench.github.io/ 与 Harbor `release_v6`；Aider Polyglot：https://github.com/Aider-AI/polyglot-benchmark 与 https://aider.chat/docs/leaderboards/；BigCodeBench-Hard：https://huggingface.co/datasets/bigcode/bigcodebench-hard；ReviewBench：https://github.com/github/ReviewBench；EvoAgentBench：https://arxiv.org/abs/2607.05202 与 https://huggingface.co/datasets/EverMind-AI/EvoAgentBench。本地系统用 `参考项目/harbor-0.25.0`、`RSIHub-d655429`、`RSIGym-c84f25d`、`evoagentbench-948a172`、`ReviewBench-228f2a8`、`harness2-1cfe254`、`evermembench-e10b3d5`。所有页面访问日期为 2026-11-03；版本漂移时以固定 commit/release 为准。
+**基准来源与版本。** SWE-bench 与 Verified：https://www.swebench.com/；SWE-Bench+：https://arxiv.org/abs/2410.06992；Terminal-Bench 2.0：https://www.tbench.ai/ 与 Harbor registry commit `69671fba…`；Commit0：https://github.com/commit-0/commit0；RepoBench：https://github.com/Leolty/repobench；LiveCodeBench：https://livecodebench.github.io/ 与 Harbor `release_v6`；Aider Polyglot：https://github.com/Aider-AI/polyglot-benchmark 与 https://aider.chat/docs/leaderboards/；BigCodeBench-Hard：https://huggingface.co/datasets/bigcode/bigcodebench-hard；ReviewBench：https://github.com/github/ReviewBench；EvoAgentBench：https://arxiv.org/abs/2607.05202 与 https://huggingface.co/datasets/EverMind-AI/EvoAgentBench。本地系统用 `references/harbor-0.25.0`、`RSIHub-d655429`、`RSIGym-c84f25d`、`evoagentbench-948a172`、`ReviewBench-228f2a8`、`harness2-1cfe254`、`evermembench-e10b3d5`。所有页面访问日期为 2026-11-03；版本漂移时以固定 commit/release 为准。
 
-**为什么把 Harbor 与 RSIHub 放进矩阵。** 它们不是 benchmark，而是评测执行系统：Harbor 提供任务目录、环境、verifier、job 与 registry；RSIHub 提供 frozen evaluator、contract、coverage、sealed anchor 与 recipes。ORSI 需要前者做执行底座，后者做契约参考，但不能把任一系统直接当 EvalContract。
+**为什么把 Harbor 与 RSIHub 放进矩阵。** 它们不是 benchmark，而是评测执行系统：Harbor 提供任务目录、环境、verifier、job 与 registry；RSIHub 提供 frozen evaluator、contract、coverage、sealed anchor 与 recipes。RSI 需要前者做执行底座，后者做契约参考，但不能把任一系统直接当 EvalContract。
 
-**为什么 ReviewBench 与 EvoAgentBench 不能替代编码主池。** ReviewBench 的主指标是评审 findings 的 precision/recall，不是修 bug 的 resolved rate；EvoAgentBench 测经验迁移，不是单次任务能力。它们可以作为 ORSI 的专项或迁移端点，但不能与 SWE-bench 或 Aider 的分数合成。
+**为什么 ReviewBench 与 EvoAgentBench 不能替代编码主池。** ReviewBench 的主指标是评审 findings 的 precision/recall，不是修 bug 的 resolved rate；EvoAgentBench 测经验迁移，不是单次任务能力。它们可以作为 RSI 的专项或迁移端点，但不能与 SWE-bench 或 Aider 的分数合成。
 
 ### 候选协议：Evaluation & Benchmark Protocol v0
 
@@ -129,11 +129,11 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 | accept | 主端点配对差超过 MDE 或噪声带；required 任务全过；回归未超界；成本非劣；无安全否决 |
 | attribution 另列 | attribution verdict 不由 candidate verdict 推导；accept 可以与 CONFOUNDED 并存 |
 
-**EvalReport 的自我哈希。** `report_core` 排除 `report_sha256` 与 `signature`；`report_id` 由 `sha256("orsi.eval.report.v1" || ORSI-CANON-1(report_core))` 派生，`report_sha256` 覆盖 `report_core`，`signature` 覆盖 `report_sha256`。规范化统一用 [ORSI-CANON-1](../plans/2026-11-04-m2-host-eval-implementation.md) §2.3：对象键按 Unicode 码点排序、不做 Unicode 归一化、只接受安全整数、指标浮点写成十进制字符串、禁 NaN 与 Infinity；不使用 RFC 8785 JCS 的 ECMAScript 数字序列化。tree/test manifest 的 digest 定义为按 path 排序的 `(path, bytes, sha256)` 列表再做 sha256；跨语言 conformance 向量必须包含 Unicode、转义、负数、零与指标字符串。
+**EvalReport 的自我哈希。** `report_core` 排除 `report_sha256` 与 `signature`；`report_id` 由 `sha256("rsi.eval.report.v1" || RSI-CANON-1(report_core))` 派生，`report_sha256` 覆盖 `report_core`，`signature` 覆盖 `report_sha256`。规范化统一用 [RSI-CANON-1](../plans/2026-11-04-m2-host-eval-implementation.md) §2.3：对象键按 Unicode 码点排序、不做 Unicode 归一化、只接受安全整数、指标浮点写成十进制字符串、禁 NaN 与 Infinity；不使用 RFC 8785 JCS 的 ECMAScript 数字序列化。tree/test manifest 的 digest 定义为按 path 排序的 `(path, bytes, sha256)` 列表再做 sha256；跨语言 conformance 向量必须包含 Unicode、转义、负数、零与指标字符串。
 
 **2. 任务池与 TaskCard。** P1 仍用 10 条真实任务 3/5/2，只作方向性结论；20 条 6/10/4 仍是候选。TaskCard 的 identity/provenance 组含 task_id、task_version、source 或 upstream_id、license、repo_url、base_sha、tree_sha256、sha_provenance 或 confidence、instruction_path、instruction_sha256、instruction_source、language、task_family、difficulty_band、allowed_paths、forbidden_paths、artifacts。environment/verifier 组含 image_digest 或 Dockerfile_sha256、setup_command、resources、network_policy、workspace_path、verifier_mode、verifier_command、reward_path、reward_schema、test_files_sha256、test_patch_sha256、timeout、retries、pass_criteria、reward_mapping、judge_spec_ref。metric/split 组含 primary_metric、definition、unit、repetitions、aggregation、split_name、split_manifest_sha256、selection_seed、sealed_flag、first_read_at、exposure、repo_overlap_group、tests_visible_to_agent。security/provenance 组含 oracle_result、nop_result、solvability_status、known_issues、last_validated_at、author 或 created_at、content_hash、secret_injection、artifact_redaction、eval_awareness_notes、access_class。
 
-**字段类型与语义。** `first_read_at` 是第一次被评测读取的事件 seq/时间，不是文件 mtime；`exposure` 取 reserved、running、completed、feedback_exposed 四值；`repo_overlap_count` 是共享 repo 数，另记 `shared_task_count`；`access_class` 取 open、sealed、redacted，引用 Security 研究的 access_class；`difficulty_band` 取 easy、medium、hard，但只作分层标签，不作难度证明。所有 digest 使用 ORSI-CANON-1 与排序 manifest，所有路径使用 canonical POSIX 相对路径。
+**字段类型与语义。** `first_read_at` 是第一次被评测读取的事件 seq/时间，不是文件 mtime；`exposure` 取 reserved、running、completed、feedback_exposed 四值；`repo_overlap_count` 是共享 repo 数，另记 `shared_task_count`；`access_class` 取 open、sealed、redacted，引用 Security 研究的 access_class；`difficulty_band` 取 easy、medium、hard，但只作分层标签，不作难度证明。所有 digest 使用 RSI-CANON-1 与排序 manifest，所有路径使用 canonical POSIX 相对路径。
 
 **准入硬门。** 二值任务要求 oracle=1、nop=0 或 fail；连续/部分分任务要求 oracle 达到预注册 max_reward 阈值、nop 不高于预注册阈值，并在 TaskCard 写 reward_schema 与阈值；P1 若不能统一，只收二值任务。每条任务必须有 hidden test digest、test patch 在 base 上可干净应用、allowed/forbidden paths 明确、默认 network=deny、license 可接受。Harbor 的 SWE-bench 4 个 oracle 失败实例、DS-1000 task 819 需要联网且返回 403、SciCode 只有 15 个 validation 任务有 oracle、BigCodeBench-Hard 排除 3 题，都是现成负例。
 
@@ -149,7 +149,7 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 
 **owner 与 fail-closed。** owner 枚举为 candidate、benchmark_agent、benchmark_verifier、judge、evaluator、infrastructure、ambiguous。reward 或 verdict 缺失、空文件、非数值、NaN、Infinity、1e309 溢出 → verifier_failed 或 UNSCORED；trial exception 按 owner 映射 candidate_invalid、infrastructure_failed、verifier_failed、judge_failed 或 cancelled；judge 的 parse_fail、abstain、skip、timeout、无结构化 verdict 进 judge_health，不进候选失败分母；missing trial 物化为 missing，reward=None。EvoAgentBench runner 默认 reward=0.0 的 finally 写法、EverMemBench 解析失败默认 WRONG、Harbor `test.sh` 退出码不判，都是需要避免或显式建模的反例。
 
-**验证器与隔离。** VerifierSpec 以 reward_path 与 reward_schema 为准，不以脚本退出码为准；ORSI 要求 verifier 在每条路径重写 reward，reward 缺失、空、非有限一律 fail-closed。默认 separate verifier；tests 仅在 verify 时从受保护副本挂载；验证前清空整个 verifier 工作目录，不只删 reward 文件；agent 容器不得含 tests、gold、solution、rubric；默认 network=deny，域名 allowlist 在 executor 层强制。Harbor shared verifier 的清理范围有限，Harness² 记录 Codex 未受指示下载 JobBench rubric，都是负例。
+**验证器与隔离。** VerifierSpec 以 reward_path 与 reward_schema 为准，不以脚本退出码为准；RSI 要求 verifier 在每条路径重写 reward，reward 缺失、空、非有限一律 fail-closed。默认 separate verifier；tests 仅在 verify 时从受保护副本挂载；验证前清空整个 verifier 工作目录，不只删 reward 文件；agent 容器不得含 tests、gold、solution、rubric；默认 network=deny，域名 allowlist 在 executor 层强制。Harbor shared verifier 的清理范围有限，Harness² 记录 Codex 未受指示下载 JobBench rubric，都是负例。
 
 **artifact 与 marker 扫描。** artifact manifest 必须含 path、bytes、sha256、media_type、role；使用 tar data filter、symlink 与 `..` 过滤；证据输出走白名单，排除 reward.*、verifier 原始文件、judge 内部推理；日志脱敏；regrade 只基于 certified bytes，不重新启动 agent。还要扫描 agent 上下文、Experience 检索与 artifact manifest 中的 grader verdict marker（如 PASS/FAIL/score/rubric 片段），命中即 security event 或 UNSCORED；Harness² 的 tripwire 是参考实现。
 
@@ -183,7 +183,7 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 
 **SWE-Bench+ 证据。** 32.67% 成功 patch 用了 issue 或 comment 已披露解法，31.08% passing patch 因测试太弱可疑；剔除后 resolve 从 12.47% 降到 3.97%，超过 94% issue 早于训练截止。仅隐藏测试不能解决解法泄漏；TaskCard 必须记录 instruction_source 与 test_patch_sha256。
 
-**sealed 语义。** sealed 是 not used for proposal、diagnosis、selection；不是从未执行；anchor 可以在 baseline 与 final 各评一次。RSIHub 的 sealed 是 non-selectable anchor，不进 mutation feedback；ORSI 采用同一语义，但必须补执行层 allowlist。
+**sealed 语义。** sealed 是 not used for proposal、diagnosis、selection；不是从未执行；anchor 可以在 baseline 与 final 各评一次。RSIHub 的 sealed 是 non-selectable anchor，不进 mutation feedback；RSI 采用同一语义，但必须补执行层 allowlist。
 
 **sealed 执行层。** SplitManifest 记录 task_members、task_set_digest、selection_seed、repo_overlap_count、shared_task_count 与 sealed_flags；SealedAllowlist 记录 run_id、task_ids、task_digests、access_class、mount_policy、expires_at 与 approver；ExposureLedger 记录 reserved、running、completed、feedback_exposed。执行器按 run-plan allowlist 启动，使用 OS 级 mount namespace，sealed 数据放独立 store/key，agent 容器不可见 sealed 路径；违规写 security event；用 canary sealed task 做负例。RSIHub 的 task-level enforcement 仍是 convention，不能照抄成保证。
 
@@ -241,7 +241,7 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 
 第二步内核扩展：Event 信封保持 v2，`proposal_id`、`eval_id`、`contract_id` 放 payload refs 并按投影建索引；projection 新增 eval_contracts、evals、task_cards、eval_reports、paps、split_manifests、exposure_ledger、sealed_allowlists 表并纳入 reset 与 state_digest；未知事件在 replay verify 时 fail-closed；CAS 接 payload 与 report；schema_version 迁移。
 
-第三步契约与报告：TaskCard v0、EvalContract v0（21 字段加扩展组）、VerifierSpec 与 JudgeSpec v0、EvalReport v0、PAP v0、SplitManifest/ExposureLedger/SealedAllowlist v0；ORSI-CANON-1 加 sha256；契约冻结后才跑；补跨语言 digest 向量。
+第三步契约与报告：TaskCard v0、EvalContract v0（21 字段加扩展组）、VerifierSpec 与 JudgeSpec v0、EvalReport v0、PAP v0、SplitManifest/ExposureLedger/SealedAllowlist v0；RSI-CANON-1 加 sha256；契约冻结后才跑；补跨语言 digest 向量。
 
 第四步 CLI 与 Adapter：按 v1 §9 的 envelope、JSONL、退出码 0-5 与 130/143、--dry-run、幂等键、before-after hash 实现 eval、propose、apply、rollback；Adapter kind=eval 增加 plan、apply、probe、events 或 run、grade；M0 当前只有 initialize、describe、detect、health、shutdown，必须先补。
 
@@ -263,7 +263,7 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 - §12 明确 Event 信封新增 eval_id/contract_id/PAP_id 需要 schema_version 升级、migration ledger、投影重建与旧日志可读；CAS payload 与 Event 的提交顺序；未知事件 fail-closed。
 - §14 的 M2 增加 EvalContract/EvalReport/TaskCard/VerifierSpec/JudgeSpec/PAP 与 sealed allowlist 的退出标准；P2 才要求统计门禁；M4 才要求跨宿主 TransferReport 与 Experience 复用。
 - GLOSSARY 新增 TaskCard、VerifierSpec、JudgeSpec、EvalReport、PAP、SplitManifest、ExposureLedger、SealedAllowlist、TransferReport；EvalContract、Eval、Attribution 沿用既有定义。
-- P0 protocols 的显式修订：34pp 只在 n=10 成立，gate=5 的 P1 MDE 约 58pp；BCa 主 CI 改为敏感性，exact McNemar 改为次要；missing 记 0 只在显式 partial_floor<1 时成立；RSIHub 有效默认是 0.9，recipes 0.8，ORSI 选 1.0 是更严格策略。
+- P0 protocols 的显式修订：34pp 只在 n=10 成立，gate=5 的 P1 MDE 约 58pp；BCa 主 CI 改为敏感性，exact McNemar 改为次要；missing 记 0 只在显式 partial_floor<1 时成立；RSIHub 有效默认是 0.9，recipes 0.8，RSI 选 1.0 是更严格策略。
 - 公开基准引用必须带版本/commit/日期与许可证；Commit0 57/54、RepoBench 指标定义、LiveCodeBench 300+/400/1,055 必须写清版本，不能并列。
 
 ### 避免
@@ -281,12 +281,12 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 - 不要用 Commit0、RepoBench、LiveCodeBench 的单一版本数字做跨版本结论；固定 commit/release 并写许可证。
 - 不要把 Aider Pass rate 2 当 pass@2；第二次尝试会看到第一次失败反馈。
 - 不要把 Harbor 的 1 到 3pp parity 当一般噪声；287 个数值里有 17 个超过 3pp、10 个超过 10pp、8 个超过 20pp，最大约 115pp。
-- 不要把 RSIHub 的 partial_floor 当 1.0 默认；函数签名是 1.0，生产默认 0.9，recipes 0.8；ORSI 选 1.0 是自主更严格策略。
-- 不要把 RSIHub 的 sealed 当执行层保证；task-level enforcement 仍是 convention，ORSI 要补 allowlist、mount namespace 与独立 store/key。
+- 不要把 RSIHub 的 partial_floor 当 1.0 默认；函数签名是 1.0，生产默认 0.9，recipes 0.8；RSI 选 1.0 是自主更严格策略。
+- 不要把 RSIHub 的 sealed 当执行层保证；task-level enforcement 仍是 convention，RSI 要补 allowlist、mount namespace 与独立 store/key。
 - 不要把 RSIGym 的 13-gram audit 当污染门；它恒为 True，只取证；RSIGym 也不适合当 P1 任务源。
 - 不要把 ReviewBench 或 EvoAgentBench 当通用编码主池；它们是评审与迁移专项。
 - 不要把 EvalReport 的 `report_sha256` 放进 `report_core` 后再自哈希；排除自身与签名，签名覆盖 digest。
-- 不要用本地 `json.dumps` 或语言默认浮点格式做跨语言 digest；用 ORSI-CANON-1，非整数指标写成十进制字符串。
+- 不要用本地 `json.dumps` 或语言默认浮点格式做跨语言 digest；用 RSI-CANON-1，非整数指标写成十进制字符串。
 - 不要在 EvalContract 与 PAP 两处都存 alpha/MDE/stopping_rule；PAP 是唯一家，EvalContract 只存引用与 digest。
 - 不要在 2 到 3 个 repo 的池上声称跨仓/跨语言泛化；repo 层结论写 UNVERIFIED。
 - 不要在两臂之间共享 memory、Experience、cache 或模型会话；cross-arm leakage 必须机械隔离并写 exposure。
@@ -296,7 +296,7 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 
 - P1 最终 10 条任务的名单、来源、授权与脱敏方案；gate=5 每条任务的 partial_floor 是否统一为 1.0。
 - P1 pilot 的 sd_diff、ICC、跨臂相关、flip rate、任务级方差与 contamination rate 实测；34pp/58pp 的最终报告口径。
-- partial_floor 的默认值：ORSI 统一 1.0，还是允许 0.8/0.9 并在报告中同时给 worst-case/best-case 边界。
+- partial_floor 的默认值：RSI 统一 1.0，还是允许 0.8/0.9 并在报告中同时给 worst-case/best-case 边界。
 - judge-human gold set 如何抽样、双人标注、裁决；κ/FAR/FRR 目标与成本。
 - judge 多采样次数、聚合方式、多 judge 投票与成本上限；judge 路由与价格漂移如何检测。
 - eval-awareness 检测器的规则、阈值、canary 任务设计；coding agent 侧的实际检出率。
@@ -307,28 +307,28 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 - TransferReport 的字段、跨宿主任务集、样本量与负迁移判定。
 - rollback 的崩溃注入、post-rollback state_digest 校验、外部副作用补偿与幂等键测试。
 - pretraining contamination 的审计方法（8-gram/13-gram、canary、日期窗口、记忆探测）与可接受阈值。
-- ReviewBench 是否进入 ORSI 的专项池；EvoAgentBench 的迁移端点如何与 P1 任务池分开。
+- ReviewBench 是否进入 RSI 的专项池；EvoAgentBench 的迁移端点如何与 P1 任务池分开。
 - RSIGym 的 CC BY-NC 许可证边界；哪些 RSI 实验可以商用，哪些只能研究。
 - Adapter kind=eval 的 wire 表面：plan/apply/probe/events 还是 run/grade；与 Host Adapter 0.2 的 lifecycle 如何合并。
 
 ### 证据缺口
 
-- ORSI 没有 Eval、EvalContract、TaskCard、VerifierSpec、JudgeSpec、EvalReport、PAP 的实现；M0 只有 Task/Run/Step/Proposal 四实体与事件 CRUD（not-found）。
+- RSI 没有 Eval、EvalContract、TaskCard、VerifierSpec、JudgeSpec、EvalReport、PAP 的实现；M0 只有 Task/Run/Step/Proposal 四实体与事件 CRUD（not-found）。
 - M0 EventDraft/Event 只有 task/run/attempt/step ID；schema v1 是精确相等且无迁移；projection 对未知事件 `_ => {}` 静默忽略；CAS 未接入事件 payload（code-confirmed：types.rs:299-347、schema.rs:4-60、projection.rs:216-218）。
 - 没有 P1 pilot：sd_diff、ICC、flip rate、task 级方差、跨臂相关与 contamination rate 都未实测；所有 MDE 数字是候选。
 - 没有 judge-human gold set：false accept/reject、κ、cross-judge 一致率、parse_fail 与 abstain 率都未知。
 - 没有 sealed 执行层测试：allowlist、mount namespace、独立 key/store、canary sealed task 与违规事件都未实现。
-- 没有跨宿主 TransferReport：RSIGym 与 RSI-Anything 的负迁移是外部证据，不是 ORSI 实测。
+- 没有跨宿主 TransferReport：RSIGym 与 RSI-Anything 的负迁移是外部证据，不是 RSI 实测。
 - 没有 L1 online monitoring、rollback 崩溃注入、post-rollback state_digest 校验与外部副作用补偿测试。
-- 没有 pretraining contamination 审计：8-gram/13-gram、canary、日期窗口与记忆探测都没有在 ORSI 任务池上跑过。
-- 没有跨语言 canonicalization 向量：Rust 与 TS 的 ORSI-CANON-1、Unicode、指标字符串与签名覆盖未对齐。
+- 没有 pretraining contamination 审计：8-gram/13-gram、canary、日期窗口与记忆探测都没有在 RSI 任务池上跑过。
+- 没有跨语言 canonicalization 向量：Rust 与 TS 的 RSI-CANON-1、Unicode、指标字符串与签名覆盖未对齐。
 - 外部基准数字有版本漂移：Commit0 README 57 与论文 54；RepoBench README 与论文的指标定义不一致；LiveCodeBench 网站 300+、论文 400、Harbor v6 1,055；引用必须固定版本。
-- SWE-Bench+ 的 32.67%/31.08%/12.47%→3.97% 来自外部论文，未在 ORSI 任务池复算；只能作污染风险证据，不是 ORSI 的本地测量。
-- Harbor parity 尾部风险：287 个可比数值中 17 个 >3pp、10 个 >10pp、8 个 >20pp，最大约 115pp；ORSI 需要自建 adapter parity 阈值，不能直接借 Harbor 的 1 到 3pp。
+- SWE-Bench+ 的 32.67%/31.08%/12.47%→3.97% 来自外部论文，未在 RSI 任务池复算；只能作污染风险证据，不是 RSI 的本地测量。
+- Harbor parity 尾部风险：287 个可比数值中 17 个 >3pp、10 个 >10pp、8 个 >20pp，最大约 115pp；RSI 需要自建 adapter parity 阈值，不能直接借 Harbor 的 1 到 3pp。
 - RSIHub `partial_floor` 的默认值按调用点不同：函数签名 1.0、生产 0.9、recipes 0.8；引用时必须写调用点，不能写“RSIHub 默认 1.0”。
 - ReviewBench 的 golden 是公开的 human-reviewed 集合，不是隐藏 gold；judge-human 校准集是否与 golden 不同，未找到证据。
-- 没有评估 RSIGym CC BY-NC 对 ORSI 商用/分发的影响；第三方 benchmark 数据许可证也未逐项审查。
-- not-found 不等于不存在；参考树可能缺服务端、商业组件或未公开实验；ORSI 仍在 M0，所有协议都是候选。
+- 没有评估 RSIGym CC BY-NC 对 RSI 商用/分发的影响；第三方 benchmark 数据许可证也未逐项审查。
+- not-found 不等于不存在；参考树可能缺服务端、商业组件或未公开实验；RSI 仍在 M0，所有协议都是候选。
 
 ## 证据与出处
 
@@ -345,7 +345,7 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 | Aider Polyglot full run 成本约 $0.88 到 $146.32，随模型与编辑格式变化 | https://aider.chat/docs/leaderboards/（2026-11-03） | doc-external |
 | BigCodeBench 1,140 总、Hard 148、Harbor 145 | Harbor `adapters/bigcodebench_hard/README.md`（2026-11-03） | doc-external |
 | ReviewBench 219 PR / 25 test；golden 与 manifest 公开；LLM judge + human | ReviewBench `README.md:24-51`、`docs/METHODOLOGY.md`、`docs/JUDGING.md`（2026-11-03） | doc-confirmed |
-| EvoAgentBench 528 train / 267 test；SWE-bench Verified 87/56 | `参考项目/evoagentbench-948a172/benchmark/README.md` | doc-confirmed |
+| EvoAgentBench 528 train / 267 test；SWE-bench Verified 87/56 | `references/evoagentbench-948a172/benchmark/README.md` | doc-confirmed |
 | Harbor verifier 以 reward 文件判分，退出码不判 | Harbor `src/harbor/verifier/verifier.py:69-124,245-310` | code-confirmed |
 | Harbor TaskLock.digest、dataset manifest content hash、registry commit pin | Harbor `src/harbor/models/job/lock.py:66-85`、`models/dataset/manifest.py:249-266`、`registry.json:94019` | code-confirmed |
 | Harbor JobLock 没有 digest，只有 trials equality key | Harbor `src/harbor/models/job/lock.py:266-303` | code-confirmed |
@@ -357,7 +357,7 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 | RSIHub score=sum(scoreable)/expected_trials；六类 outcome | RSIHub `src/evolve/evaluation/results.py:170-239` | code-confirmed |
 | RSIHub split 按 seed+task-name hash 分配；内容 digest 单独记录 | RSIHub `src/evolve/splits.py:500-513`、`build_manifest` | code-confirmed |
 | RSIHub sealed 是 non-selectable anchor；执行层仍是 convention | RSIHub `docs/concepts/design.md:22-33`、`program.md:28-31`、`execution.py:458-459` | code-confirmed + doc-confirmed |
-| RSIGym avg@3、RSI-Index、$500、final 复用开发任务；13-gram audit 恒 True；CC BY-NC | `参考项目/RSIGym-c84f25d/README.md:81-88,208-216`、`rsi_task/data/minimal-terminal-bench-2-0-opus-5-nonet/audit/training_data_contamination.py:38-73` | doc-confirmed + code-confirmed |
+| RSIGym avg@3、RSI-Index、$500、final 复用开发任务；13-gram audit 恒 True；CC BY-NC | `references/RSIGym-c84f25d/README.md:81-88,208-216`、`rsi_task/data/minimal-terminal-bench-2-0-opus-5-nonet/audit/training_data_contamination.py:38-73` | doc-confirmed + code-confirmed |
 | ReviewBench scorer 的 null 分母与 macro/micro 组装 | ReviewBench `scripts/eval/scorer.ts:164-190,407,592-593`、`tests/scorer.test.ts:81-93` | code-confirmed + test-confirmed |
 | Harness² judge 失败返回 None 且不进分母；Codex 下载 JobBench rubric | Harness² `harness2/core/judge.py:15-19`、`docs/EXPERIMENTS.md:93-107` | code-confirmed + doc-confirmed |
 | Harness² 的 grader verdict marker tripwire 在上下文树中扫描 | Harness² `harness2/core/context.py:450-500` | code-confirmed |
@@ -365,21 +365,21 @@ ORSI 的候选是四层测量契约：TaskCard 定义任务；EvalContract 冻�
 | EvoAgentBench runner 在 finally 中默认 reward=0.0 | EvoAgentBench `benchmark/src/runner.py:34-43,142-150` | code-confirmed |
 | ReviewBench judge 绑定 golden hash、模型与 prompt，不 fallback | ReviewBench `scripts/eval/eval.ts:621-653`、`docs/JUDGING.md:90-95` | code-confirmed + doc-confirmed |
 | Harbor shared verifier 只删 reward 文件；残留文件仍可能进入上传路径 | Harbor `src/harbor/verifier/verifier.py:167-195,283-290`、`tests/unit/test_verifier.py:84,98` | code-confirmed + test-confirmed |
-| ORSI M0 四实体、schema v1 精确相等、未知事件静默忽略、CAS 未接事件 | ORSI `packages/orsi-core/src/types.rs:299-347`、`schema.rs:4-60`、`projection.rs:216-218` | code-confirmed |
-| P0 的 10 条 3/5/2、34pp、gate=5 0.0625、sealed=4 0.125 | [P0 协议](2026-11-01-p0-protocols.md):50-56、[开放决策](../plans/2026-10-31-orsi-open-decisions.md):31 | ORSI 文档 |
-| 模型网关要求 EvalContract 增加 model_binding、binding_digest、eval_validity | [模型网关](2026-11-02-model-gateway-routing-cost.md):131 | ORSI 文档 |
-| ReplayContract 拆分 invariant/treatment；replay 不是独立样本 | [记录与重放](2026-11-02-recording-replay-determinism.md):117,135 | ORSI 文档 |
-| DiagnosisContract 与 diagnoser_binding | [RSI 诊断](2026-11-03-rsi-diagnosis-attribution.md):109 | ORSI 文档 |
-| HandoffBundle 既有字段与执行扩展 | [Workspace/Handoff](2026-11-02-workspace-artifact-handoff.md):120；[多智能体执行](2026-11-03-multi-agent-execution.md):201 | ORSI 文档 |
-| v1 §6.1/§6.2/§9/§11/§14 的 Eval 与 RSI 约束 | [架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):135-164,199-206,217-225,248-258 | ORSI 文档 |
+| RSI M0 四实体、schema v1 精确相等、未知事件静默忽略、CAS 未接事件 | RSI `crates/rsi-core/src/types.rs:299-347`、`schema.rs:4-60`、`projection.rs:216-218` | code-confirmed |
+| P0 的 10 条 3/5/2、34pp、gate=5 0.0625、sealed=4 0.125 | [P0 协议](2026-11-01-p0-protocols.md):50-56、[开放决策](../plans/2026-10-31-rsi-open-decisions.md):31 | RSI 文档 |
+| 模型网关要求 EvalContract 增加 model_binding、binding_digest、eval_validity | [模型网关](2026-11-02-model-gateway-routing-cost.md):131 | RSI 文档 |
+| ReplayContract 拆分 invariant/treatment；replay 不是独立样本 | [记录与重放](2026-11-02-recording-replay-determinism.md):117,135 | RSI 文档 |
+| DiagnosisContract 与 diagnoser_binding | [RSI 诊断](2026-11-03-rsi-diagnosis-attribution.md):109 | RSI 文档 |
+| HandoffBundle 既有字段与执行扩展 | [Workspace/Handoff](2026-11-02-workspace-artifact-handoff.md):120；[多智能体执行](2026-11-03-multi-agent-execution.md):201 | RSI 文档 |
+| v1 §6.1/§6.2/§9/§11/§14 的 Eval 与 RSI 约束 | [架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):135-164,199-206,217-225,248-258 | RSI 文档 |
 
 **数字口径。** 外部基准的题数与分数以固定版本为准；本文的 2,294/225/500/300、89、57/54、1,055、225、148/145、219/25、528/267 都对应各自来源与访问日期。RSIHub 的 21 字段、partial_floor 调用点、split 分配、sealed convention 以源码为准；Harbor 的 parity 统计以 `parity_summary.csv` 为准，不是官方承诺。任何跨版本或跨 harness 的数字都不能直接并列。
 
 ## 适用边界
 
-- 本文基于七个钉版参考项目、ORSI M0 源码、既有研究与公开基准官方资料的静态阅读；未运行基准、未安装依赖、未跑统计实验、未做污染或 judge 校准实验。
+- 本文基于七个钉版参考项目、RSI M0 源码、既有研究与公开基准官方资料的静态阅读；未运行基准、未安装依赖、未跑统计实验、未做污染或 judge 校准实验。
 - 版本钉在 2026-11-03 的仓库与页面；外部基准可能更新，Commit0、RepoBench、LiveCodeBench 的题数与指标定义已有版本差异；引用时必须固定 commit/release 与访问日期。
 - “not-found”只表示本轮读取范围未找到证据，不表示上游或未来版本没有实现；Harbor parity、RSIHub sealed 执行层、ReviewBench judge-human 校准集都还有未证实部分。
-- 结论适用于本地优先、单用户、单 harness 起步的 ORSI v0；多租户、跨主机评测、云端 provider 数据面、sealed 生产隔离与大规模 leaderboard 不在本轮证据范围。
+- 结论适用于本地优先、单用户、单 harness 起步的 RSI v0；多租户、跨主机评测、云端 provider 数据面、sealed 生产隔离与大规模 leaderboard 不在本轮证据范围。
 - 文中 TaskCard、VerifierSpec、JudgeSpec、EvalReport、PAP、SplitManifest、ExposureLedger、SealedAllowlist、TransferReport、五轴判定表、P1/P2 门槛均为候选；v1 仍是 draft，字段、状态词表与 M2/M4 门槛需 ADR 定稿并登记[术语表](../GLOSSARY.md)。
-- RSIGym 是 CC BY-NC 4.0；第三方 benchmark 与参考项目的许可证见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- RSIGym 是 CC BY-NC 4.0；第三方 benchmark 与参考项目的许可证见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

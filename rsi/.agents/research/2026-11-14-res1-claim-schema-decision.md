@@ -16,13 +16,13 @@ S5 完成后，`--res1-check` 已经有结构、cap、defeater、re-grade、line
 
 ### 0.2 方法与核验
 
-本轮按六条线并行：budget canonical、profile/envelope/defeater、anchor 仪器、contamination/judge、verification budget/plan_ref、ApprovalGrant 别名。每条线读 ORSI 设计/代码与选定参考项目，产出 `source_path:line`、逐字 quote 与 `field_proposals`；随后独立核验员重开文件行核对。共 60 条 findings：51 confirmed、9 partially_confirmed、0 refuted、0 unreachable。9 条 partial 的原因集中在：把「建议」写成「已规定」、把「cm」当成「协议」、把多行规则压缩成一句、以及 §3.7 示例的「9 处不合规」少算一项。
+本轮按六条线并行：budget canonical、profile/envelope/defeater、anchor 仪器、contamination/judge、verification budget/plan_ref、ApprovalGrant 别名。每条线读 RSI 设计/代码与选定参考项目，产出 `source_path:line`、逐字 quote 与 `field_proposals`；随后独立核验员重开文件行核对。共 60 条 findings：51 confirmed、9 partially_confirmed、0 refuted、0 unreachable。9 条 partial 的原因集中在：把「建议」写成「已规定」、把「cm」当成「协议」、把多行规则压缩成一句、以及 §3.7 示例的「9 处不合规」少算一项。
 
 综合阶段的原始 workflow 因 StructuredOutput schema 重试上限失败（synthesis agent 未返回 required 字段），本文由主会话基于六条线已核验的 findings 与 field_proposals 综合。六条线的 scout/verifier 结果都已落盘；没有新增外部来源，也没有运行参考项目代码。
 
 ### 0.3 证据标签与读法
 
-沿用前几份报告：`A` 表示仓库/参考项目已有实现、测试或明确文档（静态读到）；`P` 表示设计/论文/草案；`D` 表示 ORSI 设计判断；`G` 表示缺口。本文的 canonical 字段表整体是 `D`（待签），只有被 `A` 支持的字段名/结构才有外部先例；`source` 列写的是先例出处，不是签署依据。
+沿用前几份报告：`A` 表示仓库/参考项目已有实现、测试或明确文档（静态读到）；`P` 表示设计/论文/草案；`D` 表示 RSI 设计判断；`G` 表示缺口。本文的 canonical 字段表整体是 `D`（待签），只有被 `A` 支持的字段名/结构才有外部先例；`source` 列写的是先例出处，不是签署依据。
 
 ### 0.4 边界
 
@@ -337,7 +337,7 @@ S5 完成后，`--res1-check` 已经有结构、cap、defeater、re-grade、line
 
 一，owner 先签 1.2 的十项选择，至少签 profile/status、budget canonical、defeater v0.1、anchor min_n/margin、verification_budget 默认、Grant 归属。
 
-二，按本包写唯一一份 JSON Schema 2020-12（`packages/orsi-eval-demo/schemas/res1-claim-1.schema.json`），序关系/时间关系/derived match 留在 checker；§3.7 示例改成能通过 schema+checker 的 fixture。
+二，按本包写唯一一份 JSON Schema 2020-12（`crates/rsi-eval-demo/schemas/res1-claim-1.schema.json`），序关系/时间关系/derived match 留在 checker；§3.7 示例改成能通过 schema+checker 的 fixture。
 
 三，先落 43 条 golden vector（40 基线 + 3 补覆盖，实际 17 负例 / 11 边界 / 15 正例），再落 24 条 profile 与 74 条 re-grade 转移；每条断言 `valid` 与稳定 `error_code`，不只断言 status。
 
@@ -356,7 +356,7 @@ S5 完成后，`--res1-check` 已经有结构、cap、defeater、re-grade、line
 
 本节只登记落盘状态，不改变 §1.2 的签署结论：十项选择仍全部未签。
 
-**路径统一。** schema 落点统一为 `packages/orsi-eval-demo/schemas/`（复数，`schemas/` 不是 `schema/`），文件是 [res1-claim-1.schema.json](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json)；本包 §6 二已按该路径改写。正例 fixture 是 [res1_claim_v0.json](../../packages/orsi-eval-demo/tests/fixtures/res1_claim_v0.json)，结构断言在 `packages/orsi-eval-demo/tests/res1_schema.rs`。
+**路径统一。** schema 落点统一为 `crates/rsi-eval-demo/schemas/`（复数，`schemas/` 不是 `schema/`），文件是 [res1-claim-1.schema.json](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json)；本包 §6 二已按该路径改写。正例 fixture 是 [res1_claim_v0.json](../../crates/rsi-eval-demo/tests/fixtures/res1_claim_v0.json)，结构断言在 `crates/rsi-eval-demo/tests/res1_schema.rs`。
 
 **各决策的当前处置。** profile/standard、budget canonical、§3.7 fixture、anchor rule 与 G_min 的处置以 [RES-1 claim 标准收口](2026-11-15-res1-claim-schema-consolidation.md) §1 为准：`profile` 保持三层、draft 移到 `standard=res1-draft` + `status=proposed`；budget canonical 是 `design` + `actual_usage` 两段与五值 `usage_match`；anchor rule 两值等权、不选边；`G_min` 只写成 `pending_owner` 输入。这些仍是 `D` 级建议，owner 未签前不得当现行标准。
 
@@ -369,7 +369,7 @@ S5 完成后，`--res1-check` 已经有结构、cap、defeater、re-grade、line
 - [RES-1 设计草案](../plans/2026-11-13-res1-design.md)
 - [RES-1 P0 协议](2026-11-13-res1-p0-protocol.md)
 - [RES-1 S2 阈值决策包](2026-11-14-res1-s2-thresholds.md)
-- [ORSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)
+- [RSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)
 - [RES-1 剩余决策证据](2026-11-13-res1-open-decisions-evidence.md)
 - [res1-check 检查器笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)
-- [评测器 README（`--res1-check`/`--res1-plan`）](../../packages/orsi-eval-demo/README.md)
+- [评测器 README（`--res1-check`/`--res1-plan`）](../../crates/rsi-eval-demo/README.md)

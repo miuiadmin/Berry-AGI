@@ -4,11 +4,11 @@ Type: survey
 Status: current
 Updated: 2026-11-03
 
-一句话说明：只读核对六个参考实现与外部并发模型，回答 ORSI 的父 Step 如何创建、接受、取消、结算与观测子 Agent；本文是候选协议，不是已定决策，也不重定义既有 Workspace、Handoff、Approval、Trace 与安全对象。
+一句话说明：只读核对六个参考实现与外部并发模型，回答 RSI 的父 Step 如何创建、接受、取消、结算与观测子 Agent；本文是候选协议，不是已定决策，也不重定义既有 Workspace、Handoff、Approval、Trace 与安全对象。
 
 ## 问题
 
-[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md) §5.6 已规定 Agent step 有两种执行器：同一 Runtime 的嵌套 Task/Run，以及外部 Host Adapter；多智能体拓扑只允许 DAG、lead + workers、planner / worker / judge、map-reduce 四种，禁止自由聊天，Agent 之间只通过 Artifact、Task 与 Event 交接。§3 已有 Task、Run、Attempt、Step、Workspace、Artifact、Event 等对象，但只有最小状态机，没有说明子 Agent 的创建边界、取消树、预算归属与结果验收。前序研究已经回答角色分权、契约字段、审批 principal、安全策略、Host Adapter 能力、Workspace/Handoff 字段与 RSI 诊断；本轮只补执行语义。
+[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md) §5.6 已规定 Agent step 有两种执行器：同一 Runtime 的嵌套 Task/Run，以及外部 Host Adapter；多智能体拓扑只允许 DAG、lead + workers、planner / worker / judge、map-reduce 四种，禁止自由聊天，Agent 之间只通过 Artifact、Task 与 Event 交接。§3 已有 Task、Run、Attempt、Step、Workspace、Artifact、Event 等对象，但只有最小状态机，没有说明子 Agent 的创建边界、取消树、预算归属与结果验收。前序研究已经回答角色分权、契约字段、审批 principal、安全策略、Host Adapter 能力、Workspace/Handoff 字段与 RSI 诊断；本轮只补执行语义。
 
 - 子问题一：父 Step 如何创建子 Agent；创建与接受是否是同一个动作；失败时如何回滚；外部 Host Adapter 如何映射。
 - 子问题二：父子身份如何持久化；上下文、权限、memory、skill 与 workspace 如何隔离；哪些字段绝不能继承。
@@ -20,13 +20,13 @@ Updated: 2026-11-03
 
 ## 方法与来源
 
-- 材料：`参考项目/` 中钉版的 Claude Code 999.0.0-restored、Codex 0.163.0、DSH 0.2.1-rc.5、Agno 3.1.12、RSIHub d655429、Harbor 0.25.0；ORSI M0 源码与既有研究；版本与许可证见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 材料：`references/` 中钉版的 Claude Code 999.0.0-restored、Codex 0.163.0、DSH 0.2.1-rc.5、Agno 3.1.12、RSIHub d655429、Harbor 0.25.0；RSI M0 源码与既有研究；版本与许可证见 [SOURCES.md](../../references/SOURCES.md)。
 - Claude Code：读 `src/tools/AgentTool/*`、`src/utils/swarm/*`、`src/tasks/{LocalAgentTask,InProcessTeammateTask}/*`、`src/tools/{SendMessageTool,TaskStopTool,TeamCreateTool}/*`、`src/utils/{sessionStorage,forkedAgent,worktree,permissions}/*`、`src/query.ts`、`src/bootstrap/state.ts`。
 - Codex：读 `codex-rs/core/src/agent/*`、`thread_manager.rs`、`thread_spawn.rs`、`tools/handlers/multi_agents{,_v2}/*`、`tasks/*`、`agent_communication.rs`、`rollout-trace/*`、`app-server/*`、`config/mod.rs`。
 - DSH：读 `packages/subagent/subagent/src/*`、`subagent-fork-in-process`、`subagent-spawn-in-process`、`tool-subagent*`、`docs/subsystems/{subagent,agent-team}.md`、`sandbox/sandbox-policy`、`session/session-telemetry-otel`。
 - Agno：读 `libs/agno/agno/team/{mode,team,_run,_task_tools}.py`、`run/{cancel,concurrency,authorization,status_persist}.py`、`workflow/*`、`session/*`、`metrics.py`。
 - RSIHub/Harbor：读 RSIHub `agent_driver.py`、`agent_queue.py`、`agent_handoff.py`、`agent_isolation.py`、`agent_observability.py`、`library/rollout/parent_evaluation.py`；Harbor `trial/{trial,queue,artifact_handler}.py`、`models/trial/{error_policy,artifact_manifest}.py`、`models/trajectories/*`、`job.py`。
-- ORSI 现状：读 `packages/orsi-core/src/{types.rs,event.rs,schema.rs,store.rs,kernel.rs,projection.rs,state.rs,command.rs}`、`packages/orsi-cli/src/cli.rs`、M0 note 与既有研究，核对 Event 信封、schema、状态机与可扩展点。
+- RSI 现状：读 `crates/rsi-core/src/{types.rs,event.rs,schema.rs,store.rs,kernel.rs,projection.rs,state.rs,command.rs}`、`crates/rsi-cli/src/cli.rs`、M0 note 与既有研究，核对 Event 信封、schema、状态机与可扩展点。
 - 外部对照：AutoGen AgentChat teams/termination、LangGraph graph API 与 recursion limit、CrewAI processes/tasks、Akka actor lifecycle、structured concurrency、Saga；官方文档，访问日期 2026-11-03。
 - 编排：五个并行取证 Agent（Claude、Codex、DSH、Agno、RSIHub+Harbor）→ 四个分析镜头（委派与上下文、生命周期与取消、预算与审批、并发与观测）→ 综合 → 红队回读 locator、找过度推断、遗漏与跨文档冲突。
 - 纪律：只读；未运行参考代码、未安装依赖、未跑多 Agent 实验；克隆内面向 agent 的指令性文本按不可信数据忽略。
@@ -39,30 +39,30 @@ Updated: 2026-11-03
 
 多智能体执行的难点不在“如何启动一个子 Agent”，而在三个边界：把创建当接受、把停止当成功、把文本当交接。参考实现各自守住了局部：Codex 的 PendingSpawn 把接受做成所有权转移，DSH 的 dispose 是 child-first 并等待 cleanup，Agno 有级联取消与 5 秒 drain，RSIHub 的 handoff journal 有 staging、backup、digest 与崩溃测试。但没有一家同时具备 per-Agent 预算预留、跨进程 lease、结构化 Handoff acceptance 与可独立重建的持久父子边；Claude 的 async 子 Agent 在父取消后继续运行，Codex 的 accepted child 在 caller 取消后不撤回，Agno 的 tasks 模式把异常写成普通文本，都是具体反例。
 
-因此 ORSI Multi-Agent Execution v0 的候选是：父 Step（kind=agent）经 Kernel admission 创建一个 child Task、child Run 与首个 Attempt；Subagent 只是绑定行，不是第四种执行对象；AgentDescriptor 管“谁执行”，DelegationContract 管“这一次委派”；上下文默认 fresh，权限取父、descriptor 与 contract 的交集并默认 deny；预算用 BudgetGrant 在 dispatch 前 reserve、在终态 settle；取消用 CancelScope 做 child-first 两阶段传播；结果只经既有 HandoffBundle 交接并带 acceptance；delegation/admitted 是唯一权威父子边，trace 只是事件的投影。
+因此 RSI Multi-Agent Execution v0 的候选是：父 Step（kind=agent）经 Kernel admission 创建一个 child Task、child Run 与首个 Attempt；Subagent 只是绑定行，不是第四种执行对象；AgentDescriptor 管“谁执行”，DelegationContract 管“这一次委派”；上下文默认 fresh，权限取父、descriptor 与 contract 的交集并默认 deny；预算用 BudgetGrant 在 dispatch 前 reserve、在终态 settle；取消用 CancelScope 做 child-first 两阶段传播；结果只经既有 HandoffBundle 交接并带 acceptance；delegation/admitted 是唯一权威父子边，trace 只是事件的投影。
 
 这条管线全部是候选，未实现、未运行实验。最强的证据是 Codex 的接受边界与 fork 过滤、DSH 的 child-first dispose、Agno 的级联取消、RSIHub 的 handoff journal 与 Harbor 的 ErrorPolicy；最弱的是 Claude 的运行时行为（非官方还原源码）与所有 not-found 判断。字段名、状态词表与默认值需要 ADR；事件顺序、接受边界、终态互斥与恢复语义不能改，否则同一份轨迹无法重放。
 
 ### 关键发现
 
-1. **创建不是接受，只有 Codex 把接受做成所有权转移。**（代码强制）Codex 的 `PendingSpawn` 在返回 receipt 前被 drop 会 remove/shutdown/discard 并关 edge，receipt 返回后 caller 取消不撤回（`spawn_guard.rs:50-110`、`api.rs:55-68`）。Claude 先 `registerAsyncAgent` 再 fire-and-forget，没有接受回执；DSH 在首条 inbox 消息后才发布；Agno 的成员在 Team 构造时就存在。后果是父级创建后立刻失败时，前者回滚，后者继续运行并消耗预算；ORSI 必须在 admission 事务里区分 admitted 与 rejected，receipt 前 child 不可见。
-2. **上下文默认不共享隐藏对话是共识，但 fork 的过滤强度差异很大。**（代码强制）Claude 为 prompt cache 复制父完整消息链与 rendered system prompt（`AgentTool.tsx:479-545`）；Codex 用 allowlist/denylist 丢弃 FunctionCall、Reasoning、AgentMessage、TokenUsage 与 InterAgentCommunication（`spawn.rs:81-120`）；DSH 只取最后一个 turn/end 之前的 completed-turn 前缀（`subagent-fork-in-process/src/index.ts:38-78`）。过滤器的选择直接决定 taint 与授权证据是否进入子；ORSI 取 DSH 的一次性前缀与 Codex 的过滤，不接受 Claude 的全量复制作为默认。
-3. **权限继承是结构性收窄与策略覆盖的分界，不是“父子模式相同”。**（代码强制 + 测试约束）Codex 在 role 之后再次写入父 authority（`child_config.rs:179-201`），DSH 把子 approval 固定为 never（`child-agent.ts:249-271`），Agno 只把调用方 authorization 随 ContextVar 传播（`run/authorization.py:1-10`）。Claude 允许 AgentDefinition 覆盖父模式，但仅在父模式不是 bypassPermissions、acceptEdits、auto 时生效（`runAgent.ts:412-434`）；即使覆盖，也是策略覆盖而不是 capability 交集。ORSI 用交集、默认 deny、grant 不继承三条同时封住。
-4. **取消树只有局部实现，没有跨进程 fencing。**（代码强制）Agno 用 team_run_id 到 member_run_ids 级联，并在 5 秒内 drain（`cancel.py:119-131,167-175`，级联执行在 `team/_run.py`）；DSH 的 dispose 是 child-first 且等待 cleanup（`manager.ts:1094-1143`）。Claude 的 async 子 Agent 故意不链接父 controller（`AgentTool.tsx:688-697`），Codex 的 accepted child 在 caller 取消后继续（`api.rs:55-68`）。三者都没有“父终态前所有子已有终态或列入 unfinished_children”的 ack 证明；ORSI 要求 ack 带 attempt_id 与 lease fencing，迟到或错 attempt 的 ack 不得改状态。
-5. **预算没有一家同时做到树级上限与 per-Agent 归属。**（代码强制）Codex 是整棵树共享一个 RolloutBudget（`runtime.rs:184-245`）；RSIHub 是 session/controller/attempt 多层限额，且 unpriced 阻塞（`agent_driver.py:417-479`）；Claude 只有 maxTurns 加全局 USD，签名没有 agentId（`state.ts:557-568`）；DSH 只有容量池，未找到 Budget；Agno 只有计数上限；Harbor 未找到 job 级美元预算。共享池防超总预算但不能回答哪个子花了多少，per-agent cap 能归因但可能让兄弟互相饿死；ORSI 的 BudgetGrant 用 Transfer 与 Shared 两种分配模式分别覆盖，是新增能力，不是参考实现的复刻。
+1. **创建不是接受，只有 Codex 把接受做成所有权转移。**（代码强制）Codex 的 `PendingSpawn` 在返回 receipt 前被 drop 会 remove/shutdown/discard 并关 edge，receipt 返回后 caller 取消不撤回（`spawn_guard.rs:50-110`、`api.rs:55-68`）。Claude 先 `registerAsyncAgent` 再 fire-and-forget，没有接受回执；DSH 在首条 inbox 消息后才发布；Agno 的成员在 Team 构造时就存在。后果是父级创建后立刻失败时，前者回滚，后者继续运行并消耗预算；RSI 必须在 admission 事务里区分 admitted 与 rejected，receipt 前 child 不可见。
+2. **上下文默认不共享隐藏对话是共识，但 fork 的过滤强度差异很大。**（代码强制）Claude 为 prompt cache 复制父完整消息链与 rendered system prompt（`AgentTool.tsx:479-545`）；Codex 用 allowlist/denylist 丢弃 FunctionCall、Reasoning、AgentMessage、TokenUsage 与 InterAgentCommunication（`spawn.rs:81-120`）；DSH 只取最后一个 turn/end 之前的 completed-turn 前缀（`subagent-fork-in-process/src/index.ts:38-78`）。过滤器的选择直接决定 taint 与授权证据是否进入子；RSI 取 DSH 的一次性前缀与 Codex 的过滤，不接受 Claude 的全量复制作为默认。
+3. **权限继承是结构性收窄与策略覆盖的分界，不是“父子模式相同”。**（代码强制 + 测试约束）Codex 在 role 之后再次写入父 authority（`child_config.rs:179-201`），DSH 把子 approval 固定为 never（`child-agent.ts:249-271`），Agno 只把调用方 authorization 随 ContextVar 传播（`run/authorization.py:1-10`）。Claude 允许 AgentDefinition 覆盖父模式，但仅在父模式不是 bypassPermissions、acceptEdits、auto 时生效（`runAgent.ts:412-434`）；即使覆盖，也是策略覆盖而不是 capability 交集。RSI 用交集、默认 deny、grant 不继承三条同时封住。
+4. **取消树只有局部实现，没有跨进程 fencing。**（代码强制）Agno 用 team_run_id 到 member_run_ids 级联，并在 5 秒内 drain（`cancel.py:119-131,167-175`，级联执行在 `team/_run.py`）；DSH 的 dispose 是 child-first 且等待 cleanup（`manager.ts:1094-1143`）。Claude 的 async 子 Agent 故意不链接父 controller（`AgentTool.tsx:688-697`），Codex 的 accepted child 在 caller 取消后继续（`api.rs:55-68`）。三者都没有“父终态前所有子已有终态或列入 unfinished_children”的 ack 证明；RSI 要求 ack 带 attempt_id 与 lease fencing，迟到或错 attempt 的 ack 不得改状态。
+5. **预算没有一家同时做到树级上限与 per-Agent 归属。**（代码强制）Codex 是整棵树共享一个 RolloutBudget（`runtime.rs:184-245`）；RSIHub 是 session/controller/attempt 多层限额，且 unpriced 阻塞（`agent_driver.py:417-479`）；Claude 只有 maxTurns 加全局 USD，签名没有 agentId（`state.ts:557-568`）；DSH 只有容量池，未找到 Budget；Agno 只有计数上限；Harbor 未找到 job 级美元预算。共享池防超总预算但不能回答哪个子花了多少，per-agent cap 能归因但可能让兄弟互相饿死；RSI 的 BudgetGrant 用 Transfer 与 Shared 两种分配模式分别覆盖，是新增能力，不是参考实现的复刻。
 6. **独立上下文不等于写隔离。**（代码强制）Claude 默认子 Agent 与父同 cwd，只有显式 worktree 才隔离（`AgentTool.tsx:590-685`）；Codex 子线程继承父 environment/cwd/workspace_roots（`spawn.rs:739-746`），未找到 per-child worktree；DSH 子 cwd 可改，但 sandbox write root 仍是父 `header.cwd`（`sandbox-policy/src/index.ts:168`）；Agno 的 Parallel 在 run_context 下共享 session_state 引用；只有 RSIHub 的 child worktree 与 Harbor 的 per-trial environment 提供可写边界。写隔离必须由 workspace generation 与 exclusive lease 表达，不能靠“子 Agent 有自己的上下文”推断。
-7. **Handoff 有字节证明或形状证明，但没有任务级 acceptance。**（代码强制 + 测试约束）Claude 的 task-notification 与 Agno 的 task result 都是文本，Agno 在 tasks 模式把非空 content 置 completed（`_task_tools.py:629-650`）；DSH 的 structured_output 只校验 JSON Schema（`structured.ts:94-126`）；RSIHub 的 handoff journal 有 staging、backup、old/new digest、fsync 与崩溃测试（`agent_handoff.py:103-137`、`tests/test_agent_handoff.py:14-61`），`parent_evaluation` 也逐文件记录 path/bytes/sha256 并拒绝多余文件；Harbor 的 artifact manifest 有 source/destination/type/status/service/exclude，但没有 sha256/size/media_type（`artifact_manifest.py:6-21`），ATIF 有 trajectory 引用但不绑定 Task acceptance。字节证明不等于任务验收；ORSI 把签名、digest、schema、acceptance 串成一条链。
-8. **持久父子边在参考实现里不完整，且部分结论只能记 inference。**（代码强制 + inference）Codex 的 rollout trace 有 AgentResultObserved，但默认关闭（`rollout-trace/src/thread.rs:107-176`）；Agno 的 parent_run_id 是运行内对象；Claude 的 sidechain transcript 接口接受可选 `startingParentUuid`，但普通子 Agent 的调用点是否保存父 tool_use 边，本轮未证实（`sessionStorage.ts:1451-1462`）；DSH 的 runId 在 observer 中生成，是否落盘未在 session log schema 中证实（`lifecycle.ts:96-115`）。因此“五套均无持久 parent→child 边”只能写 not-found，不能写 code-confirmed 的“不存在”。ORSI 的 delegation/admitted 在执行前落盘，正是为了不依赖 transcript 重建。
-9. **Resume 与 orphan 必须显式，不能靠自动 adoption。**（代码强制）Claude 从 sidechain transcript 重建并复用原 agentId；Codex V2 冷恢复要求父仍加载（`thread_manager.rs:1280-1311`）；DSH 冷恢复需要 persistence、sessionQuery 与版本匹配的 descriptor，且不自动恢复；Agno 的 queue 用 `expected_attempt` 做行级 fence（`status_persist.py:261-334`）；Harbor 的 Job resume 删除没有 result.json 的 trial 目录（`job.py:316-324`）。没有一家把 resume 建成独立 Attempt；ORSI 的 attempt_id 永不复用，resume/retry 都创建新 Attempt、新 lease、新 fencing token，orphan 只允许标记、cancel_and_reclaim 或新 owner 显式接手。
-10. **四类拓扑在参考实现里大多是工具可选或提示词约束，不是 Kernel 准入。**（代码强制 + not-found）Claude 的 SendMessage 与 Codex V2 的 send_message 都允许模型选择同树已注册目标（`SendMessageTool.ts`、`message_tool.rs:42-90`）；Agno 的 TeamMode 只有 coordinate/route/broadcast/tasks，没有 collaborate（`mode.py:6-26`）；没有一家有内核级 DAG、lead + workers、planner/worker/judge、map-reduce 执行器。提示词只能建议，不能拒绝；ORSI 因此在 admission 校验 topology_edge，未声明的 recipient 直接拒绝。
+7. **Handoff 有字节证明或形状证明，但没有任务级 acceptance。**（代码强制 + 测试约束）Claude 的 task-notification 与 Agno 的 task result 都是文本，Agno 在 tasks 模式把非空 content 置 completed（`_task_tools.py:629-650`）；DSH 的 structured_output 只校验 JSON Schema（`structured.ts:94-126`）；RSIHub 的 handoff journal 有 staging、backup、old/new digest、fsync 与崩溃测试（`agent_handoff.py:103-137`、`tests/test_agent_handoff.py:14-61`），`parent_evaluation` 也逐文件记录 path/bytes/sha256 并拒绝多余文件；Harbor 的 artifact manifest 有 source/destination/type/status/service/exclude，但没有 sha256/size/media_type（`artifact_manifest.py:6-21`），ATIF 有 trajectory 引用但不绑定 Task acceptance。字节证明不等于任务验收；RSI 把签名、digest、schema、acceptance 串成一条链。
+8. **持久父子边在参考实现里不完整，且部分结论只能记 inference。**（代码强制 + inference）Codex 的 rollout trace 有 AgentResultObserved，但默认关闭（`rollout-trace/src/thread.rs:107-176`）；Agno 的 parent_run_id 是运行内对象；Claude 的 sidechain transcript 接口接受可选 `startingParentUuid`，但普通子 Agent 的调用点是否保存父 tool_use 边，本轮未证实（`sessionStorage.ts:1451-1462`）；DSH 的 runId 在 observer 中生成，是否落盘未在 session log schema 中证实（`lifecycle.ts:96-115`）。因此“五套均无持久 parent→child 边”只能写 not-found，不能写 code-confirmed 的“不存在”。RSI 的 delegation/admitted 在执行前落盘，正是为了不依赖 transcript 重建。
+9. **Resume 与 orphan 必须显式，不能靠自动 adoption。**（代码强制）Claude 从 sidechain transcript 重建并复用原 agentId；Codex V2 冷恢复要求父仍加载（`thread_manager.rs:1280-1311`）；DSH 冷恢复需要 persistence、sessionQuery 与版本匹配的 descriptor，且不自动恢复；Agno 的 queue 用 `expected_attempt` 做行级 fence（`status_persist.py:261-334`）；Harbor 的 Job resume 删除没有 result.json 的 trial 目录（`job.py:316-324`）。没有一家把 resume 建成独立 Attempt；RSI 的 attempt_id 永不复用，resume/retry 都创建新 Attempt、新 lease、新 fencing token，orphan 只允许标记、cancel_and_reclaim 或新 owner 显式接手。
+10. **四类拓扑在参考实现里大多是工具可选或提示词约束，不是 Kernel 准入。**（代码强制 + not-found）Claude 的 SendMessage 与 Codex V2 的 send_message 都允许模型选择同树已注册目标（`SendMessageTool.ts`、`message_tool.rs:42-90`）；Agno 的 TeamMode 只有 coordinate/route/broadcast/tasks，没有 collaborate（`mode.py:6-26`）；没有一家有内核级 DAG、lead + workers、planner/worker/judge、map-reduce 执行器。提示词只能建议，不能拒绝；RSI 因此在 admission 校验 topology_edge，未声明的 recipient 直接拒绝。
 11. **能力位不能是布尔，必须是带证据等级的 CapabilityEntry。**（代码强制 + 推断）Host Adapter 研究已经否定布尔能力推断，使用 `capability_id`、`state=supported/degraded/unsupported/unknown/deprecated`、`evidence=declared/doc/static/handshake/canary/observed`、`fidelity`、`limits`（[Host Adapter](2026-11-02-host-adapter-protocol.md):105-107,143）。草稿的六个 `supports_*` 布尔无法表达 degraded、unknown 与证据等级；本文改用命名空间化的 `agent.parent_link`、`usage.report`、`agent.cancel`、`approval.delegate`、`handoff.bundle`、`agent.resume`。
 12. **最强证据集中在接受、取消与 handoff journal，最弱的是 Claude 运行时与所有 not-found。**（综合）Codex 的 PendingSpawn、DSH 的 dispose、Agno 的级联、RSIHub 的 journal 与 Harbor 的 ErrorPolicy 都有明确代码路径；Claude 是非官方还原源码，含 feature gate 与 ant-only 分支，二进制 2.1.311 与源码可能不一致；Codex V1 与 V2 语义分叉；DSH 是 pre-stable。跨系统的“Run”“Session”“Thread”“Activation”不是同构对象，矩阵按执行语义对齐，不按字段名对齐。
 
 ### 多智能体执行矩阵
 
-比较 Claude Code 999.0.0-restored、Codex 0.163.0、DSH 0.2.1-rc.5、Agno 3.1.12、RSIHub d655429 与 Harbor 0.25.0，最后一列是 ORSI v0 候选。每格尾注：C=code-confirmed，T=test-confirmed，D=doc-external，I=inference，N=not-found；同一格可同时有 C 与 N。
+比较 Claude Code 999.0.0-restored、Codex 0.163.0、DSH 0.2.1-rc.5、Agno 3.1.12、RSIHub d655429 与 Harbor 0.25.0，最后一列是 RSI v0 候选。每格尾注：C=code-confirmed，T=test-confirmed，D=doc-external，I=inference，N=not-found；同一格可同时有 C 与 N。
 
-| 维度 | Claude Code | Codex | DSH | Agno | RSIHub / Harbor | ORSI v0 候选 |
+| 维度 | Claude Code | Codex | DSH | Agno | RSIHub / Harbor | RSI v0 候选 |
 |---|---|---|---|---|---|---|
 | 创建与接受 | 先注册后启动，无接受回执（C） | PendingSpawn 接受前 drop 回滚，接受后不撤回（C） | 首条 inbox 后发布（C） | 成员预构造，delegate 是工具调用（C） | RSIHub 单控制器；Harbor Trial 静态展开（C） | admission 事务，receipt 后可见（I） |
 | 身份与父子边 | agentId；sidechain 父起点未证实（C/I） | AgentPath 加 parent_thread_id（C） | childId 等于 SessionId，header 记 parentSession（C） | run_id 与 parent_run_id（C） | generation 与 worktree（C） | Subagent 绑定行加 delegation/admitted（I） |
@@ -79,13 +79,13 @@ Updated: 2026-11-03
 
 **读表口径。** 矩阵按“谁创建谁、谁取消谁、谁付钱、谁证明结果”对齐，不按对象名对齐；C 只表示“这份源码如此”，不表示 shipped binary 一定如此。N 只表示本轮读取范围未找到，不表示其他 host、插件或未来版本没有等价机制。Claude 为非官方还原源码，Codex V1 与 V2 分叉，DSH 为 pre-stable，任何跨版本结论都要重新验证。
 
-**创建与上下文。** 只有 Codex 把 acceptance 做成所有权转移；其余参考都没有“是否已接受”的统一回执。上下文方面，默认不共享隐藏对话是共识，但 Claude 的 fork 为 prompt cache 复制完整消息链，Codex 显式丢弃工具调用、reasoning 与 inter-agent 消息，DSH 只取 committed 前缀；过滤强度直接决定 taint 与授权证据是否进入子。ORSI 因此不接受 Claude 的全量复制作为默认。
+**创建与上下文。** 只有 Codex 把 acceptance 做成所有权转移；其余参考都没有“是否已接受”的统一回执。上下文方面，默认不共享隐藏对话是共识，但 Claude 的 fork 为 prompt cache 复制完整消息链，Codex 显式丢弃工具调用、reasoning 与 inter-agent 消息，DSH 只取 committed 前缀；过滤强度直接决定 taint 与授权证据是否进入子。RSI 因此不接受 Claude 的全量复制作为默认。
 
 **权限、预算与写隔离。** Codex 与 DSH 是结构性收窄，Claude 是策略覆盖但有父模式例外，Agno 只传播调用方 authorization。预算方面，共享池能防总超支但不能归因，per-agent cap 能归因但可能饿死兄弟；没有一家同时做到两者。写隔离方面，Claude、Codex、DSH 与 Agno 都存在“子有独立上下文但与父共享可变 cwd 或 session_state”的情况，只有 RSIHub 的 child worktree 与 Harbor 的 per-trial environment 提供可写边界。
 
-**取消、handoff 与 trace。** Agno 与 DSH 有真正的子树取消，但都没有跨进程 fencing；Claude 的 async 子 Agent 不链接父 controller，Codex 的 accepted child 在 caller 取消后继续。Handoff 方面，RSIHub 的两条 digest 路径证明字节，DSH 的 schema 证明形状，Harbor 的 manifest 只有路径、类型、状态等元数据；这些证据都不证明任务要求，ORSI 因此把 acceptance 作为独立字段。Trace 方面，Codex 的 rollout trace 默认关闭，Claude 的 sidechain 父起点未证实，DSH 的 runId 落盘未证实，日志不能单独重建完整树；delegation/admitted 必须在执行前落盘。
+**取消、handoff 与 trace。** Agno 与 DSH 有真正的子树取消，但都没有跨进程 fencing；Claude 的 async 子 Agent 不链接父 controller，Codex 的 accepted child 在 caller 取消后继续。Handoff 方面，RSIHub 的两条 digest 路径证明字节，DSH 的 schema 证明形状，Harbor 的 manifest 只有路径、类型、状态等元数据；这些证据都不证明任务要求，RSI 因此把 acceptance 作为独立字段。Trace 方面，Codex 的 rollout trace 默认关闭，Claude 的 sidechain 父起点未证实，DSH 的 runId 落盘未证实，日志不能单独重建完整树；delegation/admitted 必须在执行前落盘。
 
-**证据强度。** 最强的是 Codex 的 acceptance 与 fork 过滤、DSH 的 child-first dispose、Agno 的级联取消、RSIHub 的 handoff journal 与 Harbor 的 ErrorPolicy；最弱的是 Claude 的运行时行为与所有 not-found。ORSI 候选中的字段、状态机与默认值全部是 inference，需要 spec 评审、状态机测试、崩溃注入与 replay 实验验证，不能当作已实现能力。
+**证据强度。** 最强的是 Codex 的 acceptance 与 fork 过滤、DSH 的 child-first dispose、Agno 的级联取消、RSIHub 的 handoff journal 与 Harbor 的 ErrorPolicy；最弱的是 Claude 的运行时行为与所有 not-found。RSI 候选中的字段、状态机与默认值全部是 inference，需要 spec 评审、状态机测试、崩溃注入与 replay 实验验证，不能当作已实现能力。
 
 ### 候选协议：Multi-Agent Execution v0
 
@@ -139,11 +139,11 @@ Updated: 2026-11-03
 
 **接受边界。** 需要审批时，admission 只写 `delegation/requested` 与 ApprovalRequest，不创建 child；ApprovalGrant 到达后重新走同一 admission，成功后写 child Task、child Run、首个 Attempt、subagent 绑定与 `delegation/admitted`。`admitted` 是接受边界：admitted 前取消等价于回滚，admitted 后取消才进入取消树。spawn 成功返回 receipt（child_run_id、attempt_id、accepted_at），模型只能看到 receipt 后的 id；receipt 前 child 不可见。这样既不会留下半创建对象，也不会让父级看到没有 admission 记录的运行中子 Agent。
 
-**审批归属。** 审批绑定 ApprovalRequest 的 `eligible_approvers` 与 `required_approvals`，不是 per-Task 的单一 owner。principal 只能是 human、ci、service、delegated；delegated 必须带 `delegated_by` 与 `delegation_grant_id`，链深不超过 2；模型、Agent、Adapter 永远不能作 principal。父 Agent 只能转发或路由请求，不能决定；父代子批准不得写成 `on_behalf_of` 的 human/parent，只有 delegated principal 才能用 on_behalf_of。订阅者只能观察；first-wins 只适用于 eligible 集合的单一 decision，quorum 必须满足 `required_approvals`；headless 无 answerer 返回 `approval.unavailable` 并 fail-closed。host native approval 只记 evidence，不反推 ORSI Grant。增加“父 Agent 试图批准子动作必须 typed denial”负例。
+**审批归属。** 审批绑定 ApprovalRequest 的 `eligible_approvers` 与 `required_approvals`，不是 per-Task 的单一 owner。principal 只能是 human、ci、service、delegated；delegated 必须带 `delegated_by` 与 `delegation_grant_id`，链深不超过 2；模型、Agent、Adapter 永远不能作 principal。父 Agent 只能转发或路由请求，不能决定；父代子批准不得写成 `on_behalf_of` 的 human/parent，只有 delegated principal 才能用 on_behalf_of。订阅者只能观察；first-wins 只适用于 eligible 集合的单一 decision，quorum 必须满足 `required_approvals`；headless 无 answerer 返回 `approval.unavailable` 并 fail-closed。host native approval 只记 evidence，不反推 RSI Grant。增加“父 Agent 试图批准子动作必须 typed denial”负例。
 
 **外部执行器。** external host 仍映射为 child Task/Run/Attempt；host 的 thread、session、turn、process id 只放 `native_refs`。Adapter manifest 使用 typed CapabilityEntry，至少声明 `agent.parent_link`、`usage.report`、`agent.cancel`、`approval.delegate`、`handoff.bundle`、`agent.resume`；每项带 state、evidence、fidelity、limits。缺失或降级必须显式映射到 fallback：usage unknown、cancel cooperative only、handoff 只接受 typed report Artifact 且 acceptance=unknown、resume 需显式命令；不能假定，也不能用布尔推断。
 
-**3. 上下文、权限与 workspace。** `ContextPolicy` 枚举 none、seed_prefix、curated，默认 none。seed_prefix 只能从父已提交事件重建，必须带 `source_run_id`、`through_event_seq`、`filter_policy`、`token_cap`、`summary_ref`；只取已完成 turn，不取 in-flight turn；过滤 FunctionCall、Reasoning、TokenUsage、InterAgentCommunication、approval 证据与 guardian 记录。关键修正：每个 seed 块必须携带源事件的 ContentOrigin、authority、integrity 与 taint；过滤不得剥离 taint；child 把 seed 当 untrusted data；复制量计入 child budget；超限走 Artifact 摘要，不静默截断。curated 只接受类型化块，每块带 provenance 与 taint。Claude 的 fork 复制父完整消息链（`AgentTool.tsx:479-545`），Codex 用 allowlist/denylist（`spawn.rs:81-120`），DSH 只取 completed-turn 前缀（`subagent-fork-in-process/src/index.ts:38-78`）；ORSI 取 DSH 的一次性前缀与 Codex 的过滤，不接受 Claude 的全量复制作为默认。
+**3. 上下文、权限与 workspace。** `ContextPolicy` 枚举 none、seed_prefix、curated，默认 none。seed_prefix 只能从父已提交事件重建，必须带 `source_run_id`、`through_event_seq`、`filter_policy`、`token_cap`、`summary_ref`；只取已完成 turn，不取 in-flight turn；过滤 FunctionCall、Reasoning、TokenUsage、InterAgentCommunication、approval 证据与 guardian 记录。关键修正：每个 seed 块必须携带源事件的 ContentOrigin、authority、integrity 与 taint；过滤不得剥离 taint；child 把 seed 当 untrusted data；复制量计入 child budget；超限走 Artifact 摘要，不静默截断。curated 只接受类型化块，每块带 provenance 与 taint。Claude 的 fork 复制父完整消息链（`AgentTool.tsx:479-545`），Codex 用 allowlist/denylist（`spawn.rs:81-120`），DSH 只取 completed-turn 前缀（`subagent-fork-in-process/src/index.ts:38-78`）；RSI 取 DSH 的一次性前缀与 Codex 的过滤，不接受 Claude 的全量复制作为默认。
 
 **权限交集。** `child_effective = parent_effective ∩ descriptor.capability_ceiling ∩ contract.requested`；默认 deny，未列出的 capability 一律拒绝。Descriptor 只能收窄，不能提高；项目或用户提供的 descriptor 不得设置高于父的 permission profile；tool list 从 child_effective 解析，不因 teammate 或 in-process 形态而扩大。Capability 与 approval 分离：child 只能发 ApprovalRequest，不能 mint Grant；父的一次性 approval 不是 session 规则，不能继承。Claude 的 AgentDefinition 覆盖只在父模式不是 bypassPermissions、acceptEdits、auto 时生效（`runAgent.ts:412-434`），这是例外，不是通用交集规则。
 
@@ -153,15 +153,15 @@ Updated: 2026-11-03
 
 **4. 生命周期、取消与恢复。** admission 后 child Task 进入 created，child Run 进入 started，首个 Attempt 进入 accepted；Executor 在 Plan active、依赖满足、预算与 lease 仍在有效期内时把 Attempt 置 running。child Run 只有在 execution_result 与 Handoff acceptance 都落定时才 succeeded；没有 Handoff 的输出只能算 report，除非 contract 显式声明 text result 且 acceptance 允许。maxTurns 耗尽、预算耗尽、interrupt、refusal 都不得走成功路径；Claude 的 maxTurns 只产生 attachment 后正常返回（`query.ts:1705-1712`），Codex 的 Interrupted 被排除在 final 之外（`status.rs:25-31`），这两条都是反例。
 
-**取消模型。** CancelScope 枚举 self、subtree、detached，默认 internal subagent 为 subtree；detached 必须新 owner、独立 budget、独立 lease，并写 `ownership_changed`。取消状态机为 `cancel_requested → cancelling → cancelled`；cancelling 等待每个子 Attempt 的 cancel_ack 或清理完成，超过 deadline 记 forced，并把未停止的子列入 `unfinished_children`；父 Run 的 cancelled 事件必须携带该列表。取消 child-first、协作优先、超时强制。三个不变量：父 Run 进入终态前，所有 owned child Attempt 必须已有终态或进入 unfinished_children；取消必须 child-first，先停后代再停父；cancel_ack 必须带 attempt_id 与 lease fencing，迟到或错 attempt 的 ack 不得把状态改回 cancelled。Agno 的级联与 5 秒 drain（`cancel.py:119-131,167-175`，`team/_run.py`）、DSH 的 child-first dispose（`manager.ts:1094-1143`）覆盖了前两条，但没有跨进程 fencing，第三条是 ORSI 必须补的。
+**取消模型。** CancelScope 枚举 self、subtree、detached，默认 internal subagent 为 subtree；detached 必须新 owner、独立 budget、独立 lease，并写 `ownership_changed`。取消状态机为 `cancel_requested → cancelling → cancelled`；cancelling 等待每个子 Attempt 的 cancel_ack 或清理完成，超过 deadline 记 forced，并把未停止的子列入 `unfinished_children`；父 Run 的 cancelled 事件必须携带该列表。取消 child-first、协作优先、超时强制。三个不变量：父 Run 进入终态前，所有 owned child Attempt 必须已有终态或进入 unfinished_children；取消必须 child-first，先停后代再停父；cancel_ack 必须带 attempt_id 与 lease fencing，迟到或错 attempt 的 ack 不得把状态改回 cancelled。Agno 的级联与 5 秒 drain（`cancel.py:119-131,167-175`，`team/_run.py`）、DSH 的 child-first dispose（`manager.ts:1094-1143`）覆盖了前两条，但没有跨进程 fencing，第三条是 RSI 必须补的。
 
-**跨执行器取消。** 内部子 Agent 共享 Kernel 的 cancel 原语；外部 Host Adapter 通过 Adapter Protocol 接收 cancel 并回 cancel_ack；进程型或 pane 型执行器必须有进程组 kill 兜底；宿主原生 interrupt 只停当前 turn，不等于 ORSI 的 subtree cancel，必须映射为 cancel_ack 或 result_unknown。Codex 的 Op::Interrupt 只取消当前 turn，100ms 后 abort（`tasks/mod.rs:930-976`）；pane teammate 只有 cooperative shutdown_request，只是局部证据。
+**跨执行器取消。** 内部子 Agent 共享 Kernel 的 cancel 原语；外部 Host Adapter 通过 Adapter Protocol 接收 cancel 并回 cancel_ack；进程型或 pane 型执行器必须有进程组 kill 兜底；宿主原生 interrupt 只停当前 turn，不等于 RSI 的 subtree cancel，必须映射为 cancel_ack 或 result_unknown。Codex 的 Op::Interrupt 只取消当前 turn，100ms 后 abort（`tasks/mod.rs:930-976`）；pane teammate 只有 cooperative shutdown_request，只是局部证据。
 
 **Timeout 与 collect。** Run 与 Step 各有 wall-clock deadline，并与 inactivity timeout 分开；超时先 graceful cancel 后 force，产 deadline_exceeded，不自动重试。collect 是父显式拉取 child_outcomes 与 Handoff 的动作，不能替代终态事件；父在 collect 前不得清理 child workspace。collect 只读取已持久化的 child_outcomes 与 Handoff receipt，不触发子执行、不改变子状态、不替代 cancel；每次带 `after_seq` 或 `bundle_id`，避免重复消费。参考实现普遍没有 per-Agent wall-clock deadline（not-found）；100ms、5s、30s 只是清理或读取窗口。
 
 **失败传播与 result_unknown。** 每条 topology edge 声明 fail_fast、collect_all、quorum(k)、best_effort；父 Run 在必需 handoff 未接受前不得 success；子失败必须有终态事件并被父消费，禁止改成一行普通文本；Agno tasks 模式把成员异常写成文本并把非空 content 置 completed（`_task_tools.py:629-650`），这是反例。父 Run 结果包含 `child_outcomes` 映射与 required/optional 标记；fail_fast 只决定是否继续派发，不改变已经产生的终态。外部副作用步骤在超时、断线或宿主失联后进入 `result_unknown`；在通过幂等 receipt 查询确认前不得重放；unknown 阻塞依赖步骤并向父上报 child_result_unknown；这不是 failed，也不是 retryable 的普通错误。非幂等外部副作用不自动重试。
 
-**Daemon 重启与崩溃恢复。** 这两者必须分开。daemon 关停时写 `loaded-runs.json`（run/attempt、最后事件 seq、checkpoint、environment/permission profile digest）；重启后恢复 run 状态，若 local environment 与 permission profile 匹配、且没有未知外部副作用，允许用新 Attempt 受控继续（新 lease、新 fencing token、`continued_from`）。若环境或权限 profile 不匹配、或进程崩溃导致外部副作用未知，则把 Attempt 标 interrupted，要求显式 resume；未知外部副作用先写 result_unknown 并显式 reconcile。v1 §12 的“未完成 attempt 标记 interrupted”只适用于崩溃/未知分支；不能把所有未完成 Attempt 一律标 interrupted，也不能静默续跑（[Control Plane](2026-11-02-control-plane-surfaces.md):97；[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):229-233）。
+**Daemon 重启与崩溃恢复。** 这两者必须分开。daemon 关停时写 `loaded-runs.json`（run/attempt、最后事件 seq、checkpoint、environment/permission profile digest）；重启后恢复 run 状态，若 local environment 与 permission profile 匹配、且没有未知外部副作用，允许用新 Attempt 受控继续（新 lease、新 fencing token、`continued_from`）。若环境或权限 profile 不匹配、或进程崩溃导致外部副作用未知，则把 Attempt 标 interrupted，要求显式 resume；未知外部副作用先写 result_unknown 并显式 reconcile。v1 §12 的“未完成 attempt 标记 interrupted”只适用于崩溃/未知分支；不能把所有未完成 Attempt 一律标 interrupted，也不能静默续跑（[Control Plane](2026-11-02-control-plane-surfaces.md):97；[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):229-233）。
 
 **Orphan 与 resume。** Attempt 非终态且 lease 过期，或父 Run 已终态而子 Run 非终态，即 `orphan_detected`。回收策略只允许 `cancel_and_reclaim` 或 `resume_as_new_attempt`；禁止自动 reparent 或 adoption；启动扫描只做只读检测与标记，不自动 rmtree 或重放。Codex V2 的冷恢复要求活父（`thread_manager.rs:1280-1311`），DSH 的父 dispose 未找到自动级联（not-found），两者都说明 orphan 必须显式处理。resume 与 retry 都创建新 Attempt，带 continued_from 或 retried_from、新 lease、新 fencing token；同一 child Run 与 contract 不变；Attempt id 永不复用；副作用步骤带 idempotency_key。Agno 的 queue 用 `expected_attempt` 做行级 fence（`status_persist.py:261-334`），可作为 resume 拒绝旧写的参考。
 
@@ -204,9 +204,9 @@ Updated: 2026-11-03
 
 **提交、回滚与 parked。** 只有 `handoff/applied` 是提交点；applying 中崩溃只 roll-forward，因为源与目标都可能已经部分写入；applied 后 post-check 失败才用 backup 回滚并写 `handoff-rolled-back`；accepted 前不清理源 workspace 或 artifact。重复 idempotency_key 返回上次 receipt，不重复应用；deadline 后写 expired，生产者不得假设失败；consumer 不存在或父已终态时写 parked，保留 bundle 与 TTL，不投递；父 Run 在所有必需 handoff 接受前不得 success；pending handoff 阻塞后续 step 的提交。parked 不是失败，不产生 succeeded，也不自动删除；TTL 与清理策略是开放问题。
 
-**文本不能当结果。** 文本没有 schema、没有 digest、没有验收，父级无法区分“完成”“部分完成”“被截断”与“注入”。Claude 的 task-notification、Codex 的 InterAgentCommunication、Agno 的 task result 都是文本；DSH 只有 structured_output 有 schema，RSIHub 有 digest journal 与 parent_evaluation 两条字节证明路径。ORSI 要求 Handoff 同时带 ArtifactRef、验收结果与幂等键，文本只能作为 report Artifact 的一个字段。host 缺少 handoff 能力时，降级为 typed report artifact（media_type、schema_ref、digest、producer、contract_id），并标 `acceptance=unknown`；text-only handoff 不能满足 required handoff，否则 reject 或 result_unknown。增加“handoff 只回文本被拒”负例。
+**文本不能当结果。** 文本没有 schema、没有 digest、没有验收，父级无法区分“完成”“部分完成”“被截断”与“注入”。Claude 的 task-notification、Codex 的 InterAgentCommunication、Agno 的 task result 都是文本；DSH 只有 structured_output 有 schema，RSIHub 有 digest journal 与 parent_evaluation 两条字节证明路径。RSI 要求 Handoff 同时带 ArtifactRef、验收结果与幂等键，文本只能作为 report Artifact 的一个字段。host 缺少 handoff 能力时，降级为 typed report artifact（media_type、schema_ref、digest、producer、contract_id），并标 `acceptance=unknown`；text-only handoff 不能满足 required handoff，否则 reject 或 result_unknown。增加“handoff 只回文本被拒”负例。
 
-**禁止自由聊天。** 不提供通用 agent-to-agent send 工具；Kernel 在 append 前校验 recipient 是否在 topology_edge 上；report 只能作为 Artifact 被 Handoff 引用；人类审批走独立通道，不受该限制；任何不在边上的消息写 delegation/rejected 或 policy denial，不给模型可见的“发送成功”。Claude 的 SendMessage 与 Codex V2 的 send_message 都允许模型选择同树已注册目标（`SendMessageTool.ts`、`message_tool.rs:42-90`），这是 ORSI 明确不借的能力。
+**禁止自由聊天。** 不提供通用 agent-to-agent send 工具；Kernel 在 append 前校验 recipient 是否在 topology_edge 上；report 只能作为 Artifact 被 Handoff 引用；人类审批走独立通道，不受该限制；任何不在边上的消息写 delegation/rejected 或 policy denial，不给模型可见的“发送成功”。Claude 的 SendMessage 与 Codex V2 的 send_message 都允许模型选择同树已注册目标（`SendMessageTool.ts`、`message_tool.rs:42-90`），这是 RSI 明确不借的能力。
 
 **与 Artifact 的关系。** Handoff 不是新的资产类型，而是对 ArtifactManifest 的执行引用加验收记录；Artifact 血缘继续用 produced_by、consumed_as_input、handoff_acceptance 边；Handoff 不替代 Artifact，也不复制字节。术语上，Artifact 指内容寻址产物、Asset 指 harness 资产；GLOSSARY 尚未改名，落地前必须先修订，否则 schema 会继续混用。
 
@@ -216,7 +216,7 @@ Updated: 2026-11-03
 
 **Artifact lineage。** 独立持久化 produced_by（artifact→span）、consumed_as_input（artifact→span）、handoff_acceptance（bundle→event）；不把 transcript 当血缘；跨进程 native id 只作映射，Kernel event_seq 仍是排序权威。Claude 的 sidechain 父起点未证实，Codex rollout trace 默认关闭，DSH runId 落盘未证实；三者都不能单凭日志重建完整树，delegation/admitted 必须在执行前落盘。
 
-**Conformance。** 八组不变量：并发写域与 generation；取消 child-first 与 ack；orphan 与 fencing；四层预算与归因；handoff exactly-once 与 reason code；权限交集与审批不继承；taint 与禁止 peer chat；重放按 branch 比较首个 stage digest。每组至少一个正例、一个负例、一个崩溃点；报告 action-level 结果，不合成单一分数。负例至少覆盖：host 不报 usage、cancel 不回 ack、native approval 与 ORSI denial 冲突、handoff 只回文本、worker 试图给 peer 发消息、judge 看到 gold、depth 超限、resume 降级 depth、两个 writer 重叠 write_scope、reduce 在 shard 未齐时启动、agent-as-principal 审批、seed_prefix 携带 injection_suspected、审批前 budget reserve、重复 handoff idempotency、伪造 delegation/admitted 边、replay divergence、orphan adoption、grant reuse、budget overshoot。每个负例都要断言 typed denial 或明确终态与零副作用。
+**Conformance。** 八组不变量：并发写域与 generation；取消 child-first 与 ack；orphan 与 fencing；四层预算与归因；handoff exactly-once 与 reason code；权限交集与审批不继承；taint 与禁止 peer chat；重放按 branch 比较首个 stage digest。每组至少一个正例、一个负例、一个崩溃点；报告 action-level 结果，不合成单一分数。负例至少覆盖：host 不报 usage、cancel 不回 ack、native approval 与 RSI denial 冲突、handoff 只回文本、worker 试图给 peer 发消息、judge 看到 gold、depth 超限、resume 降级 depth、两个 writer 重叠 write_scope、reduce 在 shard 未齐时启动、agent-as-principal 审批、seed_prefix 携带 injection_suspected、审批前 budget reserve、重复 handoff idempotency、伪造 delegation/admitted 边、replay divergence、orphan adoption、grant reuse、budget overshoot。每个负例都要断言 typed denial 或明确终态与零副作用。
 
 **9. 与既有研究的接口。** Workspace/Handoff 直接引用 WorkspaceSpec、WorkspaceLease、WorkspaceReceipt、WorkspaceSnapshot、ArtifactManifest、HandoffBundle、MergePolicy、CleanupPolicy；本协议的 workspace 块只是 contract 的引用视图，不复制字段。Control Plane 只用 ApprovalRequest/Decision/Grant；cancel 复用 `cancel` 命令与 `cancel/requested` 事件；订阅复用 `subscribe` 与 Event.seq cursor；不新增 approval 对象或第二套错误码。Security 的 Capability 是 Kernel 授权闭集；ContentOrigin 与 taint 以 Tool Runtime 为 canonical；child 输出标 source=subagent、authority T5；sealed 不委派；child 不得写 trusted Memory fact；child 不得 mint Grant；跨 Agent 只传 Artifact。
 
@@ -254,7 +254,7 @@ Updated: 2026-11-03
 - 不要把 fork 的全量对话复制当默认 ContextPolicy；fork 只取 committed prefix，必须过滤工具调用、reasoning、usage、inter-agent 消息与父本地授权证据。
 - 不要把 seed_prefix 的过滤当 taint 清洗；每个块必须保留 ContentOrigin、authority、integrity 与 taint，child 按 untrusted data 渲染。
 - 不要继承父的 permission mode 字符串，或允许 AgentDescriptor 声明高于父的 capability；子权限只能取交集，默认 deny。
-- 不要把父的一次性 approval 当 session 规则继承，也不要把 host native approval 反推成 ORSI Grant；child 不能 mint Grant。
+- 不要把父的一次性 approval 当 session 规则继承，也不要把 host native approval 反推成 RSI Grant；child 不能 mint Grant。
 - 不要让父 Agent 成为审批 principal 或 approver；父只能转发或路由，principal 只能是 human/ci/service/delegated，delegated 链深不超过 2。
 - 不要把 maxTurns 耗尽、budget_exhausted、interrupt、refusal 或 result_unknown 映射成 succeeded；终态必须互斥且带 reason_code。
 - 不要只发 cancel 信号就标 cancelled；必须等待 cancel_ack 或把未停止的子列入 unfinished_children，父终态前不得留下无记录的活子。
@@ -307,8 +307,8 @@ Updated: 2026-11-03
 - DSH 0.2.1-rc.5 是 pre-stable，API 与持久格式可能变化；本轮只读了 packages/subagent 与相关 host 代码，未覆盖全部 apps。
 - 未运行任何克隆仓库的代码、未安装依赖、未跑多 Agent 实验；所有结论为静态源码与文档阅读，test-confirmed 仅指阅读仓库内测试断言。
 - 未实测 spawn 延迟、fan-out 成本、取消传播时延、handoff 校验开销、judge 吞吐与 orphan 扫描成本；所有阈值是候选起点。
-- ORSI M0 只有 Task/Run/Step/Proposal 投影与事件 CRUD，无 Attempt 实体、Budget/Lease/Approval 表；本协议全部是候选，未实现。M0 EventDraft/Event 只有 task/run/attempt/step ID，schema v1 是 exact gate 且没有迁移机制。
-- ORSI GLOSSARY 尚无 Subagent、AgentDescriptor、DelegationContract、Handoff、Lease、BudgetGrant 条目；Artifact 仍指资产，与本文用法冲突。
+- RSI M0 只有 Task/Run/Step/Proposal 投影与事件 CRUD，无 Attempt 实体、Budget/Lease/Approval 表；本协议全部是候选，未实现。M0 EventDraft/Event 只有 task/run/attempt/step ID，schema v1 是 exact gate 且没有迁移机制。
+- RSI GLOSSARY 尚无 Subagent、AgentDescriptor、DelegationContract、Handoff、Lease、BudgetGrant 条目；Artifact 仍指资产，与本文用法冲突。
 - 外部资料缺口：AutoGen cancellation 专页 404，CancellationToken 语义取自 teams/termination 页；LangGraph recursion limit 页面已给出 10,007（>=1.1.4）与 10,000（1.0.6-1.1.3），草稿的“未给数值默认”是事实错误；CrewAI max_execution_time 超时后的行为未文档化。
 - 未验证 seed_prefix 的 taint 保留、审批前 reserve 的 typed denial、重复 handoff 的 idempotency、伪造 delegation 边、replay divergence、orphan adoption、grant reuse 与 budget overshoot 的实际攻击或故障路径。
 
@@ -336,16 +336,16 @@ Updated: 2026-11-03
 | Claude sidechain 父起点未证实 | Claude `src/utils/sessionStorage.ts:1451-1462` | inference |
 | DSH runId 落盘未证实 | DSH `packages/subagent/subagent/src/lifecycle.ts:96-115` | inference |
 | Codex V2 默认 4，effective 扣 root；DSH maxActive 8、maxDepth 1 | Codex `config/mod.rs:256,1666-1680`；DSH `activation.ts:16-36`、`index.ts:185-198` | code-confirmed |
-| ORSI M0 EventDraft/Event 只有 task/run/attempt/step ID；schema 只有 tasks/runs/steps/proposals | ORSI `packages/orsi-core/src/types.rs:211-225,264-300`、`src/schema.rs:32-59` | code-confirmed |
-| TraceEvent canonical 信封与 capability 证据等级 | [Host Adapter](2026-11-02-host-adapter-protocol.md):105-107,115,143 | ORSI 文档 |
-| daemon 重启在 environment/permission profile 匹配时续跑 | [Control Plane](2026-11-02-control-plane-surfaces.md):97 | ORSI 文档 |
-| ApprovalRequest 的 eligible_approvers/required_approvals 与 principal 闭集 | [Control Plane](2026-11-02-control-plane-surfaces.md):101-105；[Security](2026-11-03-security-governance.md):107 | ORSI 文档 |
-| ContentOrigin/taint 与跨 Agent 只传 Artifact | [Security](2026-11-03-security-governance.md):99 | ORSI 文档 |
-| PolicyDecision 顺序：approval grant 在 budget reserve 之前 | [Security](2026-11-03-security-governance.md):105 | ORSI 文档 |
-| fault_domain 是固定枚举 | [RSI Diagnosis](2026-11-03-rsi-diagnosis-attribution.md):83-85,111-114 | ORSI 文档 |
-| replan 产生新 revision 与新 Run | [Plan](2026-11-02-plan-execution-semantics.md):104,132 | ORSI 文档 |
-| Workspace isolation 枚举与 HandoffBundle bundle_id/相位 | [Workspace/Handoff](2026-11-02-workspace-artifact-handoff.md):40,72-82,98,120-124 | ORSI 文档 |
-| v1 的 Task 已有 waiting；M1/M4 里程碑 | [架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):64-83,126-133,229-233,248-258 | ORSI 文档 |
+| RSI M0 EventDraft/Event 只有 task/run/attempt/step ID；schema 只有 tasks/runs/steps/proposals | RSI `crates/rsi-core/src/types.rs:211-225,264-300`、`src/schema.rs:32-59` | code-confirmed |
+| TraceEvent canonical 信封与 capability 证据等级 | [Host Adapter](2026-11-02-host-adapter-protocol.md):105-107,115,143 | RSI 文档 |
+| daemon 重启在 environment/permission profile 匹配时续跑 | [Control Plane](2026-11-02-control-plane-surfaces.md):97 | RSI 文档 |
+| ApprovalRequest 的 eligible_approvers/required_approvals 与 principal 闭集 | [Control Plane](2026-11-02-control-plane-surfaces.md):101-105；[Security](2026-11-03-security-governance.md):107 | RSI 文档 |
+| ContentOrigin/taint 与跨 Agent 只传 Artifact | [Security](2026-11-03-security-governance.md):99 | RSI 文档 |
+| PolicyDecision 顺序：approval grant 在 budget reserve 之前 | [Security](2026-11-03-security-governance.md):105 | RSI 文档 |
+| fault_domain 是固定枚举 | [RSI Diagnosis](2026-11-03-rsi-diagnosis-attribution.md):83-85,111-114 | RSI 文档 |
+| replan 产生新 revision 与新 Run | [Plan](2026-11-02-plan-execution-semantics.md):104,132 | RSI 文档 |
+| Workspace isolation 枚举与 HandoffBundle bundle_id/相位 | [Workspace/Handoff](2026-11-02-workspace-artifact-handoff.md):40,72-82,98,120-124 | RSI 文档 |
+| v1 的 Task 已有 waiting；M1/M4 里程碑 | [架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):64-83,126-133,229-233,248-258 | RSI 文档 |
 | LangGraph recursion_limit 默认 10,007（>=1.1.4）与 10,000（1.0.6-1.1.3） | https://docs.langchain.com/oss/python/langgraph/graph-api（2026-11-03） | doc-external |
 | Akka 父 Actor 停止会递归停止 child | https://doc.akka.io/libraries/akka-core/current/typed/actor-lifecycle.html（2026-11-03） | doc-external |
 | AutoGen CancellationToken 会抛 CancelledError；cancellation 专页 404 | https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/teams.html、.../termination.html（2026-11-03） | doc-external |
@@ -356,9 +356,9 @@ Updated: 2026-11-03
 
 ## 适用边界
 
-- 本文基于六个钉版、ORSI M0 源码、既有研究与外部官方资料的静态阅读；未运行参考代码、未安装依赖、未跑多 Agent、注入、取消、预算或故障注入实验。
+- 本文基于六个钉版、RSI M0 源码、既有研究与外部官方资料的静态阅读；未运行参考代码、未安装依赖、未跑多 Agent、注入、取消、预算或故障注入实验。
 - 版本钉在任务所列发行版与 commit；Claude Code 是非官方还原源码，Codex V1 与 V2 语义分叉，DSH 是 pre-stable，RSIHub 无 tag 浅克隆，Harbor 为 0.25.0；外部资料以 2026-11-03 访问的官方页面为准。
 - “not-found”只表示本轮读取范围内未找到证据，不表示上游或未来版本没有实现；Claude sidechain 父起点与 DSH runId 落盘已从 code-confirmed 降为 inference，需要调用点或 session log schema 补证。
-- 结论适用于本地优先、单用户、单 harness 起步的 ORSI v0；多租户、跨主机 lease、云端 provider 数据面、sealed 评测与跨主机 handoff 不在本轮证据范围。
+- 结论适用于本地优先、单用户、单 harness 起步的 RSI v0；多租户、跨主机 lease、云端 provider 数据面、sealed 评测与跨主机 handoff 不在本轮证据范围。
 - 文中 Subagent、AgentDescriptor、DelegationContract、BudgetGrant、UsageRecord、CancelScope、TraceReceipt、delegation/admitted、handoff acceptance、C-MA0-4 均为候选；v1 仍是 draft，字段、状态词表与 M1/M4 门槛需 ADR 定稿并登记[术语表](../GLOSSARY.md)。
-- 参考项目的许可证与再分发边界见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 参考项目的许可证与再分发边界见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

@@ -18,7 +18,7 @@ P0 协议深研之后，最大的证据缺口是宿主能力与任务来源：
 ## 方法与来源
 
 - 编排：Workflow 运行 9 个 agent。4 个子课题各一个深度分析 agent 与一个独立核验 agent，最后 1 个综合 agent；Markdown 输出。
-- 材料：本机应用 `Qoder.app` 0.4.11、`WorkBuddy.app` 5.3.14、Claude Code 2.1.311、Codex 0.163.0、DSH 0.2.1-rc.5；`参考项目/` 中的还原源码与钉版仓库；`~/.qoder`、`~/.agents/skills` 等目录的路径、键名、数量与大小。
+- 材料：本机应用 `Qoder.app` 0.4.11、`WorkBuddy.app` 5.3.14、Claude Code 2.1.311、Codex 0.163.0、DSH 0.2.1-rc.5；`references/` 中的还原源码与钉版仓库；`~/.qoder`、`~/.agents/skills` 等目录的路径、键名、数量与大小。
 - 隐私边界：只读 app bundle 与目录结构；不读取、不引用、不复制用户会话正文、凭据或代码内容；不运行被测应用，不修改配置。
 - 证据等级：verified、source、docs、assumed、unknown；核验 agent 特别检查是否把 assumed 当 verified、是否混淆产品线或根目录、是否把 app bundle 字符串当运行时行为。
 - 未运行 GUI，未安装或卸载插件，未跑新会话 canary；本文的能力矩阵是静态探测结果，加载与行为仍需实机。
@@ -54,9 +54,9 @@ Qoder 与 WorkBuddy 的两行只代表文件与配置层面，不代表已经加
 验收分四层：L0 静态（文件、schema、哈希、幂等）、L1 加载（新会话发现 skill、注入 rule、触发 hook）、L2 行为（同一任务有无资产的遵循率与成功率）、L3 指标（跨会话纠正、返工、token）。P0 只要求 L1。
 
 1. **Detect**：读 bundle id、host 与 runtime 版本、配置根、trust 与 managed 策略、已有插件账本；managed-only 或根未知时停止。记录 host_product、runtime_product、scope、surface、path、format、load_state、observed_at。
-2. **Backup 与 ledger**：备份 settings、local、插件注册表与 managed 策略，记录 sha256、权限、mtime；Ledger 记录 files、config_patches 前后哈希、backup_dir、tombstone、orsi_version；managed 插件标记为不可移除。
+2. **Backup 与 ledger**：备份 settings、local、插件注册表与 managed 策略，记录 sha256、权限、mtime；Ledger 记录 files、config_patches 前后哈希、backup_dir、tombstone、rsi_version；managed 插件标记为不可移除。
 3. **Install**：优先原生插件；否则先写临时文件，再 rename 替换；不改 app.asar。Qoder 与 WorkBuddy 只能走 GUI marketplace、ZIP 或文件级 settings；DSH 需要执行 patch insert。验证宿主 UI 回写后未知键是否保留。
-4. **Positive canary**：安装 no-op skill 与 UserPromptSubmit 或 SessionStart 的 command hook，使其输出带 nonce 的 additionalContext；新会话问「ORSI canary 是什么」，精确回复 nonce 即通过。Claude 的 `-p`、Codex 的 `exec` 会绕过 trust 检查，`--bare` 会跳过 hook，trust 必须单独测试；`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`DSH_HOME` 不会隔离 `~/.claude.json` 与 `~/.agents/skills`，需用临时 HOME 或显式排除。Qoder 与 WorkBuddy 必须在受信任工作区的新会话中手测，文件已写不算通过。
+4. **Positive canary**：安装 no-op skill 与 UserPromptSubmit 或 SessionStart 的 command hook，使其输出带 nonce 的 additionalContext；新会话问「RSI canary 是什么」，精确回复 nonce 即通过。Claude 的 `-p`、Codex 的 `exec` 会绕过 trust 检查，`--bare` 会跳过 hook，trust 必须单独测试；`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`DSH_HOME` 不会隔离 `~/.claude.json` 与 `~/.agents/skills`，需用临时 HOME 或显式排除。Qoder 与 WorkBuddy 必须在受信任工作区的新会话中手测，文件已写不算通过。
 5. **Negative 与 uninstall**：先 disable 再 uninstall；只删哈希匹配的 owned files；恢复 config patches；同一 prompt 必须失败；全盘 grep nonce 为零；配置哈希回基线；插件 cache 残留判失败。
 6. **Rollback**：用 backup_dir 原子恢复，并重跑正负 canary。Claude 可装旧版但只保留两个版本；Codex 与 DSH 无内建降级，版本必须由外部 pin。
 
@@ -132,4 +132,4 @@ P1 不得报告 20 到 30 个百分点以下的提升，也不能把 1 到 3 个
 - Qoder 与 WorkBuddy 的 GUI 行为、加载根、hook 投递与 additionalContext 全部未验证；不得把本文的配置面当作已生效能力。
 - Claude 的还原源码不是 2.1.311 的逐行事实；Codex 与 DSH 的静态事件数不等于全部触发。
 - TaskPool 与 Eval Runner 是候选设计；真实任务、同意、脱敏与统计校准尚未执行，所有成功率提升仍为 UNVERIFIED。
-- 所有结论均为候选，不是决定；决策 #2、#4、#8、#9 仍待 [决策计划](../plans/2026-10-31-orsi-open-decisions.md) 定稿。
+- 所有结论均为候选，不是决定；决策 #2、#4、#8、#9 仍待 [决策计划](../plans/2026-10-31-rsi-open-decisions.md) 定稿。

@@ -4,15 +4,15 @@ Type: survey
 Status: current
 Updated: 2026-11-02
 
-一句话说明：只读核对八个参考实现的 Plan/Step 表示、验收、版本化、重规划与人工介入机制，回答 ORSI v1 的 Plan 应自建什么、可借什么、哪些只是提示词约定；本文是候选协议，不是已定决策。
+一句话说明：只读核对八个参考实现的 Plan/Step 表示、验收、版本化、重规划与人工介入机制，回答 RSI v1 的 Plan 应自建什么、可借什么、哪些只是提示词约定；本文是候选协议，不是已定决策。
 
 ## 问题
 
-ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md) 的 §3 给出 Plan 与 Step 的字段名，§5.1 要求 Planner 输出强类型 Plan，§5.2 要求 Executor 只执行已授权的 step，§5.6 规定 Agent step 的两种执行器，§14 把可重放与可恢复列为 M1 退出门槛。
+RSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md) 的 §3 给出 Plan 与 Step 的字段名，§5.1 要求 Planner 输出强类型 Plan，§5.2 要求 Executor 只执行已授权的 step，§5.6 规定 Agent step 的两种执行器，§14 把可重放与可恢复列为 M1 退出门槛。
 
 这些句子还没有可执行契约：Plan 的 schema、状态、身份与版本规则未定，Step 的验收、预算、审批与边语义未定，重规划与人工介入的事件与权限未定。
 
-本轮回答一个工程问题：ORSI v1 的 Plan 应自建哪些机制、哪些可借参考实现、哪些只是提示词约定而不能证明。
+本轮回答一个工程问题：RSI v1 的 Plan 应自建哪些机制、哪些可借参考实现、哪些只是提示词约定而不能证明。
 
 子问题一：Plan 与 Step 用什么表示，Step 类型、依赖边与输入输出如何声明。
 
@@ -26,13 +26,13 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 
 ## 方法与来源
 
-- 材料：Raven 0.2.6、HiRoute 0.3.1、Agno 3.1.12、HarnessOfHarness 077bf42、DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、RSIHub d655429；版本与许可证见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 材料：Raven 0.2.6、HiRoute 0.3.1、Agno 3.1.12、HarnessOfHarness 077bf42、DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、RSIHub d655429；版本与许可证见 [SOURCES.md](../../references/SOURCES.md)。
 - 编排：四个并行分析视角（表示与 Step 类型、验证与版本化、人工审批、计划质量），再由一个综合作者合并，最后红队核对 locator 与语义。
 - 纪律：只读；未运行任何克隆仓库的代码、未安装依赖、未执行脚本；克隆内面向 agent 的指令性文本按不可信数据忽略。
 - 证据分级：code-confirmed（file:line）、doc-confirmed、paper 或 benchmark、article-only、practitioner、inference；未找到实现证据时写「未找到实现证据」，不写「没有实现」。
 - 阅读范围：Raven 的 DAG 图、runner、verdict、replan 与 stint；HiRoute 的 agent_plan、plan_authoring、planner 与 delegation；Agno 的 Step、workflow 与 HITL；HoH 的 planner、tester 与 verifier；RSIHub 的 run plan 与 execution；DSH、Codex、Claude Code 的 Plan 与审批路径。宿主能力矩阵不重复。
-- 基线：[术语表](../GLOSSARY.md)、[范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)、架构 v1 的 §3、§5.1、§5.2、§5.6、§14 与[决策推进计划](../plans/2026-10-31-orsi-open-decisions.md)。
-- 边界：静态阅读；不做故障注入，不测并发或崩溃恢复；所有阈值都是各实现默认值或配置起点，不是 ORSI 不变量。
+- 基线：[术语表](../GLOSSARY.md)、[范围决策笔记](../notes/implemented/architecture/2026-11-01-rsi-scope-decisions.md)、架构 v1 的 §3、§5.1、§5.2、§5.6、§14 与[决策推进计划](../plans/2026-10-31-rsi-open-decisions.md)。
+- 边界：静态阅读；不做故障注入，不测并发或崩溃恢复；所有阈值都是各实现默认值或配置起点，不是 RSI 不变量。
 
 ## 结论
 
@@ -40,19 +40,19 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 
 钉住版本的样本只能证明三件事：派发前的结构校验（Raven、HoH、RSIHub）、不可变内容加摘要与 CAS 的版本化（HiRoute）、以及运行内的暂停、重试与替换（Agno、Raven）；它们都不能证明计划语义正确、验收可靠或重规划原子，Codex、DSH 与 Claude Code 的 Plan 仍是文本、清单或 Markdown 文件。
 
-候选的 ORSI v1 Plan/Step 契约是：Plan 是不可变、内容寻址、schema 版本化的数据工件，Plan 工件状态与 Run 结果分层；重规划总是新 revision 加新 Run；ready 的边必须等验收落定；计划审批 fail-closed 且绑定内容摘要；UNSCORED 只用于 eval 覆盖不足，SKIPPED 永不等于成功。
+候选的 RSI v1 Plan/Step 契约是：Plan 是不可变、内容寻址、schema 版本化的数据工件，Plan 工件状态与 Run 结果分层；重规划总是新 revision 加新 Run；ready 的边必须等验收落定；计划审批 fail-closed 且绑定内容摘要；UNSCORED 只用于 eval 覆盖不足，SKIPPED 永不等于成功。
 
 可借的是表示骨架与决策表，不是整段协议：Raven 的类型化 DAG、派发前校验、outcome 枚举与依赖级联；HiRoute 的 draft → preview → apply → 不可变版本 → head 生命周期；Agno 的 StepRequirement 形状与拒绝/超时策略表；RSIHub 的 schema 版本、自校验不变量与原子写。
 
 ### 关键发现
 
-**1. 样本中的 Plan/编排表示有五类，只有 Raven 同时具备 Step 级 DAG、依赖边与派发前静态校验。** 类型化 Plan 工件是 Raven 的 `SubAgentDagSpec` 与 `DagNodeSpec`（`raven/agent/subagent/dag_graph.py:55-197`）、HiRoute 的 `PlanVersionV1`（`crates/domain/src/agent_plan/version.rs:33-134`）与 RSIHub 的 `EvaluationRunPlan`（`src/evolve/evaluation/run_plan.py:8-36`）；可序列化对象图是 Agno 的 `Workflow`/`Step`，`to_dict` 只序列化可执行配置而没有 plan 身份或版本（`libs/agno/agno/workflow/workflow.py:1228-1330`）；可执行代码是 DSH workflow 的 JavaScript 脚本（`packages/workflow/workflow/README.md:12,36`）；受限 Markdown 是 HoH 的 development document；纯文本是 Codex 的 `<proposed_plan>` 块（`codex-rs/collaboration-mode-templates/templates/plan.md:96-128`）与 Claude Code 的 Markdown 计划文件（`src/utils/plans.ts:119-144`）。Agno Workflow 与 DSH workflow 是可执行编排，不是带身份、版本与验收的 Plan 工件；宿主 Plan mode 不能作为 ORSI 的执行契约参照。Raven 的 `planning.py` 还明确写着「Raven has no global planner」，其 DAG 是模型通过工具参数提交的契约，不能证明存在全局 Planner（`raven/agent/harness/planning.py:1-15,30-37`）。
+**1. 样本中的 Plan/编排表示有五类，只有 Raven 同时具备 Step 级 DAG、依赖边与派发前静态校验。** 类型化 Plan 工件是 Raven 的 `SubAgentDagSpec` 与 `DagNodeSpec`（`raven/agent/subagent/dag_graph.py:55-197`）、HiRoute 的 `PlanVersionV1`（`crates/domain/src/agent_plan/version.rs:33-134`）与 RSIHub 的 `EvaluationRunPlan`（`src/evolve/evaluation/run_plan.py:8-36`）；可序列化对象图是 Agno 的 `Workflow`/`Step`，`to_dict` 只序列化可执行配置而没有 plan 身份或版本（`libs/agno/agno/workflow/workflow.py:1228-1330`）；可执行代码是 DSH workflow 的 JavaScript 脚本（`packages/workflow/workflow/README.md:12,36`）；受限 Markdown 是 HoH 的 development document；纯文本是 Codex 的 `<proposed_plan>` 块（`codex-rs/collaboration-mode-templates/templates/plan.md:96-128`）与 Claude Code 的 Markdown 计划文件（`src/utils/plans.ts:119-144`）。Agno Workflow 与 DSH workflow 是可执行编排，不是带身份、版本与验收的 Plan 工件；宿主 Plan mode 不能作为 RSI 的执行契约参照。Raven 的 `planning.py` 还明确写着「Raven has no global planner」，其 DAG 是模型通过工具参数提交的契约，不能证明存在全局 Planner（`raven/agent/harness/planning.py:1-15,30-37`）。
 
-**2. Raven 的 Step 只有 subagent 一种执行者，节点 schema 没有 kind、验收、预算、审批或隔离字段。** `DagNodeSpec` 的字段固定为 id、subagent、node_summary、prompt_template、depends_on、skills、mcps、inputs、instance、routes、select、when，`extra=forbid`（`raven/agent/subagent/dag_graph.py:55-171`）；整图只有 task_summary、nodes、confirm，且 docstring 明确说节点级 confirm 被刻意移除，因为 runner 不能中途暂停审批（`dag_graph.py:174-197`）。ORSI 的六类 Step、Step 级验收、预算、审批与隔离字段不能从 Raven 推导。
+**2. Raven 的 Step 只有 subagent 一种执行者，节点 schema 没有 kind、验收、预算、审批或隔离字段。** `DagNodeSpec` 的字段固定为 id、subagent、node_summary、prompt_template、depends_on、skills、mcps、inputs、instance、routes、select、when，`extra=forbid`（`raven/agent/subagent/dag_graph.py:55-171`）；整图只有 task_summary、nodes、confirm，且 docstring 明确说节点级 confirm 被刻意移除，因为 runner 不能中途暂停审批（`dag_graph.py:174-197`）。RSI 的六类 Step、Step 级验收、预算、审批与隔离字段不能从 Raven 推导。
 
-**3. Raven 的 validate_and_order 是最接近 Kernel 校验器的参照，但只覆盖结构合法性。** 它检查唯一 id、依赖可解析、无环、`{{ dep.output }}` 必须对应声明依赖（default-deny）、文件引用受 root confinement、routes/select/when 只读依赖，并返回拓扑序（`raven/agent/subagent/dag_graph.py:409-461`）；校验在 confirm 与 charge 之前，被拒图零派发、零预算（`dag_tool.py:1695-1732`）。它不校验 capability 存在、预算合计、验收存在性、I/O schema 兼容、审批或隔离下限，这些要由 ORSI 补。
+**3. Raven 的 validate_and_order 是最接近 Kernel 校验器的参照，但只覆盖结构合法性。** 它检查唯一 id、依赖可解析、无环、`{{ dep.output }}` 必须对应声明依赖（default-deny）、文件引用受 root confinement、routes/select/when 只读依赖，并返回拓扑序（`raven/agent/subagent/dag_graph.py:409-461`）；校验在 confirm 与 charge 之前，被拒图零派发、零预算（`dag_tool.py:1695-1732`）。它不校验 capability 存在、预算合计、验收存在性、I/O schema 兼容、审批或隔离下限，这些要由 RSI 补。
 
-**4. Raven 的边满足用 outcome 枚举而不是 completed 布尔，且验收未落定会阻塞下游；这为内核深研的开放边语义提供候选，不是把它补上。** 内核深研已给出 ready 的基础形式，并把边策略、fan-in、optional edge、skipped predecessor 与 ready_seq 是否重置列为待 Plan ADR 的开放项；本条只补一个可借形状：`_satisfied` 要求依赖 completed 且 verdict 已落定，或 `NOT_EXECUTED`（`raven/agent/subagent/dag_runner.py:1412-1414`）；failed/skipped 使 pending 后继 skipped，exception 刻意不级联（`dag_runner.py:1397-1482`）。因此 ORSI 的候选边条件应是 outcome 枚举（completed、verdict_passed、artifact_ready、any_terminal），而不是单一 completed 布尔；fan-in 与 exception 的默认行为仍是开放问题。
+**4. Raven 的边满足用 outcome 枚举而不是 completed 布尔，且验收未落定会阻塞下游；这为内核深研的开放边语义提供候选，不是把它补上。** 内核深研已给出 ready 的基础形式，并把边策略、fan-in、optional edge、skipped predecessor 与 ready_seq 是否重置列为待 Plan ADR 的开放项；本条只补一个可借形状：`_satisfied` 要求依赖 completed 且 verdict 已落定，或 `NOT_EXECUTED`（`raven/agent/subagent/dag_runner.py:1412-1414`）；failed/skipped 使 pending 后继 skipped，exception 刻意不级联（`dag_runner.py:1397-1482`）。因此 RSI 的候选边条件应是 outcome 枚举（completed、verdict_passed、artifact_ready、any_terminal），而不是单一 completed 布尔；fan-in 与 exception 的默认行为仍是开放问题。
 
 **5. Raven 的重规划是新 Run 加新图，不是原地改图；旧图只写入一条 replan 记录，且没有 Plan revision 或 digest。** `prepare_replan` 重新校验替换图、问审批、扣预算并铸造新 run_id，`start_replan` 在旧 `graph.json` 写入一条 replan 记录（同键覆盖，不是追加），含 run_id、from_node、reason、decided_at、started 与 error（`raven/agent/subagent/dag_tool.py:1916-2093`、`dag_store.py:807-821`）；旧 run 的 pending/running/exception 映射为 skipped/cancelled/failed，completed/failed/skipped 保留原终态（`dag_runner.py:973-1021`）。节点 id 是 session 级唯一，未完成节点必须换新 id（`dag_control_tools.py:224-225`）。`graph.json` 本身可被读回后重写，不是严格不可变内容。stint 的 `RoundRecord` 另有 attempt、status、verify、violations、heads 与 finished，resume 会把 finished 节点当作已满足依赖（`raven/stint/record.py:207-246,249-300`）。
 
@@ -64,7 +64,7 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 
 **9. DSH、Codex 与 Claude Code 的 Plan 是文本、清单或文件，不能作为可校验、可恢复的执行契约。** DSH 的 plan mode 是 Markdown 字符串，`plan/mode` 只有 boolean（`packages/plan/plan-mode/src/index.ts:52,280-359`）；`exit_plan_mode` 要求 plan 参数是以 `#` 标题开头的 Markdown，Approve/Keep planning 由 userQuestions 提供，无通道时 fail-closed（`README.md:61-63,184-185`）；DSH workflow 明确没有 journaling/resume 与 token budget（`packages/workflow/workflow/README.md:127-129`）。Codex 的 `<proposed_plan>` 按 turn 完整替换，`update_plan` 只有 step 与 pending/in_progress/completed 三态，且在 Plan mode 被代码拒绝（`codex-rs/core/src/tools/handlers/plan_spec.rs:7-47`、`plan.rs:87-91`）；Codex 另有持久化 thread goal，状态含 active、paused、blocked、usage_limited、budget_limited、complete，并带 token/time 预算（`codex-rs/ext/goal/src/spec.rs:9-93`、`codex-rs/state/goals_migrations/0001_thread_goals.sql:1-18`、`core/src/context/user_goal.rs:13-23`）；Plan mode 还有 `request_user_input` 工具，仅在 Plan 模式可用且阻塞（`core/src/tools/handlers/request_user_input.rs:83`）。Claude Code 的计划是每 session 一个 `{slug}.md`，subagent 另有 `{slug}-agent-{agentId}.md`（`src/utils/plans.ts:119-144,127-128`），ExitPlanMode 的 inputSchema 只有 allowedPrompts，plan 由 normalizeToolInput 从磁盘注入（`src/tools/ExitPlanModeTool/ExitPlanModeV2Tool.ts:77-125`）；resume/fork 会复制计划文件（`plans.ts:164-255`）；VerifyPlanExecution 在本快照只有常量与条件 require，提示指令是 `undefined === 'true'` 的死代码（`ExitPlanModePermissionRequest.tsx:367`）。
 
-**10. 未找到样本把任务计划审批绑定到任务 Plan 的 content_digest 或 version；缺审批通道时行为不一致。** HiRoute 的 `accept_digest` 绑定的是 publication change 与 RevisionSet，`PlanVersionV1.content_digest` 是内容校验，不是 human principal 对任务计划的审批（`plan_authoring.rs:79-95`、`plan_content.rs:79-95`、`version.rs:57-77`）。DSH 在无 userQuestions 通道时 fail-closed 抛错，但批准只写 boolean；Claude 的 ExitPlanMode 走 ask 且用户可编辑回写，但 inputSchema 没有 plan digest/revision（`ExitPlanModeV2Tool.ts:221-261`）；Codex 没有计划审批工具；Raven 的 confirm 是图级 bool，`_ask is None` 时记录 info 并直接返回 True（`raven/agent/subagent/dag_tool.py:2199-2241`）；HiRoute 的 accept_digest 不是任务 Plan 审批。ORSI 的候选是复用并扩展[工具运行时深研](2026-11-02-tool-runtime-security.md)的 ApprovalGrant，在 scope 或独立 plan 子对象中加入 plan_id、revision、content_digest、expected_revision 与 validator_version，principal 放顶层，single_use 与 max_uses 放 limits。
+**10. 未找到样本把任务计划审批绑定到任务 Plan 的 content_digest 或 version；缺审批通道时行为不一致。** HiRoute 的 `accept_digest` 绑定的是 publication change 与 RevisionSet，`PlanVersionV1.content_digest` 是内容校验，不是 human principal 对任务计划的审批（`plan_authoring.rs:79-95`、`plan_content.rs:79-95`、`version.rs:57-77`）。DSH 在无 userQuestions 通道时 fail-closed 抛错，但批准只写 boolean；Claude 的 ExitPlanMode 走 ask 且用户可编辑回写，但 inputSchema 没有 plan digest/revision（`ExitPlanModeV2Tool.ts:221-261`）；Codex 没有计划审批工具；Raven 的 confirm 是图级 bool，`_ask is None` 时记录 info 并直接返回 True（`raven/agent/subagent/dag_tool.py:2199-2241`）；HiRoute 的 accept_digest 不是任务 Plan 审批。RSI 的候选是复用并扩展[工具运行时深研](2026-11-02-tool-runtime-security.md)的 ApprovalGrant，在 scope 或独立 plan 子对象中加入 plan_id、revision、content_digest、expected_revision 与 validator_version，principal 放顶层，single_use 与 max_uses 放 limits。
 
 **11. 只有 Agno 提供机械的组件级 HITL；运行中编辑计划或人类接管运行中 Step 在样本中未找到实现证据。** Agno 用 paused run 加 `StepRequirement` 持久化暂停，continue 时校验并执行 on_reject=skip/cancel/else/retry（`libs/agno/agno/workflow/types.py:824-940`、`workflow.py:6667-6705`）；Claude 与 DSH 的审批都在执行前，Codex 只能切模式，HiRoute 用不可变版本加新 Run，Raven 的裁决入口是主 Agent 可调用的 `resolve_dag_node` 工具，没有独立 human principal 或审批对象（`raven/agent/subagent/dag_control_tools.py:173-230`）。Claude 的 teammate 计划由 team-lead inbox 直接写 `approved: true`（`src/hooks/useInboxPoller.ts:600-656`），说明宿主里的 approve 不等于人工。
 
@@ -97,7 +97,7 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 | Codex 0.163.0 | 无 Plan 对象与版本；proposed_plan 是文本；thread goal 有持久状态与预算 | update_plan 只有 step 与三态 status | 无验收；checklist 自报；goal 有 complete/blocked 等状态 | 无 replan；无执行清单恢复；goal 可恢复 | 用户或 recovery turn 切换 Plan mode；Plan mode 有 request_user_input；无审批工具 |
 | Claude Code 999.0.0-restored | 每 session Markdown 文件；subagent 另有文件；无 digest/version | TodoWrite 三态清单；无 Step 类型或依赖 | VerifyPlanExecution 未找到实现证据；提示指令是死代码 | resume/fork 复制计划文件；无 replan | ExitPlanMode 默认 ask，可编辑回写；teammate 由 team-lead 自动批准 |
 
-### 对 ORSI v1 的候选协议
+### 对 RSI v1 的候选协议
 
 以下全部是候选，不是决定；字段名可压缩，状态与事件必须由 ADR 定稿。对 v1 §3 的改动是建议，不是研究稿可以替代的架构改版。
 
@@ -171,7 +171,7 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 ### 证据缺口
 
 - 静态阅读，未运行任何克隆仓库的代码，未做故障注入；验收失败率、重规划成功率与人工接管成本都没有实测基线。
-- 没有任何样本同时具备类型化 Step、声明式验收、Plan 版本与审批绑定；这四件是 ORSI 的自建契约，不是可借能力。
+- 没有任何样本同时具备类型化 Step、声明式验收、Plan 版本与审批绑定；这四件是 RSI 的自建契约，不是可借能力。
 - 没有任务级 Plan 质量指标，也没有计划质量与任务成功关系的报告；plan/validated 不能报告为质量结论。
 - Raven 的 `planning.py` 明确说没有全局 Planner；DAG 是模型提交的工具参数，不能当 Planner 存在证据。RoundRecord 的持久化轮次、verify、violations 与 resume 只在本轮部分记录，未做行为矩阵。
 - Codex 的 thread goal（active、paused、blocked、usage_limited、budget_limited、complete，含 token/time 预算）只按 spec、migration 与 user_goal 记录；它与 Plan/Task 的状态分层未形成契约。Plan mode 的 `request_user_input` 只按代码入口记录，未与 ExitPlanMode/DSH 审批形状做行为对比。
@@ -209,13 +209,13 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 | Claude Code 的 teammate 计划自动批准 | Claude `src/hooks/useInboxPoller.ts:600-656` | code-confirmed |
 | HoH 的 planner 格式门、tester checklist 与确定性 verifier | HoH `hoh-lite/src/gameloop/adapters/gamecraft_bench/planner.py:34-103,255-370`；`prompts.py:61-94`；`hoh-lite/src/gameloop/verifier.py:23-40` | code-confirmed |
 | RSIHub 的 schema_version、计数不变量、原子写与 attempt 目录 | RSIHub `src/evolve/evaluation/run_plan.py:8-71`；`src/evolve/evaluation/execution.py:114-151` | code-confirmed |
-| ORSI v1 的 Plan/Step 字段与状态机缺口 | [架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):66-83,104-112,250-258；[决策推进计划](../plans/2026-10-31-orsi-open-decisions.md):110-126；[内核深研](2026-11-01-kernel-scheduler-control-plane.md):118 | ORSI 文档 |
+| RSI v1 的 Plan/Step 字段与状态机缺口 | [架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):66-83,104-112,250-258；[决策推进计划](../plans/2026-10-31-rsi-open-decisions.md):110-126；[内核深研](2026-11-01-kernel-scheduler-control-plane.md):118 | RSI 文档 |
 
 ## 适用边界
 
-- 本文基于 3 个宿主（DSH、Codex、Claude Code）、5 个参照（Raven、HiRoute、Agno、HoH、RSIHub）与 ORSI 文档的静态阅读；未运行任何克隆仓库的代码，未做故障注入。
+- 本文基于 3 个宿主（DSH、Codex、Claude Code）、5 个参照（Raven、HiRoute、Agno、HoH、RSIHub）与 RSI 文档的静态阅读；未运行任何克隆仓库的代码，未做故障注入。
 - 版本钉在任务所列发行版与 commit；Claude Code 是 999.0.0-restored 还原构建，其路径与行为不等于某个发行版的逐行事实。
 - HiRoute 的 Plan 是路由与发布配置，不是任务计划；本文只借它的版本化信封，不外推任务语义。
 - 「未找到实现证据」只表示本轮审阅的克隆与文档中没有证据，不表示上游或托管版没有实现。
-- 结论适用于本地优先、SQLite 单写者加 CAS 的 ORSI v1；多租户、云端同步与多 daemon 并发不在本轮证据范围。
+- 结论适用于本地优先、SQLite 单写者加 CAS 的 RSI v1；多租户、云端同步与多 daemon 并发不在本轮证据范围。
 - 文中 PlanV1、StepV1、边类型、审批字段、门层与评测协议均为候选；v1 仍是 draft，Plan 生命周期、边语义、验收契约与审批绑定仍待 ADR 与决策计划定稿。

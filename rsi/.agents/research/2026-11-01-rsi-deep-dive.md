@@ -4,25 +4,25 @@ Type: survey
 Status: current
 Updated: 2026-11-01
 
-一句话说明：基于 40 个参考仓库与 47 篇语料，研究 RSI（递归自我改进）的可迁移工程骨架、保留规则、记忆与评测协议，并给出 ORSI 的候选设计，不是已定决策。
+一句话说明：基于 40 个参考仓库与 47 篇语料，研究 RSI（递归自我改进）的可迁移工程骨架、保留规则、记忆与评测协议，并给出 RSI 的候选设计，不是已定决策。
 
-> 范围变更（2026-11-01）：创始人决定 ORSI 同时实现完整 Agent runtime。本文「不做 Agent runtime」的避免项已被取代；RSI 机制、保留规则与评测协议仍然有效。见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
+> 范围变更（2026-11-01）：创始人决定 RSI 同时实现完整 Agent runtime。本文「不做 Agent runtime」的避免项已被取代；RSI 机制、保留规则与评测协议仍然有效。见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-rsi-scope-decisions.md)。
 
 ## 问题
 
-ORSI 的第一重点是 RSI。本调研回答：
+RSI 的第一重点是 RSI。本调研回答：
 
 1. 冻结模型、只改 harness 的 RSI，在真实工程里由哪些阶段组成？
 2. 没有 ground truth 时，如何判断一次改进值得保留、如何拒绝坏改动、如何回滚？
 3. 经验、记忆与技能如何版本化、写入、检索、失效与迁移？
-4. 哪些机制是 ORSI Core 应吸收的，哪些是研究专用、产品化代价过高？
-5. ORSI 的差异化到底在哪里，如何用证据而不是叙事证明？
+4. 哪些机制是 RSI Core 应吸收的，哪些是研究专用、产品化代价过高？
+5. RSI 的差异化到底在哪里，如何用证据而不是叙事证明？
 
 ## 方法与来源
 
-- 编排：Workflow 运行 15 个 agent。6 个子课题各一个深度分析 agent 与一个独立核验 agent；RSI 方向 3 个、多智能体方向 3 个；最后 2 个主题综合与 1 个 ORSI 交叉映射。
+- 编排：Workflow 运行 15 个 agent。6 个子课题各一个深度分析 agent 与一个独立核验 agent；RSI 方向 3 个、多智能体方向 3 个；最后 2 个主题综合与 1 个 RSI 交叉映射。
 - 首轮 5 个子课题以结构化 schema 完成；多智能体 M3 与 RSI 综合两次 schema 解析失败，改用纯 Markdown 补跑，5 个 agent 全部完成，未重复已缓存的分析。
-- 材料：`参考项目/` 当前 40 个克隆仓库，版本与许可证见 [SOURCES.md](../../参考项目/SOURCES.md)；47 篇微信语料的逐篇目录见 [微信 Agent 语料目录](2026-10-31-wechat-corpus-catalog.md)；Harness² 与生态背景见 [Harness² 深度调研](2026-10-31-harness2-survey.md) 与 [Agent 工作流与 RSI 生态调研](2026-10-31-agent-workflow-and-rsi-landscape.md)。
+- 材料：`references/` 当前 40 个克隆仓库，版本与许可证见 [SOURCES.md](../../references/SOURCES.md)；47 篇微信语料的逐篇目录见 [微信 Agent 语料目录](2026-10-31-wechat-corpus-catalog.md)；Harness² 与生态背景见 [Harness² 深度调研](2026-10-31-harness2-survey.md) 与 [Agent 工作流与 RSI 生态调研](2026-10-31-agent-workflow-and-rsi-landscape.md)。
 - 证据等级：每个机制标注 code-confirmed、paper、article-only 或 inference；核验 agent 会尝试推翻分析，标出代码路径不存在、文档不支持或把研究代码当产品的地方。
 - 未运行任何克隆仓库的代码，未在真实用户任务上验证；本文是候选设计与证据清单，不是效果结论。
 
@@ -34,7 +34,7 @@ RSI 的可迁移内核不是「让 Agent 改自己」，而是把每次改进压
 
 五个 harness 级系统只在抽象层共享这条链，保留规则才是分歧；六个任务级项目共享得更弱，只是「候选→证据→失败保留基线或现任」。记忆与评测把问题继续收敛为写权、证据、失效与披露。
 
-ORSI 的差异不应是「跨 Agent」或「没人做基线」：多个项目已经适配多个 harness，Raven evolver 与 Hermit eval 都有基线、回放与回滚。ORSI 可以做的是资产级 provenance、匹配基线评测、跨 Agent 降级与回滚的组合，并敢把不显著写成 UNVERIFIED。
+RSI 的差异不应是「跨 Agent」或「没人做基线」：多个项目已经适配多个 harness，Raven evolver 与 Hermit eval 都有基线、回放与回滚。RSI 可以做的是资产级 provenance、匹配基线评测、跨 Agent 降级与回滚的组合，并敢把不显著写成 UNVERIFIED。
 
 ### 关键发现
 
@@ -50,7 +50,7 @@ ORSI 的差异不应是「跨 Agent」或「没人做基线」：多个项目已
 
 **6. 记忆治理靠写权与证据准入。** HL-Mem 以不可变 Event 为唯一证据源，Claim 带 evidence link 与 valid/recorded 双时间，`admit_claim` 要求 quote 可定位并拒绝密钥与一次性快照（`ingest/admission.py`）；写入按 origin_class × session_kind 降权，heartbeat 与 subagent 停止抽取（`domain/provenance.py`）。RSIAgent 更硬：Actor 独占写入，Host 只搬运与审计；8-gram 比对命中即整包隔离；Phase 3 冻结记忆、复算 tree_sha256、`host_writeback=false`（`explore/commit.py`、`benchmarks/osworld/task.py`）。
 
-**7. 评测最大风险是选择性重试、目标泄漏与同源裁判。** RSIAgent 主表只报 41/82 与 19/67 条目，其余保留 baseline，并含 checkpoint、不同预算与 selective retry（`docs/PAPER.md`）；EvoAgentBench 的 `--success-only` 只从成功轨迹抽技能；EverMemBench 是五个记忆系统加 full-dialogue LLM 对照，没有 native-RAG 臂（`evermembench/README.md`）。ORSI 要预注册 split、披露 coverage 与 attempts、隔离 judge 与 proposer。
+**7. 评测最大风险是选择性重试、目标泄漏与同源裁判。** RSIAgent 主表只报 41/82 与 19/67 条目，其余保留 baseline，并含 checkpoint、不同预算与 selective retry（`docs/PAPER.md`）；EvoAgentBench 的 `--success-only` 只从成功轨迹抽技能；EverMemBench 是五个记忆系统加 full-dialogue LLM 对照，没有 native-RAG 臂（`evermembench/README.md`）。RSI 要预注册 split、披露 coverage 与 attempts、隔离 judge 与 proposer。
 
 **8. 分发有三类已验证范式，`.agents/skills` 已是事实共享根。** SkillsGate 先写 canonical 再建 symlink，失败回退 copy，全局 lock 记来源与时间（`installer.ts`）；SkillCorpus 让宿主共读共享根，自注册 `registry.json`，`enabled` 归用户，读写失败 fail-open（`skillsearch/shared.py`）；superpowers、spec-kit、teamai、Hermit 各生成原生清单或工件。teamai 的 Muse 同时读 `.config/muse/skills`、`.agents/skills`、`.claude/skills`；Codex 与 spec-kit 的 DSH 也读 `.agents/skills`。
 
@@ -60,7 +60,7 @@ ORSI 的差异不应是「跨 Agent」或「没人做基线」：多个项目已
 
 ### 项目对比
 
-| 项目 | 机制 | 证据强度 | 对 ORSI 契合度 |
+| 项目 | 机制 | 证据强度 | 对 RSI 契合度 |
 |---|---|---|---|
 | RRSI | worktree 候选、退火预算、diff critic、噪声带与成本规则 | 高（源码，研究代码） | 高：门禁与证据；不搬代码级 harness 编辑 |
 | RSIHub | Evaluation Contract、train/gate/sealed、outcome taxonomy | 高 | 高：Evidence Pack；不搬完整算子引擎 |
@@ -77,7 +77,7 @@ ORSI 的差异不应是「跨 Agent」或「没人做基线」：多个项目已
 | SkillsGate / SkillCorpus | canonical + symlink、共享根 + 自注册 + fail-open | 高 | 中：分发与注册；卸载粒度不足 |
 | Raven | CLI Agent 子进程、DAG、evolver 基线/回放/sealed | 高 | 低：编排不做；作边界与评测参照 |
 
-### 对 ORSI 的采纳建议
+### 对 RSI 的采纳建议
 
 - **Evidence Pack v0**：候选树与基线树 sha256、任务集版本、eval run id、环境指纹、judge 版本；分数只从这条路径进库。判定用 PASS、FAIL、UNVERIFIED、UNSCORED，CANDIDATE_INVALID 与 INFRASTRUCTURE_FAILED 分开，缺失 trial 记 0，coverage 不足整次 UNSCORED。
 - **接受规则**：2 到 3 次 baseline 校准 δ；ΔS > δ 时加成本项；带内只接受省成本或新增结构；10 到 20 个任务用配对 bootstrap，报告 δ、n、方差；技能提案先跑无技能 pressure scenario，生产模式禁止 gate-off。
@@ -94,7 +94,7 @@ ORSI 的差异不应是「跨 Agent」或「没人做基线」：多个项目已
 - 不搬 ModularRSI 的模块化 Kernel、RSIHub 的完整算子引擎、Hermit 的方法 zoo；Core 只保留资产、证据、门禁、回滚。
 - 不把 `check_spec` 或 smoke 通过当 improvement；不用单一或同源 LLM judge；不把「用户没抱怨」当 PASS。
 - 不承诺跨 Agent 记忆共享；不把 scope 当权限边界。EverOS 的路径含宿主常量 `app_id`，跨宿主默认不共享。
-- 不写「没人做基线、回放与回滚」；Raven evolver 与 Hermit eval 已做 harness 级基线、回放与回滚。ORSI 的差异应是资产级 provenance、匹配基线评测与跨 Agent 降级/回滚的组合。
+- 不写「没人做基线、回放与回滚」；Raven evolver 与 Hermit eval 已做 harness 级基线、回放与回滚。RSI 的差异应是资产级 provenance、匹配基线评测与跨 Agent 降级/回滚的组合。
 - 不按路径或名字卸载；字节账本是可回滚判据，但要接受它只适用于 teamai 与 spec-kit 这类实现了哈希清单的系统。
 - 不把市场与中心化 SkillHub 写成已决定不做；路线图 P4 仍含安装器、市场与包管理，决策计划说全部待定。
 
@@ -103,7 +103,7 @@ ORSI 的差异不应是「跨 Agent」或「没人做基线」：多个项目已
 1. 噪声下限：10 到 20 个真实任务、2 到 3 次 baseline，计算逐任务方差与最小可检测效应，定 δ。
 2. 门禁对比：同一候选池跑无门禁、hard、mixed、纯人工四种 gate，测 held-out 精度、误接受率与成本；注入 gate-off 验证 fail-closed。
 3. 泄漏 critic 校准：注入 1、2、3 个 8-gram 与改写版，测召回与误杀；同时测无记录卸载的保留行为。
-4. 三宿主安装、卸载与回滚：Claude Code、Codex、DSH 各装 no-op skill 与 hook，验证配置回基线、ORSI 与用户字节可区分、新会话自动注入；再做 A 装、B 检索、A 卸、B 不再命中，补并发写与中途崩溃。
+4. 三宿主安装、卸载与回滚：Claude Code、Codex、DSH 各装 no-op skill 与 hook，验证配置回基线、RSI 与用户字节可区分、新会话自动注入；再做 A 装、B 检索、A 卸、B 不再命中，补并发写与中途崩溃。
 5. 跨 Agent 迁移：同一 skill 在三宿主跑同一 10 个任务，测加载率、遵循率、成功率、token，比对 CapabilitySet 声明。
 6. 记忆写权矩阵：构造 direct_user、agent、external、system、cron、heartbeat、subagent 七类输入，断言受限来源不能生成 trusted permanent fact；再测双时间、supersede、forget、restore。
 7. judge 隔离 A/B：只给产物、任务与可观测证据，对比追加提案理由、其他候选或 Actor 推理，测分差与人工一致率。
@@ -130,7 +130,7 @@ ORSI 的差异不应是「跨 Agent」或「没人做基线」：多个项目已
 - superpowers manifest 是提交在仓库里的，不是安装时生成；只有 Muse 枚举 15 个 skill，Claude plugin 既无 skills 也无 hooks。
 - Raven 0.2.6 找不到「共享组记忆」；judge 对 not accomplished 是标记 failed 或 suspended 加 follow-up，不是转异常。
 - HL-Mem 有窄范围 latest-wins（config.version），默认 conflict 是 `l0_only` 与 `manual_required`，内置 LLM conflict judge 已退役。
-- ORSI 的 Memory schema、Eval 协议、资产格式在 [决策计划](../plans/2026-10-31-orsi-open-decisions.md) 中全部待定；本文 v0 是候选方案，不是仓库结论。
+- RSI 的 Memory schema、Eval 协议、资产格式在 [决策计划](../plans/2026-10-31-rsi-open-decisions.md) 中全部待定；本文 v0 是候选方案，不是仓库结论。
 
 ## 证据与出处
 
@@ -149,7 +149,7 @@ ORSI 的差异不应是「跨 Agent」或「没人做基线」：多个项目已
 ## 适用边界
 
 - 本文基于 40 个参考仓库、47 篇语料与 15 个研究 agent 的静态阅读；没有运行 RSI 系统，也没有在真实用户任务上验证。
-- 多数参考实现是研究代码，不是产品；许可证与商用边界见 [SOURCES.md](../../参考项目/SOURCES.md)，其中 ModularRSI 核心为 CC BY-NC 4.0，autoresearch 无许可证。
-- 效果数字来自论文、README 或二手文章，不能作为 ORSI 自身效果证据；ORSI 必须用自己的匹配基线实验证明。
-- 本文的建议与 schema 均为候选，不是决定；Memory、Eval、资产格式、P0 起手顺序仍待 [决策计划](../plans/2026-10-31-orsi-open-decisions.md) 定稿。
+- 多数参考实现是研究代码，不是产品；许可证与商用边界见 [SOURCES.md](../../references/SOURCES.md)，其中 ModularRSI 核心为 CC BY-NC 4.0，autoresearch 无许可证。
+- 效果数字来自论文、README 或二手文章，不能作为 RSI 自身效果证据；RSI 必须用自己的匹配基线实验证明。
+- 本文的建议与 schema 均为候选，不是决定；Memory、Eval、资产格式、P0 起手顺序仍待 [决策计划](../plans/2026-10-31-rsi-open-decisions.md) 定稿。
 - WorkBuddy、Qoder 的能力面证据最弱；任何适配排期都应先做实机探测，不能把 assumed 当 verified。

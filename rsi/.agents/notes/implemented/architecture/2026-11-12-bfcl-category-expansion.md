@@ -4,7 +4,7 @@ Status: implemented — `--tool-suite --bfcl-category simple|multiple|live-simpl
 
 ## Problem
 
-原有 `--tool-suite` 只认 `BFCL_v3_simple.json` 与 `possible_answer/BFCL_v3_simple.json`，每题恰好 1 个 function、candidate 恰好 1 个 call。仓外已经把 BFCL v3 multiple（200 题，每题 2-4 个函数）与 live-simple（258 题，单函数）下载到 `/Users/80417957/Documents/datasets/orsi-eval/`，catalog 也固定了 revision 与逐文件 SHA-256，但 tool suite 无法读取：文件名写死，multiple 的多函数结构会被 loader 直接拒绝，报告与 ledger 也没有类别字段。parallel（每题 1 个函数、2-8 个 expected calls）同样已下载并 pin，但单 call loader/matcher 无法表达它的计数相等与顺序贪心语义。
+原有 `--tool-suite` 只认 `BFCL_v3_simple.json` 与 `possible_answer/BFCL_v3_simple.json`，每题恰好 1 个 function、candidate 恰好 1 个 call。仓外已经把 BFCL v3 multiple（200 题，每题 2-4 个函数）与 live-simple（258 题，单函数）下载到 `/Users/80417957/Documents/datasets/rsi-eval/`，catalog 也固定了 revision 与逐文件 SHA-256，但 tool suite 无法读取：文件名写死，multiple 的多函数结构会被 loader 直接拒绝，报告与 ledger 也没有类别字段。parallel（每题 1 个函数、2-8 个 expected calls）同样已下载并 pin，但单 call loader/matcher 无法表达它的计数相等与顺序贪心语义。
 
 ## Decision
 
@@ -17,7 +17,7 @@ Status: implemented — `--tool-suite --bfcl-category simple|multiple|live-simpl
 - 验收修正：`--fetch-dataset` 的 BFCL category 在下载/rename 前预检 `SHA256SUMS`/`REVISION` 目标为缺失或普通文件（拒绝目录与符号链接），并预检 pinned 文件与非空 revision，避免数据已发布后 sidecar 才失败；`list_matches`/`list_dict_matches` 与一层的 `nested_type_ok` 把 alternatives 中的空串 `""` 按官方 `list_checker`/`list_dict_checker` 的 `range(len(""))` 迭代语义视为空数组 `[]`，因此 optional array 可用 `[]` 表示无值（pinned parallel_44/parallel_52 有此形状）；人类可读报告的 oracle 行以 `sample.available` 作 semantic-mismatch case 分母并标注 `expected calls`/`cases`；parallel caveat 明确 2-8 是 BFCL v3 parallel 数据集不变量与 loader 约束，官方 checker 只检查 candidate 数等于 possible-answer 数。
 - CLI 新增 `--bfcl-category <simple|multiple|live-simple|parallel>`：缺值/非法值/脱离 `--tool-suite`（含与 `--run-all` 或任何 `--fetch-*` 混用）退出 2；`--run-all` 仍只跑 simple，不接受该参数。`--bfcl-data`/`--predictions`/`--sample`/`--seed`/`--ledger`/`--out` 行为不变。
 - ledger schema 保持 `res0-ledger-4`，`LedgerRecord` 新增可选 `category`：新 tool 记录写 `Some(category)`，demo suite 为 `None`；旧记录缺少该字段时 `tool_category()` 默认 simple，但其已存 `measurement_id` 不含 category，`--compare` 会标 not comparable，不静默混用。`tool_measurement_id` 的 pieces 在 `"tool"` 后加入 category；`--history` 的 suite 列显示 `tool:simple|tool:multiple|tool:live-simple|tool:parallel`，`--compare` 对 category 差异单列原因。
-- 同批更新 `packages/orsi-eval-demo/README.md`、根 `README.md`、行业评测集调研、benchmark portfolio 报告与 tool_call/ledger/compare/dataset_catalog 测试；`2026-11-11-bfcl-run-all-ledger-v3.md` 中的旧 measurement 公式由本笔记取代（category 为新前缀段）。
+- 同批更新 `crates/rsi-eval-demo/README.md`、根 `README.md`、行业评测集调研、benchmark portfolio 报告与 tool_call/ledger/compare/dataset_catalog 测试；`2026-11-11-bfcl-run-all-ledger-v3.md` 中的旧 measurement 公式由本笔记取代（category 为新前缀段）。
 
 ## Alternatives considered
 
@@ -37,7 +37,7 @@ Status: implemented — `--tool-suite --bfcl-category simple|multiple|live-simpl
 
 ## Related
 
-- [orsi-eval-demo README](../../../../packages/orsi-eval-demo/README.md)
+- [rsi-eval-demo README](../../../../crates/rsi-eval-demo/README.md)
 - [BFCL tool suite 并入 run-all、ledger 与 compare](2026-11-11-bfcl-run-all-ledger-v3.md)
 - [BFCL matcher 语义修正](2026-11-10-bfcl-matcher-official-semantics.md)
 - [BFCL 数据获取命令 `--fetch-bfcl`](2026-11-11-bfcl-pinned-fetch.md)

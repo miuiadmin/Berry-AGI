@@ -41,6 +41,6 @@ RES-1 决策证据已经给出零事件 exact 上界、exact McNemar 最小 disc
 
 - [RES-1：change-centric RSI/Agent 评测标准（设计草案）](../../../plans/2026-11-13-res1-design.md)
 - [RES-1 决策证据：小样本统计、verifier、污染、递归与采用层级](../../../research/2026-11-13-res1-decision-evidence.md)
-- [评测器 README（`--res1-plan` 输入输出与示例）](../../../../packages/orsi-eval-demo/README.md)
-- [res1_plan 实现](../../../../packages/orsi-eval-demo/src/res1_plan.rs)
-- [res1_plan 测试](../../../../packages/orsi-eval-demo/tests/res1_plan.rs)
+- [评测器 README（`--res1-plan` 输入输出与示例）](../../../../crates/rsi-eval-demo/README.md)
+- [res1_plan 实现](../../../../crates/rsi-eval-demo/src/res1_plan.rs)
+- [res1_plan 测试](../../../../crates/rsi-eval-demo/tests/res1_plan.rs)

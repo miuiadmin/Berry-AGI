@@ -45,7 +45,7 @@ T01-T10。最低通过条件是：3 份 v1 golden 的 `canonical_utf8_b64`、`ha
 ### Evidence
 
 - [M1.0 事件与迁移验证研究](../research/2026-11-07-m1-event-v2-migration-validation.md) 的「v1 哈希键集合」「v2 信封」「64 KiB 与 external payload」「历史重放路径」节。
-- M0 哈希实现：`packages/orsi-core/src/event.rs:9-43`；canonical：`packages/orsi-core/src/canonical.rs:18-59`。
+- M0 哈希实现：`crates/rsi-core/src/event.rs:9-43`；canonical：`crates/rsi-core/src/canonical.rs:18-59`。
 - M1 规格：第 3.2、3.3 节。
 
 ## ADR-2 schema v2 迁移
@@ -60,19 +60,19 @@ T01-T10。最低通过条件是：3 份 v1 golden 的 `canonical_utf8_b64`、`ha
 
 **D1 迁移顺序。** 冻结为：stop-the-world 并取 writer/maintenance 锁；以读写连接打开，显式 `synchronous=FULL`，macOS 开 `fullfsync`；版本/全链/投影校验、event_type 分布扫描、`quick_check`；`wal_checkpoint(TRUNCATE)` 且要求 busy=0；采集 post-checkpoint source signature；`VACUUM INTO` 唯一 staging（目标不存在或为空、事务外）；fsync 备份文件与父目录并 rename 发布；在备份上跑 `integrity_check`、v1 链/投影、as_of 与签名比对；写 journal `backup_verified`；`BEGIN IMMEDIATE` 内重验同一 post-checkpoint 签名，执行 0002 DDL/backfill/v2 投影重建/checkpoint/ledger/maintenance_state/meta bump/user_version，事务内校验后 COMMIT；journal `committed` 后 `finalized`，释放锁。
 
-**D2 journal 物理形态。** 首次 v1→v2 时数据库里没有 journal 表，journal 只能是 `<home>/.orsi/migration-journal.json`（0600），写入顺序为 temp→fsync 文件→rename→fsync 父目录。字段至少含 from/to、backup_id、backup_sha256、expected fingerprint、epoch、pid、state；state 至少 `backup_verified`/`committed`/`finalized`，未知状态 fail closed。启动时按 journal 与 ledger 对账，DB+ledger 永远优先。
+**D2 journal 物理形态。** 首次 v1→v2 时数据库里没有 journal 表，journal 只能是 `<home>/.rsi/migration-journal.json`（0600），写入顺序为 temp→fsync 文件→rename→fsync 父目录。字段至少含 from/to、backup_id、backup_sha256、expected fingerprint、epoch、pid、state；state 至少 `backup_verified`/`committed`/`finalized`，未知状态 fail closed。启动时按 journal 与 ledger 对账，DB+ledger 永远优先。
 
 **D3 source signature。** 签名必须在 `wal_checkpoint(TRUNCATE)` 完成之后、`VACUUM INTO` 之前采集；含 event_count、head_hash、schema_version 与 dev/ino/size/mtime。不得在 checkpoint 之前采集再跨 checkpoint 重验 size/mtime，否则主库变化会自失效。
 
 **D4 旧写入者拒绝。** 0002 先加可空 `envelope_version INTEGER`，不设 DEFAULT，显式回填已有行为 1；再建 `BEFORE INSERT` trigger，拒绝 `NEW.envelope_version IS NULL OR NEW.envelope_version <> 2`；新写路径显式写 2。不得使用 `NOT NULL DEFAULT 1` 配合只查 `IS NULL` 的 trigger，也不得只靠 `CHECK(1,2)`。旧二进制已打开的连接由 trigger/约束拒绝，不承诺 epoch 拒绝。
 
-**D5 open 入口。** 拆成 `open_write`、`open_read_only`、`open_for_migration`。`open_write` 对 v1 返回 typed `SchemaUpgradeRequired`、对 v2 成功、对 v3 返回 `SchemaTooNew`；`open_read_only` 接受 v1/v2 并返回 `SchemaState`（v1=`migration_required`），doctor、replay verify、备份验证走它；`open_for_migration` 以读写方式打开，只设 pragma，不运行普通 validate/DDL，仅 `orsi migrate` 使用。
+**D5 open 入口。** 拆成 `open_write`、`open_read_only`、`open_for_migration`。`open_write` 对 v1 返回 typed `SchemaUpgradeRequired`、对 v2 成功、对 v3 返回 `SchemaTooNew`；`open_read_only` 接受 v1/v2 并返回 `SchemaState`（v1=`migration_required`），doctor、replay verify、备份验证走它；`open_for_migration` 以读写方式打开，只设 pragma，不运行普通 validate/DDL，仅 `rsi migrate` 使用。
 
 **D6 fingerprint。** 采用逻辑 schema：表名、STRICT/WITHOUT ROWID、按 cid 排序的列、按名称排序的索引与索引列、外键、触发器、规范化 CHECK/约束表达式；排除 `sqlite_master.sql` 原文、所有行数据、control 表行与 volatile meta。fresh 与 upgraded 走同一个 `0001→0002` runner，upgraded 补 adopted 的 0001 ledger 行；`create` 对已存在库不执行 DDL；0002 重跑幂等。
 
 **D7 STRICT 范围。** v2 只对新增 control/checkpoint/ledger 表启用 STRICT；M0 六张旧表保持非 STRICT。旧表转 STRICT 留 v3 的 12 步 shadow rebuild，并单独做 fresh/upgraded 等价性与 fingerprint 门。G0 的「STRICT 全绿」改为「新增表 STRICT 全绿，旧表 schema 与列顺序不变」。
 
-**D8 restore 与备份单元。** 分两种模式：空或不存在 home 只验备份 sha256/integrity/链，无增长检查；已有 home 要求当前 event_count/head 等于备份 `as_of` 才允许覆盖，否则 `RestoreWouldLoseEvents`，旧 home 整体移到 `pre-restore-<ts>`，不删除。M1 不提供 `--force`。备份单元定义为 `orsi.db + cas/ (+ config.json)`；只备份 DB 时，restore 必须逐 `payload_ref` 验证目标 CAS 存在且 sha256/size 匹配，否则 `MissingContent` fail closed。恢复后重设 `journal_mode=WAL`、`synchronous=FULL`，写 `restore_ledger` 并 bump epoch。
+**D8 restore 与备份单元。** 分两种模式：空或不存在 home 只验备份 sha256/integrity/链，无增长检查；已有 home 要求当前 event_count/head 等于备份 `as_of` 才允许覆盖，否则 `RestoreWouldLoseEvents`，旧 home 整体移到 `pre-restore-<ts>`，不删除。M1 不提供 `--force`。备份单元定义为 `rsi.db + cas/ (+ config.json)`；只备份 DB 时，restore 必须逐 `payload_ref` 验证目标 CAS 存在且 sha256/size 匹配，否则 `MissingContent` fail closed。恢复后重设 `journal_mode=WAL`、`synchronous=FULL`，写 `restore_ledger` 并 bump epoch。
 
 **D9 SQLite 版本。** 升级到 `>=3.51.3`，或精确允许 `==3.44.6` / `==3.50.7` 的已核验 backport；CI 断言 `sqlite_version()` / `SQLITE_VERSION_NUMBER`；doctor 输出 `sqlite_version` 与 source id；home 位于 NFS/SMB 时拒绝启动。保留 3.46.0 只接受 stop-the-world 单连接，并记录残余风险。
 
@@ -104,9 +104,9 @@ M1 默认把 append 从全链加全投影降级为 checkpoint 加后缀，但没
 
 **D2 间隔与后缀。** 默认 `CHAIN_CHECKPOINT_INTERVAL=64`、`APPEND_SUFFIX_WINDOW=64`；若 owner 选 256，window 必须大于等于 interval，并重测 3000 append p95 与 10k verify。append 快速路径取最后事件与 meta head/count 比对，验证最近 checkpoint 及其直接前序、checkpoint 绑定事件、`cp.seq+1..head` 的后缀 seq/prev/hash；后缀超过窗口返回 `AppendSuffixTooLong`，禁止静默全链回退。checkpoint 与事件在同一 `IMMEDIATE` 事务内，事件插入与 apply 之后、meta 更新之前写入；空库写 genesis checkpoint 或从 seq 1 全链验证。
 
-**D3 projection checkpoint。** 定义为「全重放证明」而不是 cache：在 interval 边界、迁移、replay rebuild 时，在同一事务内用一次 O(n) verify 加 reset/apply_event 全重放并与在线 digest 比较，成功才写 checkpoint；失败则整个 append 回滚并返回 `ProjectionMismatch`。`projection:Checkpoint` 只校验 checkpoint 存在、`projector_version` 匹配、`as_of_seq<=head` 且 `head-as_of_seq<=interval`，否则 `ProjectionCheckpointStale`。两次 checkpoint 之间存在显式投影漂移窗口，由下一次 checkpoint、doctor/replay 或 `ORSI_STRICT_APPEND=1` 发现。`PROJECTION_CHECKPOINT_INTERVAL` 必须在 `version.rs` 定义并被 DDL CHECK、stale 判定与测试共同引用。
+**D3 projection checkpoint。** 定义为「全重放证明」而不是 cache：在 interval 边界、迁移、replay rebuild 时，在同一事务内用一次 O(n) verify 加 reset/apply_event 全重放并与在线 digest 比较，成功才写 checkpoint；失败则整个 append 回滚并返回 `ProjectionMismatch`。`projection:Checkpoint` 只校验 checkpoint 存在、`projector_version` 匹配、`as_of_seq<=head` 且 `head-as_of_seq<=interval`，否则 `ProjectionCheckpointStale`。两次 checkpoint 之间存在显式投影漂移窗口，由下一次 checkpoint、doctor/replay 或 `RSI_STRICT_APPEND=1` 发现。`PROJECTION_CHECKPOINT_INTERVAL` 必须在 `version.rs` 定义并被 DDL CHECK、stale 判定与测试共同引用。
 
-**D4 STRICT 开关。** 核心库只暴露 `AppendPolicy`，不读环境变量；CLI 启动时只读一次 `ORSI_STRICT_APPEND`：未设置/空串/`0` 为默认 `{Checkpoint,Checkpoint}`，精确 `1` 为 `{Full,Full}`，其他值为 typed `InvalidConfiguration` 并退出 2。`open_write`、doctor、replay verify、replay rebuild、migrate 强制 Full；`backup`/`seal` 在 M1 没有命令，从强制列表删除。doctor/replay/migrate 的全链兜底必须一次 verify 加一次 reset/apply_event，禁止逐事件 `EventStore::append`。
+**D4 STRICT 开关。** 核心库只暴露 `AppendPolicy`，不读环境变量；CLI 启动时只读一次 `RSI_STRICT_APPEND`：未设置/空串/`0` 为默认 `{Checkpoint,Checkpoint}`，精确 `1` 为 `{Full,Full}`，其他值为 typed `InvalidConfiguration` 并退出 2。`open_write`、doctor、replay verify、replay rebuild、migrate 强制 Full；`backup`/`seal` 在 M1 没有命令，从强制列表删除。doctor/replay/migrate 的全链兜底必须一次 verify 加一次 reset/apply_event，禁止逐事件 `EventStore::append`。
 
 **D5 保证声明。** ADR 正文必须逐字写明：默认 Checkpoint 下 append 成功仅表示 meta head/count、最近 checkpoint 及后缀通过，不表示 checkpoint 之前未篡改、不表示投影后缀与日志一致、不表示未发生回滚/截断/整库替换；无密钥哈希即使 Full 也不能检测从头一致重算的改写。checkpoint 自哈希只能检测非一致篡改或误删；整条 checkpoint 链一致重写、回滚、整库替换在没有 home 外单调锚点时不可检测，不得判 PASS。
 
@@ -124,7 +124,7 @@ T19-T22。最低通过条件是：checkpoint 两表 DDL、genesis、删除/篡�
 
 - [M1.0 事件与迁移验证研究](../research/2026-11-07-m1-event-v2-migration-validation.md) 的「checkpoint 语义与盲区」节。
 - M1 规格第 3.6 节；M1 就绪报告 T7、G0、K7。
-- M0 全链与投影实现：`packages/orsi-core/src/store.rs:224-312`、`packages/orsi-core/src/projection.rs:259-271`。
+- M0 全链与投影实现：`crates/rsi-core/src/store.rs:224-312`、`crates/rsi-core/src/projection.rs:259-271`。
 
 ## ADR-7 批量幂等与 event_id
 
@@ -136,11 +136,11 @@ T19-T22。最低通过条件是：checkpoint 两表 DDL、genesis、删除/篡�
 
 ### Decision
 
-**D1 event_id preimage。** `event_id = "cmd-" + sha256_hex("orsi.cmd.v1\n" + canonical_json({batch_schema_version:1, principal:完整 principal 对象(kind,id,delegated_by,delegation_grant_id), idempotency_key, command_digest, role, ordinal, occurrence}))`。`role` 使用事件注册表的精确 `event_type`；`ordinal` 为 0-based；`occurrence` 表示同一 `command_digest` 在本批中第几次出现，取代位置型 `command_index`。同一批内 event_id 必须唯一。批次定义为有序命令向量；拆分/合并视为不同批次，必须写进 ADR 并补负例。
+**D1 event_id preimage。** `event_id = "cmd-" + sha256_hex("rsi.cmd.v1\n" + canonical_json({batch_schema_version:1, principal:完整 principal 对象(kind,id,delegated_by,delegation_grant_id), idempotency_key, command_digest, role, ordinal, occurrence}))`。`role` 使用事件注册表的精确 `event_type`；`ordinal` 为 0-based；`occurrence` 表示同一 `command_digest` 在本批中第几次出现，取代位置型 `command_index`。同一批内 event_id 必须唯一。批次定义为有序命令向量；拆分/合并视为不同批次，必须写进 ADR 并补负例。
 
-**D2 command_digest。** 用 `CommandCanonicalV1`：每个 `Command` 变体显式映射为固定 map，可选字段显式 null，不包含 `CommandContext`/principal/origin/trace_id/dry_run，域为 `orsi.command.v1`。`idempotency_key` 非空、长度 1..128、仅 ASCII 可见字符。
+**D2 command_digest。** 用 `CommandCanonicalV1`：每个 `Command` 变体显式映射为固定 map，可选字段显式 null，不包含 `CommandContext`/principal/origin/trace_id/dry_run，域为 `rsi.command.v1`。`idempotency_key` 非空、长度 1..128、仅 ASCII 可见字符。
 
-**D3 idempotency_digest 与 ledger。** `idempotency_digest` 对固定 canonical map 做域分隔 SHA-256，域为 `orsi.idem.v1`，排除 `seq`、`prev_hash`、`hash`、`recorded_at`，包含 `event_type`、`actor`、四个可选 id、`plan_id`、`proposal_id`、`envelope_version`、`payload_version`、`payload`（external 用 `ref{sha256,size,media_type}`）以及 command role/ordinal。`idempotency_ledger` 以完整 principal + idempotency_key 为主键，存 `batch_schema_version`、`batch_command_digest`、`event_ids_json`、`event_digests_json`、`first_seq`、`last_seq`、`batch_size`、`created_at`，与事件、meta、checkpoint 在同一事务写入。重试比较 batch digest 与每个 event digest；缺行或事件缺失 fail closed；同 event_id 不同 digest 返回 `EventIdConflict`；同 key 不同 batch digest 返回 `IdempotencyKeyReused`。
+**D3 idempotency_digest 与 ledger。** `idempotency_digest` 对固定 canonical map 做域分隔 SHA-256，域为 `rsi.idem.v1`，排除 `seq`、`prev_hash`、`hash`、`recorded_at`，包含 `event_type`、`actor`、四个可选 id、`plan_id`、`proposal_id`、`envelope_version`、`payload_version`、`payload`（external 用 `ref{sha256,size,media_type}`）以及 command role/ordinal。`idempotency_ledger` 以完整 principal + idempotency_key 为主键，存 `batch_schema_version`、`batch_command_digest`、`event_ids_json`、`event_digests_json`、`first_seq`、`last_seq`、`batch_size`、`created_at`，与事件、meta、checkpoint 在同一事务写入。重试比较 batch digest 与每个 event digest；缺行或事件缺失 fail closed；同 event_id 不同 digest 返回 `EventIdConflict`；同 key 不同 batch digest 返回 `IdempotencyKeyReused`。
 
 **D4 idempotency-first 与批量语义。** `BEGIN IMMEDIATE` 后先按 `AppendPolicy` 验证链，再通过 ledger/确定性 plan 派生全部 event_id 并查存在性；全部存在且 digest 一致直接返回 stored events（`appended=false`，不执行 build/validate/apply，不写 checkpoint）；部分存在返回 `BatchPartialExists`，零写入；全部不存在才 validate/build/insert/apply/checkpoint/meta/ledger/commit。空批次返回 `Ok(empty)`，不开启事务；超过 `MAX_BATCH_EVENTS`（建议 256）返回 `BatchTooLarge`；任一条失败整批回滚。
 
@@ -159,7 +159,7 @@ T23-T28。最低通过条件是：同命令重试 100 次 event_id 相同；重�
 ### Evidence
 
 - [M1.0 事件与迁移验证研究](../research/2026-11-07-m1-event-v2-migration-validation.md) 的「批量幂等」节。
-- M1 规格第 4.2 节；M0 append：`packages/orsi-core/src/store.rs:224-267`；Command 类型：`packages/orsi-core/src/types.rs:308-309`。
+- M1 规格第 4.2 节；M0 append：`crates/rsi-core/src/store.rs:224-267`；Command 类型：`crates/rsi-core/src/types.rs:308-309`。
 
 ## ADR-12 崩溃矩阵
 
@@ -200,7 +200,7 @@ T29-T32。最低通过条件是：G0/G5/K5 文本不再出现 40/40 或 ≥38/40
 | ID | 决策 | 建议 | 阻塞 |
 |---|---|---|---|
 | O-1 | SQLite 版本 | 升级 `>=3.51.3`，或精确允许 3.44.6/3.50.7；保留 3.46.0 只接受 stop-the-world 单连接 | ADR-2 |
-| O-2 | 备份单元 | `orsi.db + cas/ (+ config.json)`；只备份 DB 时 restore 逐 ref 验 CAS | ADR-2 |
+| O-2 | 备份单元 | `rsi.db + cas/ (+ config.json)`；只备份 DB 时 restore 逐 ref 验 CAS | ADR-2 |
 | O-3 | restore 模式 | 空 home 与 existing-home 两模式；M1 不提供 `--force` | ADR-2 |
 | O-4 | STRICT 范围 | 0002 只新增表 STRICT；旧六表留 v3 shadow rebuild | ADR-2 |
 | O-5 | checkpoint 间隔 | 推荐 64/64；若选 256，window 必须 ≥256 并重测性能 | ADR-3 |
@@ -210,7 +210,7 @@ T29-T32。最低通过条件是：G0/G5/K5 文本不再出现 40/40 或 ≥38/40
 | O-9 | 无 key 副作用 | 全部拒绝；或提供显式非幂等 API 并文档化不可重试 | ADR-7 |
 | O-10 | batch 元数据 | 默认用 idempotency_ledger；若加 batch_id/ordinal 列，v2 golden 重生成 | ADR-7 |
 | O-11 | R2/R2-R 词表 | FP-02 新增 `model/call_result_unknown` 或改写期望；逐格 expected 冻结 | ADR-12 |
-| O-12 | ORSI-CANON-1 | M1 事件链继续用 `orsi.event.v1`/`orsi.event.v2`；M2 的 CANON-1 另立 scope | ADR-1 |
+| O-12 | RSI-CANON-1 | M1 事件链继续用 `rsi.event.v1`/`rsi.event.v2`；M2 的 CANON-1 另立 scope | ADR-1 |
 
 ## 签署记录
 
@@ -234,4 +234,4 @@ T29-T32。最低通过条件是：G0/G5/K5 文本不再出现 40/40 或 ≥38/40
 - [M1 Runtime 实施规格](2026-11-03-m1-runtime-implementation.md)
 - [M1 实施就绪报告](2026-11-06-m1-implementation-readiness.md)
 - [M0 内核实现决策](../notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md)
-- [orsi-core 总体设计](orsi-core/design.md)
+- [rsi-core 总体设计](rsi-core/design.md)

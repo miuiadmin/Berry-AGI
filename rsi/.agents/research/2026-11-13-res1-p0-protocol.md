@@ -10,7 +10,7 @@ Updated: 2026-11-13
 
 ### 0.1 问题
 
-前两份证据报告已经回答「每个 owner 决策有什么外部证据、推荐默认是什么」，但没有回答「签之前先跑什么、跑完看什么、什么条件下停」。结果是：RES-1 有 15/16 项决策的证据输入，却没有任何一项经过 ORSI 自己的 pilot 校准；`--res1-plan` 只能做规划算术，不能替代实测。本文补这一层，把五个最影响 C2/C3 可达性的缺口做成实验卡：编排-only 配对比较、成本记账与非劣校准、控制面独立性与轻量审计、Schema/defeater/re-assessment 校验器、C4 证据审计。
+前两份证据报告已经回答「每个 owner 决策有什么外部证据、推荐默认是什么」，但没有回答「签之前先跑什么、跑完看什么、什么条件下停」。结果是：RES-1 有 15/16 项决策的证据输入，却没有任何一项经过 RSI 自己的 pilot 校准；`--res1-plan` 只能做规划算术，不能替代实测。本文补这一层，把五个最影响 C2/C3 可达性的缺口做成实验卡：编排-only 配对比较、成本记账与非劣校准、控制面独立性与轻量审计、Schema/defeater/re-assessment 校验器、C4 证据审计。
 
 本文不是实施记录：五张卡都没有执行，仓库里没有新增实验数据。文中的 sample_size、MDE、K、G_min、1.2×、kappa 阈值等，全部是规划值或设计判断；owner 未签署前只能作 `provisional`，不能写成「RES-1 要求」。
 
@@ -20,11 +20,11 @@ Updated: 2026-11-13
 
 结果为 50 条 findings：42 confirmed、8 partially_confirmed、0 refuted、0 unreachable。8 条 partial 的原因集中在标题/类型/口径：empirical Bayes 的 James-Stein 句在所引页面无依据；FOCUS 的三种成本口径与 billing currency 不在被引 SKU 页；审计抽样论文的 exact recursion 是双侧边界；defeasible logic 来源被标成 AAAI 2000 而实际是 NMR 2000 workshop；AlphaEvolve、审计论文、REUSE、RSI 综述四条用了博客或框架名而不是 arXiv 实际标题。核验员已回填 `corrected_*`；本文引用时使用修正后的标题与口径。
 
-边界如下。全过程只读，未修改仓库、未调用外部模型、未复跑 benchmark、未安装依赖。没有 ORSI pilot 数据：配对差 SD、discordance rate、run 方差、family ICC、scaffold 方差、`sigma_logratio`、成功率与成本分布全部缺失。因此五张卡的样本量都是规划算术，不是 powered 证明；需要 pilot 的组件在卡内逐项标了 `pilot-driven` 或 `G`。
+边界如下。全过程只读，未修改仓库、未调用外部模型、未复跑 benchmark、未安装依赖。没有 RSI pilot 数据：配对差 SD、discordance rate、run 方差、family ICC、scaffold 方差、`sigma_logratio`、成功率与成本分布全部缺失。因此五张卡的样本量都是规划算术，不是 powered 证明；需要 pilot 的组件在卡内逐项标了 `pilot-driven` 或 `G`。
 
 ### 0.3 证据标签与读法
 
-沿用前两份报告的四类标签：`A` 表示业界已采用的标准、官方指南或生产实践；`P` 表示同行评审或预印本方法；`D` 表示 ORSI 设计判断；`G` 表示证据缺口。`待签` 表示 owner 决策的推荐默认值；`provisional` 表示可以先给临时值让流程可运行，但必须带有效期、理由与复核触发。任何 `A` 级来源只支持结构，不支持 ORSI 的具体数值；例如 FDA 非劣指导支持「margin 事前固定」，不支持把临床 M1/M2 数值搬到 agent 成本。
+沿用前两份报告的四类标签：`A` 表示业界已采用的标准、官方指南或生产实践；`P` 表示同行评审或预印本方法；`D` 表示 RSI 设计判断；`G` 表示证据缺口。`待签` 表示 owner 决策的推荐默认值；`provisional` 表示可以先给临时值让流程可运行，但必须带有效期、理由与复核触发。任何 `A` 级来源只支持结构，不支持 RSI 的具体数值；例如 FDA 非劣指导支持「margin 事前固定」，不支持把临床 M1/M2 数值搬到 agent 成本。
 
 ### 0.4 不能从本文推出的结论
 
@@ -62,11 +62,11 @@ Updated: 2026-11-13
 
 九，owner 签署闸门必须保留：五张卡都只产出 decision input，不产出 claim、不代签。R1-6/R1-9/R1-11/R1-15/R1-5/R1-12/R1-2/R1-13/R1-16/R1-10/R1-4 的默认值、margin、lambda、审计阈值与 C4 开放条件必须由 owner 逐项签署；签署前报告标 `res1-draft`/`proposed`，不得对外引用。
 
-十，外部证据与内部事实必须分开：论文报告的数字（0.935-0.994、0.097、20.7%、74.8%-93.6%、USD 22,000 等）只作方向性证据，不是 ORSI 复现值；仓库内 M1 BudgetAuthority 只有 Tokens/WallMs 属内部事实，需在成本报告中显式标 `usd_enforcement=post_hoc`。
+十，外部证据与内部事实必须分开：论文报告的数字（0.935-0.994、0.097、20.7%、74.8%-93.6%、USD 22,000 等）只作方向性证据，不是 RSI 复现值；仓库内 M1 BudgetAuthority 只有 Tokens/WallMs 属内部事实，需在成本报告中显式标 `usd_enforcement=post_hoc`。
 
 ### 1.3 不能从本文推出的结论
 
-不能把五张卡当成「RES-1 已可执行」：它们只定义实验；仓库已有 `--res1-check` 的机械子集，但完整 schema、sealed 执行边界与 C4 仍未实现。不能把 exact McNemar 当唯一主检验：它在小样本下保守，ORSI 的协议把它降为预注册次要检验，mid-p 或 asymptotic 只作确认性候选。不能把 10-20 个 cluster 当 CRVE 安全线：Cameron & Miller 明确没有正式规则，few 可指少于 20 至少于 50；少于 10 族只报族级。不能把成本非劣的 1.2× 当默认 margin：它没有 AI/agent 先例，必须由 NMB 的 lambda 与质量效应下界反推。不能把 C4-F06/F07 的单研究局部端点拼成 C4：它们分别缺 E4 或逐代 r_g。不能把 Schema 校验器当 grade 通胀的解药：它只保证结构一致，不保证证据真实。
+不能把五张卡当成「RES-1 已可执行」：它们只定义实验；仓库已有 `--res1-check` 的机械子集，但完整 schema、sealed 执行边界与 C4 仍未实现。不能把 exact McNemar 当唯一主检验：它在小样本下保守，RSI 的协议把它降为预注册次要检验，mid-p 或 asymptotic 只作确认性候选。不能把 10-20 个 cluster 当 CRVE 安全线：Cameron & Miller 明确没有正式规则，few 可指少于 20 至少于 50；少于 10 族只报族级。不能把成本非劣的 1.2× 当默认 margin：它没有 AI/agent 先例，必须由 NMB 的 lambda 与质量效应下界反推。不能把 C4-F06/F07 的单研究局部端点拼成 C4：它们分别缺 E4 或逐代 r_g。不能把 Schema 校验器当 grade 通胀的解药：它只保证结构一致，不保证证据真实。
 
 ## 2. 实验卡
 
@@ -84,7 +84,7 @@ Updated: 2026-11-13
 | 判定规则 | 协议可签署需同时满足：b/c、cluster-aware 与 naive 区间、MDE/power 来源、K 与运行方差全部可复算；naive 与 cluster-aware 区间符号不一致时 claim 封顶 C1/direction-only；任一 direction-only 触发条件成立即不得写「改进成立」。具体默认值（alpha、power、MID、K、missing floor、family 定义、聚合规则）由 owner 签署；签署前只作 provisional。 |
 | 停止规则 | 达到预注册 n 或 MDE 目标即停；出现以下任一即停并记 direction-only：(a) b+c<6；(b) between-run SD>0.5×MDE；(c) 少于 10 个任务族且族间 delta 符号相反；(d) 只有 1 个 scaffold/harness 而 claim 需要 cross-agent；(e) 预注册配对区间含 0。出现 (b)/(d) 时下一笔预算投 runs 或 scaffolds，不投同类 task。序贯停必须按预注册 look schedule 与 alpha spending 执行，不接受反复 peek 到显著。 |
 | 产物 | PAP（主端点、方向、alpha、MDE、power、n、K、聚合规则、missing policy、multiplicity family、stopping rule、analysis code sha256）；冻结 `task_set_digest`、split 与 scaffold 清单；pilot 方差成分表（`sigma_d`、discordance、run variance、ICC）；逐 task 报告（b/c、CI、per-family、MDE）；`--res1-plan` 只读 feasibility 输出；决策备忘录与 owner 签署记录。 |
-| 威胁 | ORSI 无 `sigma_d`、discordance rate、ICC、run variance、scaffold variance 的 pilot 值；所有数值阈值是规划算术或 `D`。exact McNemar 保守，mid-p/asymptotic 在小样本可能超名义错误率；cluster 数不足使 CRVE 反保守；单 harness 无法估 scaffold 方差。F10 的「相邻条目不可分」只限 SWE-bench Verified top-30，同文 Test split 能分开 14/23。F3 的 0.85/0.90 目标与 judges/steps 映射是单篇预印本的作者选择与类比。 |
+| 威胁 | RSI 无 `sigma_d`、discordance rate、ICC、run variance、scaffold variance 的 pilot 值；所有数值阈值是规划算术或 `D`。exact McNemar 保守，mid-p/asymptotic 在小样本可能超名义错误率；cluster 数不足使 CRVE 反保守；单 harness 无法估 scaffold 方差。F10 的「相邻条目不可分」只限 SWE-bench Verified top-30，同文 Test split 能分开 14/23。F3 的 0.85/0.90 目标与 judges/steps 映射是单篇预印本的作者选择与类比。 |
 | owner 决策 | 签署 R1-6 的 alpha、power、MDE/MID、K 与 run 方差阈值、missing floor、K-run 聚合规则、任务族与 multiplicity family；签署 R1-9 的 `comparison_unit=system`、cross-agent 控制集，以及系统级与模型级措辞边界。未签署前本卡只产出 provisional 默认值。 |
 
 **关键证据。** 精确条件 McNemar 在小样本下严重保守、损失 power，mid-p 是更好的替代，asymptotic 在可接受小样本名义错误率时可用（[Fagerland 等 2013](https://www.ebi.ac.uk/europepmc/webservices/rest/PMC3716987/fullTextXML)，BMC Medical Research Methodology 13:91，peer_reviewed，confirmed）。cluster 数很少时 cluster-robust 方差向下偏，Wald 检验过度拒绝，名义 0.05 的真实 size 可达 0.10，且没有正式的 cluster 数门槛（[Cameron & Miller 2015](https://cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015.pdf)，JHR 50(2):317-372，peer_reviewed，confirmed）。G-theory 把观察方差分解为 agent、task、checkpoint 与交互成分，D-study 以 `E-rho^2>=0.85`（相对排序）或 `Phi>=0.90`（绝对阈值）反推最小 task/step/judge 数（[Deployment Decision Reliability](https://arxiv.org/html/2608.11323v1)，preprint，confirmed）；同一文报告 agent 主效应 <3%、agent×task 交互 7-23%。system 排序可靠性 0.935-0.994，底层模型只有 0.148-0.841；scaffold 覆盖主导时，无限增加同构 task 最多提高 0.097（[Agent Evaluation Reliability](https://arxiv.org/abs/2610.00651)，preprint，confirmed）。重复 interim look 需要显式 type I 控制：O'Brien-Fleming 要求更强早期证据、Pocock 更早停、Lan-DeMets alpha spending 允许灵活时点（[FDA 2019 adaptive designs](https://www.fda.gov/media/78495/download)，official_guidance，confirmed）；always-valid 方法在所有停止时刻保持有效，但通常区间更宽（[Ramdas 等 2022](https://arxiv.org/abs/2210.01948)，preprint，confirmed）。Holm 在无独立性假设下控制 FWER，且一致优于 Bonferroni（[Holm-Bonferroni](https://en.wikipedia.org/wiki/Multiple_comparisons_problem)，reference，confirmed）。hosted「确定性」LLM 在 5 模型×8 任务×10 runs 上跨 run 准确率变化可达 15%，最好最差差 70%（[Non-Determinism](https://aclanthology.org/2025.eval4nlp-1.12/)，Eval4NLP 2025，peer_reviewed，confirmed）。SWE-bench top-30 的 29 对相邻条目在 exact paired McNemar 下没有一对可区分（[Coding Agents Have Converged](https://arxiv.org/abs/2609.17394)，preprint，confirmed）。
@@ -96,7 +96,7 @@ Updated: 2026-11-13
 | 项 | 内容 |
 |---|---|
 | 目标 | 把成本端点从原则落成可复算的配对记账，校准 `cost_per_attempt` 的成本非劣 margin 与 `verification_budget` 的单位、比例和强制点；产出 owner 可签署的成本协议，不把成本优势写成能力结论。 |
-| 设计 | 以 task-attempt 为记账单位，在配对 task 上比较两臂；每条成本记录必须带 `price_basis in {list,effective,billed}`、`price_id`、`price_observed_at`、`currency` 与 `cost_status in {accounted,estimated,unknown}`，token 按 input/output/cache_read/cache_write 四分记账。成本非劣 margin 在首次 trial 前预注册为比值 delta（candidate/control）：用 owner 签署的单一 lambda 与质量效应的置信下界 `DeltaE_L`，取满足 `lambda*DeltaE_L-DeltaC>=0` 的最大成本增幅作为 delta；无 lambda 时只能标 provisional，不得当已证标准。跨模型/provider 分四层（token-matched、USD-matched、price-index、PPP），ORSI 最小可行方案是 token 加同口径 USD，其余写 `non_comparability`。BudgetContract 在运行前冻结；token/wall 由 BudgetAuthority 强制，USD 有计价器则逐步强制，无计价器则 `max_usd_micros` 事后核对并标 `usd_enforcement=post_hoc`；token 与 USD 冲突时取交集、先触顶者停，记录 `first_bound`。`verification_budget` 用多单位对象并单列 `verification_cost_ratio`。 |
+| 设计 | 以 task-attempt 为记账单位，在配对 task 上比较两臂；每条成本记录必须带 `price_basis in {list,effective,billed}`、`price_id`、`price_observed_at`、`currency` 与 `cost_status in {accounted,estimated,unknown}`，token 按 input/output/cache_read/cache_write 四分记账。成本非劣 margin 在首次 trial 前预注册为比值 delta（candidate/control）：用 owner 签署的单一 lambda 与质量效应的置信下界 `DeltaE_L`，取满足 `lambda*DeltaE_L-DeltaC>=0` 的最大成本增幅作为 delta；无 lambda 时只能标 provisional，不得当已证标准。跨模型/provider 分四层（token-matched、USD-matched、price-index、PPP），RSI 最小可行方案是 token 加同口径 USD，其余写 `non_comparability`。BudgetContract 在运行前冻结；token/wall 由 BudgetAuthority 强制，USD 有计价器则逐步强制，无计价器则 `max_usd_micros` 事后核对并标 `usd_enforcement=post_hoc`；token 与 USD 冲突时取交集、先触顶者停，记录 `first_bound`。`verification_budget` 用多单位对象并单列 `verification_cost_ratio`。 |
 | 分析单位 | 成本分析单位是 task-attempt；成本比是 task 配对；`cost_per_success` 的分母是成功率，属派生描述量；verification 成本的单位是 claim 或验证事件，不混入 candidate 的 task-attempt 分母，避免把验证开销伪装成候选成本。 |
 | 因子 | 臂（组内）、task family、provider/price_basis（必须分层，不得混合）、cache regime（cache_read/write）、retry policy、K、verification intensity（independent verifier 数、anchor 覆盖、adversarial runs、judge calibration runs）、排序/ABBA。 |
 | 样本量 | 无外部依据，pilot-driven。`sigma_logratio` 用 pilot 的配对 log cost 差估计；单侧非劣 `n=(z_{1-alpha}+z_{1-beta})^2*sigma_logratio^2/(log delta)^2`，TOST `n=(z_{1-alpha}+z_{1-beta/2})^2*sigma_logratio^2/(log delta)^2`；条件为每臂成本>0、log 差近似正态，n<30 用 t 分位。零成本使 log 无定义时改用 paired bootstrap 的 cost ratio（10,000 次）或把主分析换成 NMB。NMB 设计：`Var(DeltaNMB)=sigma_DeltaC^2+lambda^2*sigma_DeltaE^2-2*lambda*sigma_DeltaC,DeltaE`，`n=(z_{1-alpha/2}+z_{1-beta})^2*Var(DeltaNMB)/(lambda*DeltaE-DeltaC)^2`；正态只作设计工作模型，成本右偏/重尾必须用 bootstrap 或 GLM 做分析敏感性。无 pilot 时不得写 powered。 |
@@ -105,10 +105,10 @@ Updated: 2026-11-13
 | 判定规则 | 协议可签署需：每条成本有完整 price provenance；delta 有 NMB 推导（`lambda*DeltaE_L-DeltaC>=0` 的最大成本增幅）或明确标 provisional；USD 只在同 `price_basis`、同 `price_id`、同观测窗口、同 `currency` 且 `cost_status=accounted` 下比较；成本非劣只用 TOST/单侧 CI，不用「不显著」代替；`verification_budget` 必须覆盖 `impact_radius`，否则评测前记 `VerificationBudgetExceeded`。claim 级：两臂各至少 1 次成功且 CI 排除 margin，才允许 cost-per-success 非劣措辞；否则只报 NMB 或单侧界，或记 `insufficient`。 |
 | 停止规则 | 达到预注册 n 或预算 cap 即停，记录 `first_bound in {token,usd,wall}`，截断运行记 `UNSCORED`；价格、provider、model revision、quantization 任一变化即停，两臂重跑 baseline，旧成本 claim 标 stale；pilot 无法界定 `sigma_logratio`，或零成本比例使 log 主分析不可定义时，降级为 NMB/bootstrap 描述；仍不可定义则成本 claim 记 `UNSCORED`。中途缺价目快照时停止成本比较，不用事后价格补齐。 |
 | 产物 | BudgetContract digest、price snapshot（basis/id/date/currency）、逐 attempt usage ledger、margin 推导备忘录（owner 签署）、TOST/NMB/零事件界分析代码与 hash、verification cost ledger、`non_comparability` 清单、成本报告模板。 |
-| 威胁 | AI/agent 领域没有成本非劣 margin 或 lambda 的 A 级先例；成本右偏/重尾使正态 NMB 公式只是设计工作模型；M1 BudgetAuthority 目前只有 Tokens/WallMs，缺少逐 token 计价器时 USD cap 只能事后核对；cache creation/read 可能主导账单，token 与 USD 会给出相反排名；RSI Tax 的 74.8%-93.6% 不是 ORSI 的 verification 口径，不能当默认值。 |
+| 威胁 | AI/agent 领域没有成本非劣 margin 或 lambda 的 A 级先例；成本右偏/重尾使正态 NMB 公式只是设计工作模型；M1 BudgetAuthority 目前只有 Tokens/WallMs，缺少逐 token 计价器时 USD cap 只能事后核对；cache creation/read 可能主导账单，token 与 USD 会给出相反排名；RSI Tax 的 74.8%-93.6% 不是 RSI 的 verification 口径，不能当默认值。 |
 | owner 决策 | owner 必须签署单一 lambda、delta 的推导与基线参照、`verification_budget` 的单位/默认值/半径映射，以及 USD 与 token 谁是经济结论主口径、冲突时如何硬停。1.2× 只是待签参考，不是默认阈值；未签 lambda 时成本非劣只能标 provisional 或只报描述量。 |
 
-**关键证据。** FDA 2016 非劣指导要求 margin 在试验前固定，用历史证据估计 M1、用临床判断取 M2，M1 不能在试验内测量，只能借既往对照效果并假设 constancy，样本量按排除 M2 来定（[FDA NI guidance](https://www.fda.gov/media/78504/download)，official_docs，confirmed）；ORSI 没有 placebo 对应物，delta 只能锚在 NMB。CHEERS 2022 要求成本报告写明计价方法、资源数量与单位成本的日期、货币与换算年份，并把不确定性/分布假设作为分析输入（[CHEERS 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC8749494/)，standard，confirmed）。FOCUS 1.4 区分 list/effective/billed 与 billing currency，但 SKU Price ID 有意不含 effective dates（[FOCUS 1.4 SKU Price ID](https://focus.finops.org/docs/specification/v1-4/columns/cost-and-usage/sku-price-id/)，standard，partially_confirmed；三种口径的规范正文不在被引页）。Cost-of-Pass 把成本定义为 `v=C/R`（[Cost-of-Pass](https://arxiv.org/html/2504.13359v2)，preprint，confirmed）。Token Reduction 报告 2,908 次运行、103 个任务、7 个仓库、3 个模型上 token 降 38.4% 而计费成本升 6.8%，cache 读写约占账单 80%-87%（[Token Reduction](https://arxiv.org/html/2607.12161v5)，preprint，confirmed）。RSI Tax 以 token 计量，cached input 仍计入，verification 占 74.8%/78.1%/93.6%，tax 可超过任务执行成本（最高 393.10%）（[RSI Tax](https://arxiv.org/html/2611.13524v1)，preprint，confirmed）。NMB 把效果与成本放到同一货币尺度，CI 可用非参数 bootstrap；CEAC 是 bootstrap 中 NMB>0 的比例，更像单侧 bootstrap p 值且不含 magnitude（[Net benefit separation](https://arxiv.org/html/1912.00039v2)，preprint，confirmed）。成本效果样本量由 INMB 方差决定，方差含成本、效果与协方差项，成本常右偏重尾（[CEA sample size](https://arxiv.org/pdf/2603.19051)，preprint，confirmed）。稀疏/零事件比例用 beta-binomial 加 Jeffreys 惩罚与 profile penalized likelihood 可改善稳定性（[beta-binomial rare events](https://arxiv.org/abs/2607.25320v2)，preprint，confirmed）。AI Agents That Matter 要求成本控制，给出 USD 4/task cap 与 input/output token 报告（[AI Agents That Matter](https://arxiv.org/html/2407.01502v1)，preprint，confirmed）。
+**关键证据。** FDA 2016 非劣指导要求 margin 在试验前固定，用历史证据估计 M1、用临床判断取 M2，M1 不能在试验内测量，只能借既往对照效果并假设 constancy，样本量按排除 M2 来定（[FDA NI guidance](https://www.fda.gov/media/78504/download)，official_docs，confirmed）；RSI 没有 placebo 对应物，delta 只能锚在 NMB。CHEERS 2022 要求成本报告写明计价方法、资源数量与单位成本的日期、货币与换算年份，并把不确定性/分布假设作为分析输入（[CHEERS 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC8749494/)，standard，confirmed）。FOCUS 1.4 区分 list/effective/billed 与 billing currency，但 SKU Price ID 有意不含 effective dates（[FOCUS 1.4 SKU Price ID](https://focus.finops.org/docs/specification/v1-4/columns/cost-and-usage/sku-price-id/)，standard，partially_confirmed；三种口径的规范正文不在被引页）。Cost-of-Pass 把成本定义为 `v=C/R`（[Cost-of-Pass](https://arxiv.org/html/2504.13359v2)，preprint，confirmed）。Token Reduction 报告 2,908 次运行、103 个任务、7 个仓库、3 个模型上 token 降 38.4% 而计费成本升 6.8%，cache 读写约占账单 80%-87%（[Token Reduction](https://arxiv.org/html/2607.12161v5)，preprint，confirmed）。RSI Tax 以 token 计量，cached input 仍计入，verification 占 74.8%/78.1%/93.6%，tax 可超过任务执行成本（最高 393.10%）（[RSI Tax](https://arxiv.org/html/2611.13524v1)，preprint，confirmed）。NMB 把效果与成本放到同一货币尺度，CI 可用非参数 bootstrap；CEAC 是 bootstrap 中 NMB>0 的比例，更像单侧 bootstrap p 值且不含 magnitude（[Net benefit separation](https://arxiv.org/html/1912.00039v2)，preprint，confirmed）。成本效果样本量由 INMB 方差决定，方差含成本、效果与协方差项，成本常右偏重尾（[CEA sample size](https://arxiv.org/pdf/2603.19051)，preprint，confirmed）。稀疏/零事件比例用 beta-binomial 加 Jeffreys 惩罚与 profile penalized likelihood 可改善稳定性（[beta-binomial rare events](https://arxiv.org/abs/2607.25320v2)，preprint，confirmed）。AI Agents That Matter 要求成本控制，给出 USD 4/task cap 与 input/output token 报告（[AI Agents That Matter](https://arxiv.org/html/2407.01502v1)，preprint，confirmed）。
 
 **与设计稿的冲突。** §8.1 的 `verification_units` 缺 `tokens`，`cached_tokens` 未拆读写，`price_version` 无 basis/id/date；§8.3 的 1.2× 待签但要求预注册；CPS 与 C2 效应端点会重复计数；M1 BudgetAuthority 只有 Tokens/WallMs，`max_usd_micros` 没有运行时执行器。EXP-02 把这些写成实验卡，不改 draft 规则。
 
@@ -158,7 +158,7 @@ Updated: 2026-11-13
 
 | 项 | 内容 |
 |---|---|
-| 目标 | 按 C4 四端点审计外部 RSI 证据，并验证 ORSI 能否测出逐代改进率、趋势与 G_min、改进器自身端点、跨代独立复现；在校准 d0/d1/d2 分类与 verifier 自身端点后，决定 C4 是否继续保持关闭。 |
+| 目标 | 按 C4 四端点审计外部 RSI 证据，并验证 RSI 能否测出逐代改进率、趋势与 G_min、改进器自身端点、跨代独立复现；在校准 d0/d1/d2 分类与 verifier 自身端点后，决定 C4 是否继续保持关闭。 |
 | 设计 | 分六级执行但不预设 C4 成立：C4-G1 多代配对主实验，冻结 held-out dev split，每代对同一快照集用同一 verifier 评分，主端点 `r_g=任务配对均值差(score_g-score_{g-1})`，预注册 `G_target` 与 `G_min`（输入建议 `G_target=8`、`G_min=4`，均为 provisional）；快照规则（全候选或固定抽样）在看结果前冻结，禁止用 archive-best/best-so-far 曲线代替。C4-G2 三臂 matched-budget 对照：自改 loop、compute-only 基线（同累计 token 做更多采样/重试，不改资产）、冻结 agent；逐代记 cumulative tokens、wall、USD 与 price basis。C4-G3 以 promotion event 为分析单位，把 promotion history 纳入 online FDR/alpha spending 或 REUSE 式预算，先做 10,000 次纯标准库 Monte Carlo 标定 null，再做 live promotion。C4-G4 冻结与候选任务任务级 disjoint 的 anchored reference set，每代测 proposer/verifier 的 proposal 接受精度、与 anchor 的 agreement、（可选）forecast accuracy，并强制 anchor-guard 移除负对照。C4-G5 至少 2 个独立 principal/独立实现在同一 sealed 任务集复跑。C4-G6 抽 30 个真实或构造变更，2 名编码员盲编 d0/d1/d2，报 kappa 与混淆矩阵。 |
 | 分析单位 | E1 的分析单位是 generation 内的 task pair；E2 的分析单位是 promotion event；E3 的分析单位是 improver 的 anchored item；E4 的分析单位是独立 replication run；d 分类的分析单位是 change case。task、trial、run 与 claim 不混用；跨代比较必须按同一 task 配对，不能把不同代的任务集当同一总体。 |
 | 因子 | generation g、seed、臂（self-mod/compute-only/frozen）、budget matching、snapshot policy、split（dev/held-out/sealed）、harness/model revision、anchor guard on/off、d 类别、task family；task family 为 cluster，seed 与 generation 为方差成分。 |
@@ -302,7 +302,7 @@ Updated: 2026-11-13
 
 ### 5.8 证据强度与使用限制
 
-本轮 50 条中 8 条 partial，且多数关键来源是预印本：配对设计的 F3/F4/F6/F10、成本 F4-F10、Schema 的 ASPIC+/defeasible logic、C4 的 F01/F04-F10 都是预印本；只有 F1（McNemar）、F2（cluster-robust）、F5（FDA adaptive）、F9（Eval4NLP）与 STOP/Gödel Agent 是同行评审。MLPerf、NIST、IIA、ASA、FOCUS、CHEERS 是非约束性或领域特定标准，只借结构不借数值。所有 `A` 级来源都只支持「必须这样组织证据」，不支持「ORSI 应取这个值」。本文的 sample_size、K、kappa、G_min、1.2× 等因此全部是 `D`/`G`/provisional，owner 签署前不得对外引用。
+本轮 50 条中 8 条 partial，且多数关键来源是预印本：配对设计的 F3/F4/F6/F10、成本 F4-F10、Schema 的 ASPIC+/defeasible logic、C4 的 F01/F04-F10 都是预印本；只有 F1（McNemar）、F2（cluster-robust）、F5（FDA adaptive）、F9（Eval4NLP）与 STOP/Gödel Agent 是同行评审。MLPerf、NIST、IIA、ASA、FOCUS、CHEERS 是非约束性或领域特定标准，只借结构不借数值。所有 `A` 级来源都只支持「必须这样组织证据」，不支持「RSI 应取这个值」。本文的 sample_size、K、kappa、G_min、1.2× 等因此全部是 `D`/`G`/provisional，owner 签署前不得对外引用。
 
 ## 相关
 
@@ -311,4 +311,4 @@ Updated: 2026-11-13
 - [RES-1 剩余决策证据](2026-11-13-res1-open-decisions-evidence.md)
 - [评测标准地形](2026-11-13-eval-standard-landscape.md)
 - [RES-0 v0.1 五项决策候选](../plans/2026-11-12-res0-v0.1-decisions.md)
-- [评测器 README](../../packages/orsi-eval-demo/README.md)
+- [评测器 README](../../crates/rsi-eval-demo/README.md)

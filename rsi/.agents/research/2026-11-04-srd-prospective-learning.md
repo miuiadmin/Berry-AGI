@@ -1,10 +1,10 @@
-# SRD 与前瞻学习：事后经验转事前预见的证据与 ORSI 边界
+# SRD 与前瞻学习：事后经验转事前预见的证据与 RSI 边界
 
 Type: survey
 Status: current
 Updated: 2026-11-04
 
-一句话说明：拆解 Self-Retrospection Distillation（SRD）如何把交互后的轨迹经验蒸馏为交互前的前瞻预测，核对论文与代码证据，并判定它对 ORSI 的 RSI 闭环哪些机制可迁移、哪些必须拒绝。
+一句话说明：拆解 Self-Retrospection Distillation（SRD）如何把交互后的轨迹经验蒸馏为交互前的前瞻预测，核对论文与代码证据，并判定它对 RSI 的 RSI 闭环哪些机制可迁移、哪些必须拒绝。
 
 ## 0. 结论摘要
 
@@ -14,7 +14,7 @@ Updated: 2026-11-04
 - 最有说服力的场景是奖励静默区：跨模型规模有 37% 到 98% 的 rollout 组奖励一致；2B 设置中 98% 组全失败，纯 RLVR 训练成功率 0.0%，同 rollout 预算加入 SRD 后训练成功率为 60.6%。
 - Pitfall 通道是主配置；Knowledge 通道在消融中基本冗余，叠加后可能回退且更耗时。论文没有证明“知识型前瞻”普遍有用。
 - 推理时显式生成前瞻的收益很小，且可能把错误预测条件化到整个 episode；这与训练时前瞻是两件事，不能混用。
-- 对 ORSI 的裁决：**不实现 SRD，不做模型训练，不新增推理时前瞻步骤**。可迁移的是问题意识与诊断口径：事后轨迹是一等信号、Pitfall 优先、教训必须受预算与执行契约约束、评测要报告 uniform group 与 discordant pair；这些目前只作为候选，SRD 研究不因此改 M1/M2/M3 规格。
+- 对 RSI 的裁决：**不实现 SRD，不做模型训练，不新增推理时前瞻步骤**。可迁移的是问题意识与诊断口径：事后轨迹是一等信号、Pitfall 优先、教训必须受预算与执行契约约束、评测要报告 uniform group 与 discordant pair；这些目前只作为候选，SRD 研究不因此改 M1/M2/M3 规格。
 - 证据等级：论文数字是 paper-reported；仓库与代码结构是 code-confirmed；没有独立复现、没有种子与置信区间、没有 35B 的正文结果表，文章是 secondary。
 
 ## 1. 材料与身份
@@ -48,7 +48,7 @@ A(τ_i) = (r_i - mean(r)) / std(r) = 0
 - 随策略增强，全零组从 98.0% 降到 13.4%，全一组从 0.0% 升到 27.9%；盲区从失败饱和转向成功饱和。
 - 2B 设置中 98% 组全失败；纯 RLVR 训练成功率 0.0%，同 rollout 预算加入 SRD 后训练成功率 60.6%。
 
-这些数字说明的是 **训练信号** 问题，不是评测准确率。ORSI 的 10 条任务池也会遇到类似现象：某条任务在所有 trial 上全过或全败时，它对 A/B 对比没有区分力；但 ORSI 的应对应是任务分层、flip rate、discordant pair 与 coverage，而不是引入 RL 训练。两者的共同点只是“均匀组不提供对比信号”，不是方法可直接移植。
+这些数字说明的是 **训练信号** 问题，不是评测准确率。RSI 的 10 条任务池也会遇到类似现象：某条任务在所有 trial 上全过或全败时，它对 A/B 对比没有区分力；但 RSI 的应对应是任务分层、flip rate、discordant pair 与 coverage，而不是引入 RL 训练。两者的共同点只是“均匀组不提供对比信号”，不是方法可直接移植。
 
 ## 3. 方法：prospective learning 与 SRD
 
@@ -161,7 +161,7 @@ SRD 的前瞻只作为训练目标，推理时不需要显式生成。论文的 
 
 RQ5 的四个 checkpoint 中只有一个提升 5.00pp，其余约为 2、3、11 个 rollout（共 800），基本无变化；F.3 的错误归因案例说明，推理时前瞻一旦说错，会条件化后续所有动作。作者的解释是：训练时错误前瞻可以被后续更新纠正，推理时不能。
 
-这个结论对 ORSI 很重要：不要把“训练时前瞻有效”误读成“推理时先让 Agent 预测陷阱有效”。两者是不同干预，后者需要单独 A/B。
+这个结论对 RSI 很重要：不要把“训练时前瞻有效”误读成“推理时先让 Agent 预测陷阱有效”。两者是不同干预，后者需要单独 A/B。
 
 ## 5. 证据等级与红队
 
@@ -173,7 +173,7 @@ RQ5 的四个 checkpoint 中只有一个提升 5.00pp，其余约为 2、3、11 
 | SRD 目标、Knowledge/Pitfall、λ=0.01、10 任务与主要数字 | arXiv 2610.08077 正文与附录 | paper-reported；未独立复现 |
 | 仓库存在、Apache-2.0、入口脚本、Qwen3.5 规模 | GitHub 仓库元数据与 README | code-confirmed |
 | `sdpo.py` 的 skill-KD 分支、JSD、top-k、EMA teacher | 仓库源码静态阅读 | code-confirmed；不等于论文表格复现 |
-| 论文数字可直接用于 ORSI 效果声明 | 无 | 不成立；ORSI 未跑该训练 |
+| 论文数字可直接用于 RSI 效果声明 | 无 | 不成立；RSI 未跑该训练 |
 
 ### 5.2 红队条目
 
@@ -182,8 +182,8 @@ RQ5 的四个 checkpoint 中只有一个提升 5.00pp，其余约为 2、3、11 
 - **Knowledge 通道的证据不利。** 在 Pitfall 上叠加 Knowledge 基本无收益，4B AMO 下降约 4pp，9B AIME26 低于无 SRD；且更耗时。论文自己选择 Pitfall-only，说明“知识型前瞻”不是稳定增益。
 - **λ 不是越大越好。** 聚合列几乎持平，领域间此消彼长；λ=0.01 是平衡选择，不是最优。把它当成“SRD 权重 0.01 普适”是误读。
 - **推理时前瞻收益很小且可能有害。** RQ5 四个 checkpoint 只有一个 +5.00pp，其余基本无变化；F.3 的错误归因会把整个 episode 条件化到错误方向。训练时前瞻不能外推为推理时步骤。
-- **教师有金标与错误标注，学生没有。** 教师看到 `τ, y*, ε`，学生只看题目；这是一种特权信息蒸馏。ORSI 在运行时可用的后见信息通常没有金标，不能假设同样有效。
-- **F.3 的 hindsight 也会过度概括。** 第一条 hindsight 建议“遍历所有容器”，在 8 步预算下不可能；说明即使有后见信息，教训也必须受预算与执行契约约束。这对 ORSI 的 Diagnosis/Experience 是直接警告，不是采纳理由。
+- **教师有金标与错误标注，学生没有。** 教师看到 `τ, y*, ε`，学生只看题目；这是一种特权信息蒸馏。RSI 在运行时可用的后见信息通常没有金标，不能假设同样有效。
+- **F.3 的 hindsight 也会过度概括。** 第一条 hindsight 建议“遍历所有容器”，在 8 步预算下不可能；说明即使有后见信息，教训也必须受预算与执行契约约束。这对 RSI 的 Diagnosis/Experience 是直接警告，不是采纳理由。
 - **29.9% 是词法代理，不是正确率。** “hindsight-only 29.9%”只说明前瞻提到了接口信息，不说明建议正确或可执行；论文没有盲人标注。
 - **论文没有独立 Limitations 小节。** 抓取到的正文在 F.4 后截断；35B 专项表、完整 RQ 表、训练稳定性、伦理声明未出现在可见文本。不能把“没看到”当成“没有”。
 - **基准污染未审计。** AIME、LiveCodeBench、HotpotQA 等公开基准存在训练数据重叠与污染风险；论文使用 held-out 与格式/OOD 偏移测试，但没有做 8-gram/canary 污染审计。
@@ -193,25 +193,25 @@ RQ5 的四个 checkpoint 中只有一个提升 5.00pp，其余约为 2、3、11 
 
 ### 5.3 什么会推翻本文的裁决
 
-- 独立实验室在 ORSI 式 runtime 上复现“检索 pitfall 文本”带来的 pass^k 增益，且无有害条件化；这会支持 E-SRD-1，而不是 SRD 训练。
-- 多 seed、预注册的复现显示 24.2pp 不是噪声，且增益在 coding-agent 任务上成立；这会提高论文的证据等级，但仍不改变 ORSI 不做模型训练的边界。
-- 证明文本级 foresight 与权重级 foresight 在 ORSI 任务上等价；这会挑战“不可迁移”的判断，但需要机制级证据，不是平均分。
+- 独立实验室在 RSI 式 runtime 上复现“检索 pitfall 文本”带来的 pass^k 增益，且无有害条件化；这会支持 E-SRD-1，而不是 SRD 训练。
+- 多 seed、预注册的复现显示 24.2pp 不是噪声，且增益在 coding-agent 任务上成立；这会提高论文的证据等级，但仍不改变 RSI 不做模型训练的边界。
+- 证明文本级 foresight 与权重级 foresight 在 RSI 任务上等价；这会挑战“不可迁移”的判断，但需要机制级证据，不是平均分。
 
-## 6. 与 ORSI 的关系
+## 6. 与 RSI 的关系
 
 ### 6.1 范围边界
 
-ORSI 的产品边界明确写着“不做模型训练、权重与推理服务”。SRD 是 **权重级训练方法**：它改变策略参数，使模型在交互前的前瞻分布靠近后见教师。ORSI 的 M3 是 runtime/asset 闭环：FailureCase、Diagnosis、Proposal、EvalContract、Attribution、Gate、Apply、Monitor、Consolidate、Rollback，改的是资产与配置，不是权重。
+RSI 的产品边界明确写着“不做模型训练、权重与推理服务”。SRD 是 **权重级训练方法**：它改变策略参数，使模型在交互前的前瞻分布靠近后见教师。RSI 的 M3 是 runtime/asset 闭环：FailureCase、Diagnosis、Proposal、EvalContract、Attribution、Gate、Apply、Monitor、Consolidate、Rollback，改的是资产与配置，不是权重。
 
 因此：
 
-- 直接实现 SRD 会越过 ORSI 的产品边界，也会把“模型能力提升”与“Agent runtime 的 RSI 效果”混为一谈。
+- 直接实现 SRD 会越过 RSI 的产品边界，也会把“模型能力提升”与“Agent runtime 的 RSI 效果”混为一谈。
 - 把 SRD 的“前瞻”存成一段文本再检索，不是同一个机制；文本检索的效果需要独立实验，不能借用论文的 24.2pp。
-- ORSI 的 M3 不应新增 `ForesightRecord` 或“推理前预测陷阱”步骤；这会增加一个未被验证的推理阶段，且论文的 RQ5 已给出负面信号。
+- RSI 的 M3 不应新增 `ForesightRecord` 或“推理前预测陷阱”步骤；这会增加一个未被验证的推理阶段，且论文的 RQ5 已给出负面信号。
 
 ### 6.2 可迁移的设计原则
 
-| 原则 | 论文证据 | ORSI 对应 | 本轮状态 |
+| 原则 | 论文证据 | RSI 对应 | 本轮状态 |
 |---|---|---|---|
 | 事后轨迹是一等学习信号，不只看标量结果 | 全失败/全成功组仍可提供 Knowledge/Pitfall 监督 | FailureCase/Diagnosis 已把失败轨迹当证据；不需要新对象 | 保持 |
 | Pitfall 优先于泛化 Knowledge | Pitfall-only 更稳、更省；Knowledge 冗余且可能回退 | ExperienceRecord 已有 `polarity` 与 `conditions/contraindications`；负经验准入仍从严 | 保持，不新增对象 |
@@ -219,7 +219,7 @@ ORSI 的产品边界明确写着“不做模型训练、权重与推理服务”
 | 训练时前瞻不等于推理时前瞻 | RQ5 显式前瞻基本无收益；F.3 错误条件化 | 不新增推理时前瞻步骤；检索已验证经验是另一条待测路径 | 拒绝推理时前瞻 |
 | 评测要报告均匀组与不一致对 | 37%-98% 组奖励一致；均匀组不提供对比 | EvalReport 候选增加 `uniform_group_rate` 与 `discordant_pairs` | 候选，未改规格 |
 
-### 6.3 ORSI 对象映射
+### 6.3 RSI 对象映射
 
 - `ExperienceRecord`：已有 `cue`、`lesson`、`evidence_refs`、`counterevidence_refs`、`scope`、`owner`、`conditions/contraindications`、`polarity`、`authority`、`content_hash`。Pitfall/Knowledge 可以映射为 `polarity` 与 `conditions` 的组合，不需要新对象。
 - `Diagnosis`：已有 `category/secondary`、`fault_domain`、`mechanism`、`causal_role`、`evidence_refs(E0-E4)`、`missing_data`、四轴 confidence、`disposition`。`execution_contract` 是候选 `fault_domain` 值；它描述“题面无法推断、只能从动作反馈发现的接口/携带/预算约束”。
@@ -241,15 +241,15 @@ ORSI 的产品边界明确写着“不做模型训练、权重与推理服务”
 
 ### 6.4 不可迁移或不应采用
 
-- 模型训练、权重更新、RLVR/GRPO/OPSD/RLSD 的算法实现；这些不在 ORSI 范围。
-- 把论文的 24.2pp、37%-98%、60.6% 当作 ORSI runtime 的效果证据；它们是训练设置下的数字。
+- 模型训练、权重更新、RLVR/GRPO/OPSD/RLSD 的算法实现；这些不在 RSI 范围。
+- 把论文的 24.2pp、37%-98%、60.6% 当作 RSI runtime 的效果证据；它们是训练设置下的数字。
 - 推理时让模型先生成 Knowledge/Pitfall 再执行任务；RQ5 与 F.3 给出负面信号。
-- 因为失败轨迹可蒸馏，就放宽 ORSI 的负经验准入；论文的教师有金标与多种失败样本，ORSI 运行时通常没有。
+- 因为失败轨迹可蒸馏，就放宽 RSI 的负经验准入；论文的教师有金标与多种失败样本，RSI 运行时通常没有。
 - 把 `ForesightRecord` 加进 M3 schema；它会与 `ExperienceRecord` 重复，并把权重级机制误表示为文本资产。
 
 ## 7. 可证伪实验建议
 
-这些实验只属于 ORSI 的 P1 方向性范围，不产生 EffectClaim，不做模型训练。
+这些实验只属于 RSI 的 P1 方向性范围，不产生 EffectClaim，不做模型训练。
 
 | 实验 | 问题 | 设计 | 通过或停止 |
 |---|---|---|---|
@@ -259,16 +259,16 @@ ORSI 的产品边界明确写着“不做模型训练、权重与推理服务”
 | E-SRD-4 | 10 条池是否有足够对比信号 | 对现有 run 计算每任务 all-pass/all-fail 与 discordant pairs | 若超过 60% 任务均匀，池不合格，先换任务 |
 
 - 所有实验必须先写预注册的通过/停止条件、任务池 digest、预算与判分规则。
-- 不允许用 replay 增 n，不允许用 10 条池写统计显著，不允许把 SRD 论文数字当 ORSI 基线。
-- 若 E-SRD-1 与 E-SRD-2 都失败，ORSI 的 Experience 检索仍可保留“诊断/审计”用途，但不得声称行为提升。
+- 不允许用 replay 增 n，不允许用 10 条池写统计显著，不允许把 SRD 论文数字当 RSI 基线。
+- 若 E-SRD-1 与 E-SRD-2 都失败，RSI 的 Experience 检索仍可保留“诊断/审计”用途，但不得声称行为提升。
 
-## 8. 对 ORSI 的裁决
+## 8. 对 RSI 的裁决
 
 - M1/M2/M3/M4 均不实现 SRD；不引入模型训练、权重更新或 RLVR/GRPO/OPSD/RLSD。
 - 不新增推理时“先预测 Knowledge/Pitfall 再执行”的步骤；若未来要做，必须先有 E-SRD-1 的正结果。
 - 不新增 `ForesightRecord`；Pitfall/Knowledge 由 `ExperienceRecord` 的 `polarity`、`conditions/contraindications` 与 `evidence_refs` 承载。
 - `budget_context`、`execution_contract`、`uniform_group_rate`、`discordant_pairs` 只作为候选规格更新；本文不因 SRD 改 M2/M3 契约，等实验或下一轮 spec 修订。
-- 本文不改变 ORSI 的 P0 顺序（M0 → M1 → M2 → M3）、M2 的 10 条池或 M3 的 M3a/M3b 边界。
+- 本文不改变 RSI 的 P0 顺序（M0 → M1 → M2 → M3）、M2 的 10 条池或 M3 的 M3a/M3b 边界。
 - 如果未来把 SRD 作为研究参考，最合适的位置是 M4 的跨宿主/训练研究，而不是 M3 的本地 RSI 闭环。
 
 ## 9. 证据与出处
@@ -280,15 +280,15 @@ ORSI 的产品边界明确写着“不做模型训练、权重与推理服务”
 | 方法公式、Knowledge/Pitfall、λ、消融、机制分析 | arXiv HTML 正文与附录 | paper-reported |
 | 仓库、许可证、入口、依赖与规模 | [SalesforceAIResearch/SRD](https://github.com/SalesforceAIResearch/SRD) | code-confirmed |
 | `sdpo.py` 的 skill-KD 分支、JSD、top-k、EMA teacher | [examples/SRD/sdpo.py](https://raw.githubusercontent.com/SalesforceAIResearch/SRD/main/examples/SRD/sdpo.py) | code-confirmed |
-| ORSI 不做模型训练、M3 对象与边界 | [README](../../README.md)、[M3 规格](../plans/2026-11-04-m3-rsi-loop-implementation.md) | ORSI 文档 |
-| 评测的 uniform/flip/coverage 口径 | [评测与基准设计](2026-11-03-evaluation-benchmark-design.md) | ORSI 文档 |
-| Experience 的 polarity/准入规则 | [经验、技能与负迁移](2026-11-03-skill-experience-lifecycle.md) | ORSI 文档 |
+| RSI 不做模型训练、M3 对象与边界 | [README](../../README.md)、[M3 规格](../plans/2026-11-04-m3-rsi-loop-implementation.md) | RSI 文档 |
+| 评测的 uniform/flip/coverage 口径 | [评测与基准设计](2026-11-03-evaluation-benchmark-design.md) | RSI 文档 |
+| Experience 的 polarity/准入规则 | [经验、技能与负迁移](2026-11-03-skill-experience-lifecycle.md) | RSI 文档 |
 
 ## 10. 适用边界
 
 - 本文只覆盖一篇论文、一个代码仓库与一篇公众号摘要；没有独立复现、没有多 seed、没有跨模型家族验证。
-- 论文是训练时方法，不是 Agent runtime；ORSI 的 RSI 闭环是资产/配置层，两者的效果不可直接互换。
+- 论文是训练时方法，不是 Agent runtime；RSI 的 RSI 闭环是资产/配置层，两者的效果不可直接互换。
 - 论文的 10 个任务、Qwen3.5 4B/9B、8×H200 与 avg@8 是其适用边界；35B-A3B 只在 README 出现，未在抓取到的正文结果表中确认。
 - 文章标题的“Agent 自进化”是二次框架；本文只按论文证据讨论，不把它扩展为 runtime 自我修改或跨宿主迁移。
-- 本文不构成对 SRD 的否定；它只否定“把 SRD 直接移植进 ORSI M1-M3”的路线。SRD 作为训练方法在其设置内是强结果，值得在 M4 或独立研究中继续跟踪。
+- 本文不构成对 SRD 的否定；它只否定“把 SRD 直接移植进 RSI M1-M3”的路线。SRD 作为训练方法在其设置内是强结果，值得在 M4 或独立研究中继续跟踪。
 - 参考仓库许可证是 Apache-2.0；论文、数据与模型权重可能有独立条款，本文只引用机制与公开数字，不复制代码或数据。

@@ -8,9 +8,9 @@ Status: implemented — 在 `$defs/canonical_claim` 与 `$defs/canonical_budget`
 
 ## Decision
 
-- 在 `packages/orsi-eval-demo/schemas/res1-claim-1.schema.json` 的 `$defs/canonical_claim.properties` 新增 `loop_id`、`intervention_id`、`loop_context_digest`、`feedback_from_claim_ids`、`iteration_outcome`、`condition_binding`，在 `$defs/canonical_budget.properties` 新增 `run_count`、`seeds`、`seed_namespace`；九个字段全部可选，都不进 active 根 `required`。
-- 九个字段与 `$defs/iteration_outcome`、`$defs/condition_binding` 都标 `x-orsi-status: pending_m2`。状态词表保持六值；报告 RD-04 提议的第七值 `pending_m3` 未签，因此不进入 schema 与测试常量，M2/M3 ADR 归属只写在系统级 profile §3 的 disposition 表里。新增闭合 `$defs/iteration_outcome`（`outcome` 六值，`reason`/`hypothesis`/`superseded_by` 可选）与 `$defs/condition_binding`（`condition_digest` 必填，`base_model`/`post_training_condition` 可选）。`condition_binding` 只存 digest 视图与后训练条件，不复制 `model_id`/`model_revision`/`tokenizer_profile_hash`/`price_version`，这些字段的唯一家仍是 `$defs/design` 与 `context.model_binding`。
-- 新增两份 fixture。`packages/orsi-eval-demo/tests/fixtures/res1_claim_system_v0.json` 保留 active 根的 budget 旧值（布尔 `design_match`、`usage_match: known`），只证明新增字段不改变 `request_digest`，是 checker-neutral fixture；`packages/orsi-eval-demo/tests/fixtures/res1_claim_canonical_loop_v1.json` 使用 canonical 预算枚举（`design_match: not_checked`、`usage_match: not_checked`）并补 `base_model`，用于 canonical target 的结构与枚举断言，active 根 checker 会拒绝它。两份 fixture 顶层都是 18 键、budget 都是 5 键。
+- 在 `crates/rsi-eval-demo/schemas/res1-claim-1.schema.json` 的 `$defs/canonical_claim.properties` 新增 `loop_id`、`intervention_id`、`loop_context_digest`、`feedback_from_claim_ids`、`iteration_outcome`、`condition_binding`，在 `$defs/canonical_budget.properties` 新增 `run_count`、`seeds`、`seed_namespace`；九个字段全部可选，都不进 active 根 `required`。
+- 九个字段与 `$defs/iteration_outcome`、`$defs/condition_binding` 都标 `x-rsi-status: pending_m2`。状态词表保持六值；报告 RD-04 提议的第七值 `pending_m3` 未签，因此不进入 schema 与测试常量，M2/M3 ADR 归属只写在系统级 profile §3 的 disposition 表里。新增闭合 `$defs/iteration_outcome`（`outcome` 六值，`reason`/`hypothesis`/`superseded_by` 可选）与 `$defs/condition_binding`（`condition_digest` 必填，`base_model`/`post_training_condition` 可选）。`condition_binding` 只存 digest 视图与后训练条件，不复制 `model_id`/`model_revision`/`tokenizer_profile_hash`/`price_version`，这些字段的唯一家仍是 `$defs/design` 与 `context.model_binding`。
+- 新增两份 fixture。`crates/rsi-eval-demo/tests/fixtures/res1_claim_system_v0.json` 保留 active 根的 budget 旧值（布尔 `design_match`、`usage_match: known`），只证明新增字段不改变 `request_digest`，是 checker-neutral fixture；`crates/rsi-eval-demo/tests/fixtures/res1_claim_canonical_loop_v1.json` 使用 canonical 预算枚举（`design_match: not_checked`、`usage_match: not_checked`）并补 `base_model`，用于 canonical target 的结构与枚举断言，active 根 checker 会拒绝它。两份 fixture 顶层都是 18 键、budget 都是 5 键。
 - `tests/res1_schema.rs` 新增六个结构测试：五个 `canonical_loop_*` 断言字段声明与 optional、active 根不含新字段、共享 `change`/`context` 键集不变、checker-neutral fixture 形状与 checker 中立、状态词表与 pending 标记；另加 `canonical_fixture_uses_canonical_budget_enums_and_declared_shape`，断言 canonical fixture 的 `design_match`/`usage_match` 取 canonical 枚举值且不在 active 枚举内，并断言 active checker 拒绝它。
 - `fixture_digest_is_lowercase_hex_and_ignores_schema_only_fields` 现在显式钉住 `res1_claim_v0.json` 的 `request_digest` 为 `a1e0a3fc8fb3b6637bbb11e72ab5181c515542bc3dba4ce546dabe08b0fa9e80`；fixture 值改动不能再同时通过形状测试与相对 digest 相等测试。
 - fixture 复用现有 `claim_id=res1-c1-fixture-001` 与全部已知字段；checker 忽略 schema-only 字段，因此 `valid=true`、`effective_grade=C1`、`caps` 只有 `profile -> C3`、`defeater_summary` 为默认值、`lineage.generation=0` 且 `request_digest` 与旧 fixture 相同。
@@ -36,7 +36,7 @@ Status: implemented — 在 `$defs/canonical_claim` 与 `$defs/canonical_budget`
 
 - fixture 拆成 checker-neutral 的 `res1_claim_system_v0.json` 与 canonical-valid 的 `res1_claim_canonical_loop_v1.json`；后者使用报告 §4.3 已写的文件名，报告路径不再是死链。
 - `condition_binding` 只保留 `condition_digest`、`base_model`、`post_training_condition`，不再复制 `model_revision`/`tokenizer_profile_hash`。
-- 状态词表回到六值，九个字段统一 `pending_m2`；profile §3 的 `pending_m2`（M3 ADR）与 `m2_extension` 是 disposition 分类，不是 `x-orsi-status` 值，二者在 profile §10 交叉说明。
+- 状态词表回到六值，九个字段统一 `pending_m2`；profile §3 的 `pending_m2`（M3 ADR）与 `m2_extension` 是 disposition 分类，不是 `x-rsi-status` 值，二者在 profile §10 交叉说明。
 - `res1_claim_v0.json` 的 `request_digest` 写进 `LEGACY_FIXTURE_REQUEST_DIGEST` 常量并由测试断言。
 
 ## 相关
@@ -44,9 +44,9 @@ Status: implemented — 在 `$defs/canonical_claim` 与 `$defs/canonical_budget`
 - [系统级 RSI 参考证据深挖](../../../research/2026-11-15-system-rsi-reference-deep-dive.md)
 - [系统级 RSI 的 claim 轮廓](../../../research/2026-11-15-system-level-rsi-profile.md)
 - [RES-1 设计](../../../plans/2026-11-13-res1-design.md)
-- [schema](../../../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json)
-- [system fixture（checker-neutral）](../../../../packages/orsi-eval-demo/tests/fixtures/res1_claim_system_v0.json)
-- [canonical fixture](../../../../packages/orsi-eval-demo/tests/fixtures/res1_claim_canonical_loop_v1.json)
-- [结构测试](../../../../packages/orsi-eval-demo/tests/res1_schema.rs)
+- [schema](../../../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json)
+- [system fixture（checker-neutral）](../../../../crates/rsi-eval-demo/tests/fixtures/res1_claim_system_v0.json)
+- [canonical fixture](../../../../crates/rsi-eval-demo/tests/fixtures/res1_claim_canonical_loop_v1.json)
+- [结构测试](../../../../crates/rsi-eval-demo/tests/res1_schema.rs)
 - [RES-1 claim envelope 检查器笔记](2026-11-14-res1-check-validator.md)
-- [评测器 README](../../../../packages/orsi-eval-demo/README.md)
+- [评测器 README](../../../../crates/rsi-eval-demo/README.md)

@@ -20,12 +20,12 @@ Updated: 2026-11-05
 - **network deny 只按 IP 栈证明不够**：Docker `--network none` 只创建 loopback，挂载卷上的 pathname Unix socket 仍可外泄；LX-C 的 V 单元格必须标 “IP only”，并加 UDS/seccomp/Landlock ABI 负例。gVisor/Kata/Firecracker 的文档是 vendor 文档，不是独立验证。
 - **sealed mount namespace 不是同 UID 隔离边界**：`/proc/<pid>/root`、ptrace/process_vm_readv、继承 fd、bind mount/shared propagation、key 内存读取都要进负例；通过前 sealed 只能 partial；key 在 verifier 进程不等于 key custody。
 - **测试矩阵必须可执行**：G-01/G-04..G-06 依赖 Kernel admission，不能在 M2x.1 就要求；G-10 的 epoch 必须锚定库外；G-11 nonce 只用于签发幂等，不是消费凭证；G-12 在 self_attested 下只能结构/claimed；R-03 需要 `IntentMissing` 或状态断言；所有 code/event/exit/receipt 以 `denial_codes.json` 为唯一来源。
-- **声明模型**：每个安全声明必须写 `orsi_enforced | adapter_mediated | host_native_observe_only`，并带 backend/profile/host、证据等级与 residual；没有 key custody 不写 tamper-evident，没有 verified backend 不写 Verified，没有 M2x 实现不写“已阻止副作用”。
+- **声明模型**：每个安全声明必须写 `rsi_enforced | adapter_mediated | host_native_observe_only`，并带 backend/profile/host、证据等级与 residual；没有 key custody 不写 tamper-evident，没有 verified backend 不写 Verified，没有 M2x 实现不写“已阻止副作用”。
 - 本文是候选协议与文档级事实，不是实现或实测；M2/M2x 代码不存在，所有 gate 都是待实现。
 
 ## 1. 材料与方法
 
-- ORSI：M2 规格、M3 规格、M1 规格、架构 v1、安全治理、工具运行时安全、控制面、事故响应。
+- RSI：M2 规格、M3 规格、M1 规格、架构 v1、安全治理、工具运行时安全、控制面、事故响应。
 - 参考实现：Claude/Codex/DSH/pi 的 approval/permission/sandbox 代码；只读，不运行。
 - 外部：Linux Landlock/seccomp/namespaces/cgroups/bwrap、Docker/Podman、gVisor、Firecracker、Kata、macOS Seatbelt/App Sandbox/Apple container、Windows Job Objects/AppContainer/Sandbox/containers、Vault/KMS/keychain/SPIFFE 官方文档。
 - 证据等级：`code-confirmed`、`doc-confirmed`、`reference-code-confirmed`、`paper-reported`、`vendor-claim`、`inference`、`not-found`。
@@ -64,7 +64,7 @@ Updated: 2026-11-05
 ### 3.1 资产与信任边界
 
 - 资产：用户工作区、外部副作用、secret、预算、审计事件链、sealed 数据、模型/工具凭据、宿主配置。
-- 信任边界：模型输出不可信；Adapter/插件进程不可信；工具/MCP 不可信；网络与 secret destination 不可信；宿主内部工具执行不可由 ORSI 强制；同 UID 进程不是隔离边界；Kernel 是唯一 PDP 与单 writer；人类审批是唯一授权来源。
+- 信任边界：模型输出不可信；Adapter/插件进程不可信；工具/MCP 不可信；网络与 secret destination 不可信；宿主内部工具执行不可由 RSI 强制；同 UID 进程不是隔离边界；Kernel 是唯一 PDP 与单 writer；人类审批是唯一授权来源。
 - 攻击者能力：恶意/被注入的模型输出、恶意 Adapter、伪造 host_native allow、重放/过期/跨 revision Grant、sandbox 逃逸、network 外泄、secret 落盘、sealed 读取、供应链/bundle、同 UID ptrace/process_vm_readv、root（超出 M2x）。
 - M2x 不做：完整 IR/Incident/ForensicBundle/CustodyEvent/key custody、团队 PrincipalDirectory/quorum/SoD、跨宿主分发/撤销、多租户、模型训练、root/内核攻防。
 
@@ -74,26 +74,26 @@ Updated: 2026-11-05
 
 ```text
 claim: <一句话>
-enforcement_scope: orsi_enforced | adapter_mediated | host_native_observe_only
+enforcement_scope: rsi_enforced | adapter_mediated | host_native_observe_only
 evidence: <PepReceipt / host_counter / canary / conformance report / not-run>
 backend/profile/host: <backend@version + profile_digest + host_version>
 residual: <未覆盖的同 UID/root/宿主内部/网络/DLP 等>
 ```
 
-- `orsi_enforced` 需要 Kernel/PEP 的强制 receipt 与负例；`adapter_mediated` 需要 Adapter 合同与 counter；`host_native_observe_only` 只作证据，不作授权。
+- `rsi_enforced` 需要 Kernel/PEP 的强制 receipt 与负例；`adapter_mediated` 需要 Adapter 合同与 counter；`host_native_observe_only` 只作证据，不作授权。
 - 没有 key custody 不写 `tamper-evident`/第三方可验证；没有 verified backend 不写 `Verified`；没有 live key 不写 live provider；没有 M2x 实现不写“已阻止副作用”。
 
 ### 3.3 Claim matrix（M2x.0 交付）
 
 | Claim | Scope | 证据 | 未覆盖 residual |
 |---|---|---|---|
-| Grant 单次消费 | orsi_enforced | Kernel 事务 + `approval/grant_consumed` + `(grant_id,use_index)` 唯一 + PepReceipt | 同 UID 可写 ORSI home 的进程；Kernel 被 root 攻破 |
-| 四 PEP typed denial | orsi_enforced（Adapter 介导 effect） | `policy/decided`/`security/detected` + receipt + typed code + 负例 | host-native effect；宿主内部工具；模型 provider egress |
+| Grant 单次消费 | rsi_enforced | Kernel 事务 + `approval/grant_consumed` + `(grant_id,use_index)` 唯一 + PepReceipt | 同 UID 可写 RSI home 的进程；Kernel 被 root 攻破 |
+| 四 PEP typed denial | rsi_enforced（Adapter 介导 effect） | `policy/decided`/`security/detected` + receipt + typed code + 负例 | host-native effect；宿主内部工具；模型 provider egress |
 | fd/file secret | adapter_mediated，assurance=low | `secret/leased` + ref/lease + 0600/fd 检查 | value 进入 Adapter 地址空间；同 UID 读/内存抓取 |
-| broker_egress | orsi_enforced（网络代理内） | `secret/leased` + destination allowlist + host counter | 不终止 TLS 时 host binding 只到 SNI/Host；同 UID 内存；DLP |
-| Verified sandbox | orsi_enforced（backend 内） | VerifiedCellManifest + V1-V4 + host counter + 负例 | 宿主内核/虚拟化 0-day；硬件侧信道；未测平台 |
-| network deny | orsi_enforced（IP 栈） | netns inode + `ip link` + DNS/ICMP/metadata 负例 + counter | pathname UDS on mounted volume；proxy-only 是 partial；模型 egress 另记 |
-| sealed mount/store | orsi_enforced（Linux namespace） | `mount_evidence=namespace` + `/proc/self/ns/mnt` + ENOENT + nonce + key 位置 | 同 UID `/proc/<pid>/root`、ptrace、继承 fd、bind propagation、key 内存；VM 边界另记 |
+| broker_egress | rsi_enforced（网络代理内） | `secret/leased` + destination allowlist + host counter | 不终止 TLS 时 host binding 只到 SNI/Host；同 UID 内存；DLP |
+| Verified sandbox | rsi_enforced（backend 内） | VerifiedCellManifest + V1-V4 + host counter + 负例 | 宿主内核/虚拟化 0-day；硬件侧信道；未测平台 |
+| network deny | rsi_enforced（IP 栈） | netns inode + `ip link` + DNS/ICMP/metadata 负例 + counter | pathname UDS on mounted volume；proxy-only 是 partial；模型 egress 另记 |
+| sealed mount/store | rsi_enforced（Linux namespace） | `mount_evidence=namespace` + `/proc/self/ns/mnt` + ENOENT + nonce + key 位置 | 同 UID `/proc/<pid>/root`、ptrace、继承 fd、bind propagation、key 内存；VM 边界另记 |
 | host_native allow | host_native_observe_only | 宿主证据 + counter/canary | 伪造、无签名、宿主默认 allow；不能作 Grant |
 | 输出边界（prompt/argv/log/CAS/telemetry/error） | detection-only（canary/scrub） | zero-hit 检测 + 事件 | 不是阻止；不写 typed denial；不声称 6 sink 强制 |
 
@@ -207,7 +207,7 @@ SecretRef 可持久化；SecretGrant 是使用许可；SecretLease 是一次调�
 - `EvalExecutionProfile`（image_digest、network=none、read_only_base+writable_overlay、tests_mount=verify_only、credentials=none、enforcement、denial_receipt_schema）。
 - `AdapterSandboxProfile`（env_allowlist、fd_allowlist、stderr_limit_bytes、process_group、network、secret_injection_mode、profile_digest）。
 - I0 进程内、I1 同世界 OS、I2 容器/命名空间、I3 microVM/远程；A2/A3 在 backend 不可用时一律 deny；DirectProcess/None 不得承载模型生成代码。
-- GrantV2 默认只绑定 **一个** `isolation_profile_digest`；若需要 adapter/tool 绑定，单列 `adapter_profile_digest`/`tool_descriptor_digest`。`composite_profile_digest` 只有在三个 profile 都存在、缺失值编码与域分隔（`orsi.profile.composite.v1`）冻结后才可用；仓库没有 `tool_profile_digest` 对象，不能凭空造。
+- GrantV2 默认只绑定 **一个** `isolation_profile_digest`；若需要 adapter/tool 绑定，单列 `adapter_profile_digest`/`tool_descriptor_digest`。`composite_profile_digest` 只有在三个 profile 都存在、缺失值编码与域分隔（`rsi.profile.composite.v1`）冻结后才可用；仓库没有 `tool_profile_digest` 对象，不能凭空造。
 
 ### 7.2 Verified 定义与 VerifiedCellManifest
 
@@ -356,13 +356,13 @@ Verified 是 backend × profile × host version × 命名负例集的四元组�
 - 成本：Linux runner 为主；记录 p50/p95 启动、每 run 额外开销、峰值 RSS、镜像拉取与 41/51 runs 总墙钟；hosted CI 的嵌套虚拟化不保证，Firecracker/Kata 只自托管。
 - Vendor 性能数字（Firecracker、Kata、gVisor）只作参考，不作验收。
 
-## 10. ORSI 映射与里程碑
+## 10. RSI 映射与里程碑
 
 ### 10.1 分层与文档归属
 
 - M2x 属于 Harness 的强制执行层，不新增产品层。阶段映射：M0 内核（已实现，161 项 2026-11-05 复跑通过）；M1 单 Agent runtime（计划）；M2a 协议与仪器（计划）；M2x 强制执行（本候选）；M3a plumbing（可在 M2-protocol 后开始）；M3b 真实闭环（依赖 M2-full + M2x，且还需 P2/confirmation 证据）；M4 多宿主/分发/IR/key custody。
 - M2x 自己的 spec 尚不存在；候选应新建 `.agents/plans/<date>-m2x-enforcement-implementation.md`，同批写 scope-change note、更新架构 v1 §14、M3 依赖矩阵，并修正 M1 计划中“12 类逃逸/6 sink/Verified 是 M2 门槛”的旧句。
-- 现有 note `notes/proposed/architecture/2026-11-04-m2-foundation-decisions.md` 只处理 schema v3 与 ORSI-CANON-1，不含 M2x。
+- 现有 note `notes/proposed/architecture/2026-11-04-m2-foundation-decisions.md` 只处理 schema v3 与 RSI-CANON-1，不含 M2x。
 - M3 已有 M2x 依赖矩阵（M3:13,29,160,167），不是没有；M2x.0 要按六项骨架更新，而不是从零新建。M1:30 已写“Grant 消费、Verified sandbox 归 M2x 或 M4”，但 M1:16/281/373/400/425 仍把 12 类逃逸/6 sink/Verified 写成 M2 门槛，M1 内部冲突需同批修正。G-M6a 与 G-M14 是 eval container 与 general adapter 的 scope 区分，不必然是冲突；M2x.0 要写清两个 backend 集合。SECRET_* 在 M2:646，Secret* registry 在 663-710，不是 775。
 - 没有 M2x 实现，不写“已阻止副作用”；没有 key custody 不写 tamper-evident；没有 verified backend 不写 Verified；没有 live key 不写 live provider。
 
@@ -445,13 +445,13 @@ Verified 是 backend × profile × host version × 命名负例集的四元组�
 
 | 结论或事实 | 主要来源 | 证据等级 |
 |---|---|---|
-| M2a/M2x 分界、M2x 六项、G-M8/G-M11-G-M14 | `.agents/plans/2026-11-04-m2-host-eval-implementation.md:9-35,252-262,484-500,545-549,573-578,613-659,663-710,735-758,814-826,830-845,901,917-918,946,950-957,991` | ORSI plan |
-| M3b 依赖 M2x、M1/M3 旧门槛冲突 | `.agents/plans/2026-11-04-m3-rsi-loop-implementation.md:13-14,29,160,167`；`.agents/plans/2026-11-03-m1-runtime-implementation.md:16,30,281,373,400,425,513,547` | ORSI plan |
-| 架构 v1 M2/M4 边界 | `.agents/plans/2026-11-01-orsi-architecture-v1.md:253-258` | ORSI plan |
-| 单 PDP、四/八 PEP、SecretBroker、key custody、同 UID residual | `.agents/research/2026-11-03-security-governance.md:101,105,107,111,115,117,128,138,149,173,176-178` | ORSI research |
-| 工具运行时 effect_class、external_send/credential_use deny、同 UID | `.agents/research/2026-11-02-tool-runtime-security.md:120,122,124,128,132,134,142,156,169` | ORSI research |
-| ApprovalRequest/Decision/Grant、displayed_action_digest、daemon | `.agents/research/2026-11-02-control-plane-surfaces.md:101-103` | ORSI research |
-| Incident/撤销/审计边界 | `.agents/research/2026-11-03-incident-response-audit.md:173,233` | ORSI research |
+| M2a/M2x 分界、M2x 六项、G-M8/G-M11-G-M14 | `.agents/plans/2026-11-04-m2-host-eval-implementation.md:9-35,252-262,484-500,545-549,573-578,613-659,663-710,735-758,814-826,830-845,901,917-918,946,950-957,991` | RSI plan |
+| M3b 依赖 M2x、M1/M3 旧门槛冲突 | `.agents/plans/2026-11-04-m3-rsi-loop-implementation.md:13-14,29,160,167`；`.agents/plans/2026-11-03-m1-runtime-implementation.md:16,30,281,373,400,425,513,547` | RSI plan |
+| 架构 v1 M2/M4 边界 | `.agents/plans/2026-11-01-rsi-architecture-v1.md:253-258` | RSI plan |
+| 单 PDP、四/八 PEP、SecretBroker、key custody、同 UID residual | `.agents/research/2026-11-03-security-governance.md:101,105,107,111,115,117,128,138,149,173,176-178` | RSI research |
+| 工具运行时 effect_class、external_send/credential_use deny、同 UID | `.agents/research/2026-11-02-tool-runtime-security.md:120,122,124,128,132,134,142,156,169` | RSI research |
+| ApprovalRequest/Decision/Grant、displayed_action_digest、daemon | `.agents/research/2026-11-02-control-plane-surfaces.md:101-103` | RSI research |
+| Incident/撤销/审计边界 | `.agents/research/2026-11-03-incident-response-audit.md:173,233` | RSI research |
 | Landlock ABI/限制 | [Landlock](https://docs.kernel.org/userspace-api/landlock.html)、[landlock_create_ruleset(2)](https://man7.org/linux/man-pages/man2/landlock_create_ruleset.2.html) | doc-confirmed；本地未验证 ABI |
 | seccomp-bpf、不能按路径/主机过滤 | [seccomp](https://docs.kernel.org/userspace-api/seccomp_filter.html)、[seccomp(2)](https://man7.org/linux/man-pages/man2/seccomp.2.html) | doc-confirmed |
 | user/mount/pid/net namespaces、mount_setattr | [user_namespaces(7)](https://man7.org/linux/man-pages/man7/user_namespaces.7.html)、[pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html)、[network_namespaces(7)](https://man7.org/linux/man-pages/man7/network_namespaces.7.html)、[mount_setattr(2)](https://man7.org/linux/man-pages/man2/mount_setattr.2.html) | doc-confirmed |
@@ -462,8 +462,8 @@ Verified 是 backend × profile × host version × 命名负例集的四元组�
 | macOS sandbox-exec/Seatbelt/App Sandbox/Apple container | 本机 `man sandbox-exec.1`（DEPRECATED）、[App Sandbox](https://developer.apple.com/documentation/security/app_sandbox)、[Apple container](https://github.com/apple/container)、[command reference](https://github.com/apple/container/blob/main/docs/command-reference.md) | doc-confirmed；Apple container 无 `--network none` |
 | Windows Job Objects/AppContainer/Sandbox/Hyper-V container | [Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)、[AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)、[Windows Sandbox](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-overview)、[Hyper-V container](https://learn.microsoft.com/en-us/virtualization/windowscontainers/manage-containers/hyperv-container) | doc-confirmed；M2x unsupported |
 | Vault/KMS/keychain/SPIFFE 边界 | [Vault](https://developer.hashicorp.com/vault/docs)、[SPIFFE](https://spiffe.io/docs/latest/)、[AWS KMS](https://docs.aws.amazon.com/kms/latest/developerguide/overview.html) | doc-confirmed；未选型 |
-| 参考实现 sandbox profile 差异 | `参考项目/deepseek-harness-0.2.1-rc.5/packages/sandbox/sandbox-local/src/profiles.ts:16-17,51-52`；`参考项目/codex-0.163.0/codex-rs/linux-sandbox/src/bwrap.rs:303-310,381-387` | reference-code-confirmed |
-| 宿主 approval/默认 allow/双闸 | `参考项目/claude-code-999.0.0-restored`、`codex-0.163.0`、`deepseek-harness-0.2.1-rc.5`、`pi-1.1.0` 的 approval/permission 代码；`.agents/plans/2026-11-04-m2-host-eval-implementation.md:252-262,901` | reference-code-confirmed + ORSI plan |
+| 参考实现 sandbox profile 差异 | `references/deepseek-harness-0.2.1-rc.5/packages/sandbox/sandbox-local/src/profiles.ts:16-17,51-52`；`references/codex-0.163.0/codex-rs/linux-sandbox/src/bwrap.rs:303-310,381-387` | reference-code-confirmed |
+| 宿主 approval/默认 allow/双闸 | `references/claude-code-999.0.0-restored`、`codex-0.163.0`、`deepseek-harness-0.2.1-rc.5`、`pi-1.1.0` 的 approval/permission 代码；`.agents/plans/2026-11-04-m2-host-eval-implementation.md:252-262,901` | reference-code-confirmed + RSI plan |
 | M0 161 项通过 | `~/.cargo/bin/cargo test --workspace --offline`（2026-11-05）；`.agents/notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md:30` | 本地执行 + code-confirmed |
 
 ## 13. 适用边界
@@ -474,7 +474,7 @@ Verified 是 backend × profile × host version × 命名负例集的四元组�
 - 不承诺：完整 key custody、tamper-evident/第三方可验证、同 UID 内存隔离、root/内核攻防、DLP、完整 IR/Incident/ForensicBundle、团队 quorum/SoD、跨宿主分发/撤销、模型训练、exactly-once 外部副作用。
 - 不把 host_native evidence 当 Grant；不把 canary/scrub 当阻止；不把 mount namespace 当同 UID 边界；不把 vendor 文档当独立验证。
 - M2x 的 schema 版本、GrantV2 字段、composite profile digest、denial registry 拼写、G-M13a/b、G-M15、owner/预算/评审、回滚/kill switch 仍需 ADR 与 owner 签字；本文不改变 M1/M2/M3 的已冻结范围。
-- 参考项目只读，未运行；许可证见 [SOURCES.md](../../参考项目/SOURCES.md)；本文不复制代码或凭据。
+- 参考项目只读，未运行；许可证见 [SOURCES.md](../../references/SOURCES.md)；本文不复制代码或凭据。
 
 ### 10.2 里程碑
 

@@ -1,4 +1,4 @@
-# ORSI M1 Runtime 实施规格：事件 v2、单 Agent 纵切与恢复
+# RSI M1 Runtime 实施规格：事件 v2、单 Agent 纵切与恢复
 
 Type: plan
 Status: draft
@@ -56,11 +56,11 @@ Updated: 2026-11-03
 
 ### 2.1 分层
 
-- Kernel（`orsi-core`）是唯一持久权威：事件日志、meta head/count、schema v2 与迁移账本、v1/v2 哈希链、投影表、状态机、命令校验、CAS、事件注册表、chain/projection checkpoint、doctor、Adapter 0.1 客户端与受限 spawn。
-- Runtime（`orsi-runtime`）是执行编排层：Plan 资产与校验、Planner trait、ready 调度、Attempt/Executor、Context Engine、Model Gateway、Tool Runtime、Workspace/Artifact、BudgetBook、Checkpoint、Replay/Recovery。Runtime 不直接打开 SQLite；所有写入经 `Kernel::execute_batch` 或 `Kernel::append_batch_guarded`。
-- Adapters 是独立进程：`orsi-model-fixture`、`orsi-tool-fixture`、`orsi-tool-supervisor`；M1.x 的 `orsi-adapter-claude` 只 observe。Adapter 崩溃不得污染事件链，Kernel 不 import Adapter 代码。
-- CLI（`orsi-cli`）只做表面：统一 envelope、稳定错误码与退出码、`--dry-run`、`--idempotency-key`；stdout 只输出一个 envelope，日志只走 stderr。
-- Verifier（`orsi-verify`）独立重算链与投影；输入是导出的 event range 加 CAS manifest，不直接打开源 SQLite；不依赖 `orsi-core`，不是第二权威。
+- Kernel（`rsi-core`）是唯一持久权威：事件日志、meta head/count、schema v2 与迁移账本、v1/v2 哈希链、投影表、状态机、命令校验、CAS、事件注册表、chain/projection checkpoint、doctor、Adapter 0.1 客户端与受限 spawn。
+- Runtime（`rsi-runtime`）是执行编排层：Plan 资产与校验、Planner trait、ready 调度、Attempt/Executor、Context Engine、Model Gateway、Tool Runtime、Workspace/Artifact、BudgetBook、Checkpoint、Replay/Recovery。Runtime 不直接打开 SQLite；所有写入经 `Kernel::execute_batch` 或 `Kernel::append_batch_guarded`。
+- Adapters 是独立进程：`rsi-model-fixture`、`rsi-tool-fixture`、`rsi-tool-supervisor`；M1.x 的 `rsi-adapter-claude` 只 observe。Adapter 崩溃不得污染事件链，Kernel 不 import Adapter 代码。
+- CLI（`rsi-cli`）只做表面：统一 envelope、稳定错误码与退出码、`--dry-run`、`--idempotency-key`；stdout 只输出一个 envelope，日志只走 stderr。
+- Verifier（`rsi-verify`）独立重算链与投影；输入是导出的 event range 加 CAS manifest，不直接打开源 SQLite；不依赖 `rsi-core`，不是第二权威。
 
 ### 2.2 组件矩阵
 
@@ -82,7 +82,7 @@ Updated: 2026-11-03
 
 ### 2.3 数据流与状态迁移
 
-1. `orsi exec --task T --plan P`：Task 不存在则写 `task/created`；Plan 必须已 `plan/approved` 与 `plan/activated`；Run 启动批次原子写 `task/transitioned(Planning)`、`task/transitioned(Running)`、`run/created`、`run/transitioned(Running)`、`run/plan_bound` 与 N 条 `step/created`。不能从 `task/created` 直接写终态，也不能从 `run/started` 直接写终态。
+1. `rsi exec --task T --plan P`：Task 不存在则写 `task/created`；Plan 必须已 `plan/approved` 与 `plan/activated`；Run 启动批次原子写 `task/transitioned(Planning)`、`task/transitioned(Running)`、`run/created`、`run/transitioned(Running)`、`run/plan_bound` 与 N 条 `step/created`。不能从 `task/created` 直接写终态，也不能从 `run/started` 直接写终态。
 2. Scheduler 按 active Plan 与依赖计算 ready Step；批次写 `step/ready` 与 `attempt/started`，Attempt 进入 Started，Step 进入 Running。
 3. Executor 写 `context/snapshot_created`、`budget/reserved`、`attempt/running`。`attempt/running` 是副作用 dispatch 边界；尚未 running 的 Attempt 崩溃按未派发处理。
 4. Model Step：ModelGateway 在同一 batch 写 `model/attempt_started` 并调用 provider；response、usage、cassette 写 CAS；写 `model/attempt_finished`。Tool Step：ToolRuntime 在同一 batch 写 `tool/call_dispatched` 并执行，stdout/stderr 写 spool 并 finalize 到 CAS；写 `tool/call_finished` 或 `tool/call_result_unknown`。每个 dispatch 事件只有一个写者：ModelGateway 写 model 事件，ToolRuntime 写 tool 事件，Executor 不重复写。
@@ -96,7 +96,7 @@ Updated: 2026-11-03
 
 ### 3.1 五轴版本
 
-- 新增 `packages/orsi-core/src/version.rs`：`DB_SCHEMA_VERSION=2`、`SUPPORTED_SCHEMA_MIN=1`、`ENVELOPE_VERSION_MAX=2`、`PAYLOAD_VERSION=1`、`PROJECTION_VERSION=2`、`STORAGE_FORMAT_VERSION=1`、`CHAIN_CHECKPOINT_INTERVAL=256`、`APPEND_SUFFIX_WINDOW=64`、`MAX_INLINE_PAYLOAD_BYTES=65536`、`MAX_PAYLOAD_BYTES=64MiB`。
+- 新增 `crates/rsi-core/src/version.rs`：`DB_SCHEMA_VERSION=2`、`SUPPORTED_SCHEMA_MIN=1`、`ENVELOPE_VERSION_MAX=2`、`PAYLOAD_VERSION=1`、`PROJECTION_VERSION=2`、`STORAGE_FORMAT_VERSION=1`、`CHAIN_CHECKPOINT_INTERVAL=256`、`APPEND_SUFFIX_WINDOW=64`、`MAX_INLINE_PAYLOAD_BYTES=65536`、`MAX_PAYLOAD_BYTES=64MiB`。
 - `schema::SCHEMA_VERSION` 保留为 `DB_SCHEMA_VERSION` 的别名；doctor 输出 `database_version`、`envelope_version`、`projector_version`、`storage_format_version`、`pending_migrations` 五轴。禁止把 envelope_version 混入 schema_version，也禁止用单一 schema_version 代替迁移状态。
 
 ### 3.2 事件 v2
@@ -104,7 +104,7 @@ Updated: 2026-11-03
 - `EventDraft` 增加 `envelope_version:u16`、`principal:Option<Principal>`、`origin:Option<Origin>`、`trace_id:Option<TraceId>`、`plan_id:Option<Id>`、`payload:EventPayload`；`Event` 增加 `payload_sha256`、`payload_size`、`payload_media_type`。`proposal_id` 从 payload 提升到信封（v2）。
 - `PrincipalKind` 只允许 Human/Ci/Service/Delegated；`ActorKind` 保留 M0 的 User/Agent/Kernel/Adapter/System。Agent、Adapter、Model 可以作为 actor，但永远不能作 principal；delegated 必须带 `delegated_by` 与 `delegation_grant_id`，链深不超过 2。
 - `EventPayload` 为 `Inline(Value)` 或 `External(PayloadRef{sha256,size,media_type})`；v2 哈希覆盖所有信封字段，可选字段显式写 null；external payload 只覆盖 `PayloadRef`，不覆盖字节。
-- v1 分支独立函数 `compute_v1_event_hash`，逐字段复刻 M0 的 map 构造；v2 分支 `compute_v2_event_hash` 使用 `orsi.event.v2`；`verify_event_hash` 读取存储的 `envelope_version` 分派。v1 旧哈希必须逐字节不变，用 3 份 golden v1 日志锁定。
+- v1 分支独立函数 `compute_v1_event_hash`，逐字段复刻 M0 的 map 构造；v2 分支 `compute_v2_event_hash` 使用 `rsi.event.v2`；`verify_event_hash` 读取存储的 `envelope_version` 分派。v1 旧哈希必须逐字节不变，用 3 份 golden v1 日志锁定。
 - 字段矩阵：`task/*` 必须有 `task_id`；`run/created` 必须有 `task_id` 与 `run_id`；`step/created` 必须有 `run_id` 与 `step_id`；`plan/*` 必须有 `task_id` 与 `plan_id`；`attempt/*` 必须有 `attempt_id`、`run_id`、`step_id`；`model/*`、`tool/*`、`context/*`、`budget/*` 必须有 `run_id`、`step_id`、`attempt_id`；`proposal/*` 必须有 `proposal_id`；`workspace/*`、`artifact/*` 必须有 `task_id` 与 `run_id`。缺字段、多字段、父子不一致一律 `InvalidEnvelope/CorruptContent`。
 - `context/*` 与 `proposal/*` 必须进入字段矩阵；P0 增加 `Acceptance` block kind；`ContextRequest` 必须带 `attempt_id`。
 
@@ -119,9 +119,9 @@ Updated: 2026-11-03
 
 - 新增 `migrate.rs`：`Migration{version,name,sql,checksum}`、`MIGRATIONS`、`migrate(conn,target,mode)->SchemaState`、`schema_fingerprint`、`validate_ledger`；`MigrateMode{DryRun,Apply,RestoreBackup{path,into}}`。
 - 把当前 schema 改写为 `0001_baseline.sql`（去掉 `IF NOT EXISTS` 与 `INSERT OR IGNORE`），新增 `0002_event_envelope_v2.sql` 只做 additive DDL。
-- `EventStore::open` 不迁移：旧版本返回 `SchemaUpgradeRequired` 并提示 `orsi migrate`；只有 `orsi migrate` 执行迁移；版本高于当前返回 `SchemaTooNew`。
-- 迁移流程：只读 plan 与全链/投影校验 → `VACUUM INTO` 备份并 `quick_check` → 单事务 DDL/backfill/ledger/meta/checkpoint → 失败在 meta bump 前中止。迁移前写 journal，记录 version/name/checksum/prev_version/applied_at/orsi_version/schema_fingerprint/backup_sha256/state。
-- M1 不提供 down migration。回滚只恢复到空 home 的已验证备份，会丢弃备份之后的事件；必须暴露 `orsi migrate --restore`、二次确认与数据丢失窗口告警。旧二进制不认新 write.lock/maintenance_epoch，迁移前必须 stop-the-world；迁移后 epoch 自增，append 校验 epoch；补 old-binary 并发写测试。
+- `EventStore::open` 不迁移：旧版本返回 `SchemaUpgradeRequired` 并提示 `rsi migrate`；只有 `rsi migrate` 执行迁移；版本高于当前返回 `SchemaTooNew`。
+- 迁移流程：只读 plan 与全链/投影校验 → `VACUUM INTO` 备份并 `quick_check` → 单事务 DDL/backfill/ledger/meta/checkpoint → 失败在 meta bump 前中止。迁移前写 journal，记录 version/name/checksum/prev_version/applied_at/rsi_version/schema_fingerprint/backup_sha256/state。
+- M1 不提供 down migration。回滚只恢复到空 home 的已验证备份，会丢弃备份之后的事件；必须暴露 `rsi migrate --restore`、二次确认与数据丢失窗口告警。旧二进制不认新 write.lock/maintenance_epoch，迁移前必须 stop-the-world；迁移后 epoch 自增，append 校验 epoch；补 old-binary 并发写测试。
 - fresh DB 到 v2 与 v1 库到 v2 的 normalized fingerprint 必须相等；迁移 4 个 kill 点（after_backup、after_ddl、before_meta_bump、after_meta_bump，命名 MIG-01..04；单事务下 after_ddl/before_meta_bump 的期望是回滚，见 [确定性故障注入研究](../research/2026-11-05-deterministic-fault-injection.md)）必须可恢复。
 
 ### 3.5 未知事件与注册表
@@ -134,7 +134,7 @@ Updated: 2026-11-03
 ### 3.6 Append 与 checkpoint
 
 - 新增 `chain_checkpoints(seq,event_hash,event_count,projection_digest,projector_version,updated_at)` 与 `projection_checkpoints(as_of_seq,event_hash,state_digest,projector_version,created_at)`。
-- `AppendPolicy{chain:Full|Checkpoint, projection:Full|Checkpoint}`；M1 默认 `Checkpoint`：只校验 meta head/count、最近 checkpoint 与 `seq>checkpoint` 的后缀；`open/doctor/replay/migrate/backup/seal` 强制 `Full`；`ORSI_STRICT_APPEND=1` 恢复 M0 全链+全投影。
+- `AppendPolicy{chain:Full|Checkpoint, projection:Full|Checkpoint}`；M1 默认 `Checkpoint`：只校验 meta head/count、最近 checkpoint 与 `seq>checkpoint` 的后缀；`open/doctor/replay/migrate/backup/seal` 强制 `Full`；`RSI_STRICT_APPEND=1` 恢复 M0 全链+全投影。
 - 空库首次 append 必须写 genesis checkpoint 或从 seq 1 全链验证；checkpoint 缺失/哈希不符 fail-closed；补 fresh DB、缺失 checkpoint、checkpoint 哈希不符三类测试。
 - 这是显式保证降级，必须写 ADR 并 owner 签字；不能把 append 成功说成全链未篡改。验收目标：3000 事件 append p95≤25ms，10k 全链 verify≤2s；25ms 到 50ms 不达标，必须调优，不得宣称通过。
 
@@ -182,7 +182,7 @@ pub struct StepV1 {
 }
 ```
 
-- `step_id = "stp_" + sha256("orsi.step.v1" || plan_id || revision || step_key)`；Planner 生成，Validator 校验唯一与稳定；`depends_on` 引用 `step_id`，`ready_steps` 返回 `step_id`。跨 revision 同 `step_key` 的 `step_id` 不同；`MAX_INLINE_PAYLOAD_BYTES` 不适用于 `step_id`。
+- `step_id = "stp_" + sha256("rsi.step.v1" || plan_id || revision || step_key)`；Planner 生成，Validator 校验唯一与稳定；`depends_on` 引用 `step_id`，`ready_steps` 返回 `step_id`。跨 revision 同 `step_key` 的 `step_id` 不同；`MAX_INLINE_PAYLOAD_BYTES` 不适用于 `step_id`。
 - `PlanStatus{Draft,Validated,Approved,Active,Superseded,Rejected}`；增加 `RejectPlan` 与 `WithdrawPlan` 命令/事件；Plan 只激活，step 物化在 `run/plan_bound` 同批完成；这是显式设计裁决，需要 ADR，不引用不存在的“审计 D11”。
 - `Command` 在 M0 八命令基础上增加 `DraftPlan`、`ValidatePlan`、`ApprovePlan`、`RejectPlan`、`WithdrawPlan`、`ActivatePlan`、`SupersedePlan`、`CreateAttempt`、`TransitionAttempt`、`InterruptAttempt`、`ReconcileAttempt`、`CreateWorkspace`、`SealWorkspace`、`ReleaseWorkspace`、`CreateArtifact`、`RecordToolIntent`、`RecordToolReceipt`、`RecordModelCall`、`RecordCheckpoint`、`RecordAcceptance`、`ResumeRun`、`AcquireLease`、`RenewLease`、`ReleaseLease`、`RecordModelReconciliation`、`RecordToolReconciliation`；每个命令在 4.8 的 CLI 表中有对应入口或内部调用点。
 - `AttemptStatus{Started,Running,Waiting,Succeeded,Failed,Interrupted,ResultUnknown,Cancelled}`；`AttemptTrigger{Initial,Retry,Resume}`；`validate_attempt_transition` 穷举：Started→Running/Interrupted/Cancelled，Running→Waiting/Succeeded/Failed/Interrupted/ResultUnknown/Cancelled，Waiting→Running/Interrupted/Cancelled，终态无出边。
@@ -202,7 +202,7 @@ impl Kernel {
 ```
 
 - `append_batch_guarded(cas,policy,build)->Vec<AppendResult>` 单事务内按顺序分配 seq/hash、应用投影、更新 meta，任一条失败整批回滚。
-- 批量幂等：每个事件的 `event_id = "cmd-" + sha256("orsi.cmd.v1" || idempotency_key || command_digest || role || ordinal)`；同一批任一事件已存在时，只有全部事件都存在且内容一致才返回幂等成功；部分存在返回 `EventIdConflict`。补 batch 重放测试。
+- 批量幂等：每个事件的 `event_id = "cmd-" + sha256("rsi.cmd.v1" || idempotency_key || command_digest || role || ordinal)`；同一批任一事件已存在时，只有全部事件都存在且内容一致才返回幂等成功；部分存在返回 `EventIdConflict`。补 batch 重放测试。
 - `CommandContext{principal,origin,trace_id,idempotency_key,dry_run}`；无 key 用 UUIDv7。
 
 ### 4.3 预算与 lease
@@ -299,7 +299,7 @@ impl Executor {
 
 - `ready_steps` 只支持 `join=All`、`optional=false`、单并发；排序 priority 降序、ready_seq 升序、step_id 升序；依赖边要求前驱 succeeded 且 acceptance Passed；acceptance Unknown 不 ready。
 - `StepCheckpointV1` 删除 `workspace_snapshot_id`；M1 明确只保证 workspace 持久化与 lease，不做 partial-write 回滚；checkpoint 记录 `workspace_id` 与 `workspace_manifest_digest`，不声称可恢复文件级半成品。补 partial write 崩溃测试并记录限制。
-- `WorkspaceSpec` 只允许 OrsiOwned + Empty/Copy/GitWorktree，禁止 in_place；marker 在 root 外，release 不删除目录；`ArtifactManifest` 的 `manifest_core` 排除 manifest_digest/signature/locator，`manifest_digest=sha256("orsi.artifact.v1"||ORSI-CANON-1(manifest_core))`，规范化定义见 [M2 规格](2026-11-04-m2-host-eval-implementation.md) §2.3。
+- `WorkspaceSpec` 只允许 RsiOwned + Empty/Copy/GitWorktree，禁止 in_place；marker 在 root 外，release 不删除目录；`ArtifactManifest` 的 `manifest_core` 排除 manifest_digest/signature/locator，`manifest_digest=sha256("rsi.artifact.v1"||RSI-CANON-1(manifest_core))`，规范化定义见 [M2 规格](2026-11-04-m2-host-eval-implementation.md) §2.3。
 - `ReplayBundle` 增加 `access_class`、`redaction`、`signature`、`missing_fields`、`attribution`、`confidence`、`scope`；`ReplayReceipt` 增加 `integrity`、`capture_completeness`、`first_divergence`、`cause_class`、`external_side_effect_count`、`verifier_digest`；`ToolDescriptor.replay_policy` 为 `Replayable|NeverReplay`，R2 对 NeverReplay fail-closed。
 
 ### 4.8 CLI、错误码与 verifier
@@ -307,7 +307,7 @@ impl Executor {
 - 统一 `CliEnvelope<T>{ok,command,envelope_version,data,error}`；stdout 只一个 envelope；日志走 stderr；退出码 0/1/2/3/4/5/130/143。
 - `ErrorCode` 覆盖 storage/schema/migration/budget/approval/policy/result_unknown/cassette/provider；`ContextError`、`ToolError`、`WorkspaceError`、`ReplayError`、`GatewayError` 各自定义，并通过单一 `map_error` 映射到 `ErrorCode` 与退出码；每个 code 至少一个测试。
 - 命令补 `model reconcile`、`tool reconcile`、`migrate --restore`、`plan reject/withdraw`；`status`/`events` 也输出 envelope，`--legacy-json` 只保留一个发布周期并明确覆盖范围。
-- `orsi-verify` 输入为导出的 event range + CAS manifest，不直接打开源 SQLite；独立实现投影规范；可选 Python 第二实现；不得声称只依赖 serde_json/sha2 又读 SQLite。
+- `rsi-verify` 输入为导出的 event range + CAS manifest，不直接打开源 SQLite；独立实现投影规范；可选 Python 第二实现；不得声称只依赖 serde_json/sha2 又读 SQLite。
 
 ### 4.9 共享类型与 trait
 
@@ -377,51 +377,51 @@ pub enum ReplayError { MissingPayload, MissingCassette, CorruptCassette, FirstDi
 ### 5.1 M1.0 基线、事件 v2、schema v2 与迁移
 
 - 目标：冻结 M0 工作树并复跑测试；导出 3 份 v1 golden 日志与 expected.json；实现五轴版本、v2 双哈希域、unknown fail-closed、schema v2 additive DDL、migration ledger/journal/backup/fingerprint、checkpoint append、projection 表清单。
-- 改动：`packages/orsi-core/src/{version.rs,event.rs,types.rs,event_registry.rs,schema.rs,migrate.rs,store.rs,projection.rs,state.rs,error.rs,home.rs,lock.rs,checkpoint.rs,doctor.rs}`、`migrations/{0001_baseline.sql,0002_event_envelope_v2.sql}`、`packages/orsi-cli/src/{output.rs,cli.rs}`、`Cargo.toml` workspace members。
+- 改动：`crates/rsi-core/src/{version.rs,event.rs,types.rs,event_registry.rs,schema.rs,migrate.rs,store.rs,projection.rs,state.rs,error.rs,home.rs,lock.rs,checkpoint.rs,doctor.rs}`、`migrations/{0001_baseline.sql,0002_event_envelope_v2.sql}`、`crates/rsi-cli/src/{output.rs,cli.rs}`、`Cargo.toml` workspace members。
 - 测试调整：M0 的 `cli.rs` 中 `schema_version == 1`、`status` 裸 JSON、`events` 裸数组属于契约测试，必须更新为新 envelope/schema v2；哈希、链、幂等、状态机测试保持不可变。M1.0 明确更新清单与新测试总数，不能宣称“161 项原样全绿”。
 - 退出：3/3 v1 日志迁移前后 `seq/payload_json/prev_hash/hash` 逐行相等；空库到 v2 与 v1 库到 v2 的 normalized fingerprint 相等；0002 幂等；4 个 kill 点可恢复；v3 `SchemaTooNew`；v1 写打开 `SchemaUpgradeRequired`；未知事件 append/replay `UnsupportedEvent`；3000 事件 append p95≤25ms，10k 全链 verify≤2s；strict append 全绿。
 
 ### 5.2 M1.1 Kernel/Runtime 合同、Plan/Attempt 与 scheduler
 
-- 目标：新增 `orsi-runtime` 骨架；实现 `Kernel::execute_with/execute_batch/append_batch_guarded/append_event/event_by_id/dry_run`、HomeLock；实现 PlanV1/StepV1、validator、Plan 生命周期、Attempt 状态机与表、run/plan_bound 批次、ready_steps、预算/lease 基础类型、CLI envelope。
-- 改动：`packages/orsi-core/src/plan/*`、`attempt.rs`、`budget.rs`、`lease.rs`、`kernel.rs`、`store.rs`、`lock.rs`、`error.rs`、`events/`、`packages/orsi-runtime/src/{lib.rs,planner,scheduler,budget,clock}.rs`、`packages/orsi-cli/src/{output.rs,cli.rs}`、`Cargo.toml`。
+- 目标：新增 `rsi-runtime` 骨架；实现 `Kernel::execute_with/execute_batch/append_batch_guarded/append_event/event_by_id/dry_run`、HomeLock；实现 PlanV1/StepV1、validator、Plan 生命周期、Attempt 状态机与表、run/plan_bound 批次、ready_steps、预算/lease 基础类型、CLI envelope。
+- 改动：`crates/rsi-core/src/plan/*`、`attempt.rs`、`budget.rs`、`lease.rs`、`kernel.rs`、`store.rs`、`lock.rs`、`error.rs`、`events/`、`crates/rsi-runtime/src/{lib.rs,planner,scheduler,budget,clock}.rs`、`crates/rsi-cli/src/{output.rs,cli.rs}`、`Cargo.toml`。
 - 退出：Plan digest 稳定；环/自依赖/悬空/重复 key/未知 kind/A3/预算超限/缺 acceptance 全 reject 且零事件零预算；Plan 生命周期投影正确；run/plan_bound 全成功或全回滚；Task/Run 启动序列合法；Attempt 全边；`attempt/started` 与 `attempt/running` 可区分；CLI envelope 成功/错误恰好一个；退出码 0/1/2/4/5；第二写者 `WriterBusy`。
 
 ### 5.3 M1.2 Model Gateway 与 fixture
 
 - 目标：ModelBinding/Descriptor/pinned revision、ModelProvider trait、FixtureModelProvider、FixtureModelAdapter、request/response/usage、context preflight、同 binding 有界重试、usage 四态、cassette、预算 reserve/settle、model 事件与 `model_calls` 投影。
-- 改动：`packages/orsi-runtime/src/model/*`、`packages/orsi-model-fixture/`、`packages/orsi-core/src/events/model.rs`、projection/registry/tests、`Cargo.toml`。
+- 改动：`crates/rsi-runtime/src/model/*`、`crates/rsi-model-fixture/`、`crates/rsi-core/src/events/model.rs`、projection/registry/tests、`Cargo.toml`。
 - 退出：fixture 握手与 20 次 complete conformance；同 binding 最多 3 次；Auth/Invalid/Content/ContextOverflow/RevisionDrift 不重试；无 fallback；usage 缺失 Unknown 且 budget 不关闭；context 超窗 fail-closed；cassette replay provider 调用 0；payload 无 f64；每个 Attempt 恰好一个 model dispatch 事件。
 
 ### 5.4 M1.3 Tool Runtime、supervisor 与 fixture
 
 - 目标：ToolDescriptor/Registry/Runtime/Session、spool/offset cursor、intent/receipt、幂等键、result_unknown、reconcile、orphan sweep、受限 spawn、process group、rlimit、output spill、A0-A3 策略；内置 fs.read/fs.write/fs.search/shell.exec；实现 tool-supervisor 与 tool-fixture。
-- 改动：`packages/orsi-runtime/src/tool/*`、`packages/orsi-core/src/{sandbox.rs,events/tool.rs}`、`packages/orsi-tool-supervisor/`、`packages/orsi-tool-fixture/`、projection/registry/tests、`Cargo.toml`。
+- 改动：`crates/rsi-runtime/src/tool/*`、`crates/rsi-core/src/{sandbox.rs,events/tool.rs}`、`crates/rsi-tool-supervisor/`、`crates/rsi-tool-fixture/`、projection/registry/tests、`Cargo.toml`。
 - 退出：100% 副作用调用有 intent/receipt/request_digest；同 key 同 digest 返回原 receipt 且 effect=1，不同 digest Conflict；缺 receipt result_unknown 且 retry=0；timeout 杀进程组；A3 deny；path containment/symlink/绝对路径拒绝；secret canary 0 命中；backend 缺失 shell fail-closed。M1 不要求 12 类逃逸与 Verified backend；这些移到 M2。
 
 ### 5.5 M1.4 Context、Planner 与预算执行
 
 - 目标：ContextBlock、ContextSourceKind、Authority/Integrity/Taint、TokenEstimatorV1、ContextEngine::build、固定顺序、P0 不可裁、预算裁剪、ContextManifest CAS、context/snapshot_created、FixturePlanner/JsonPlanner、PlanValidator、BudgetBook reserve/settle/release。
-- 改动：`packages/orsi-runtime/src/context/*`、`src/planner/*`、`src/budget.rs`、`packages/orsi-core/src/events/{context,budget}.rs`、projection/registry/tests、`Cargo.toml`。
+- 改动：`crates/rsi-runtime/src/context/*`、`src/planner/*`、`src/budget.rs`、`crates/rsi-core/src/events/{context,budget}.rs`、projection/registry/tests、`Cargo.toml`。
 - 退出：同一 ContextRequest 三次 build digest 相同；P0 永不裁剪，P0 超预算 `BudgetExhausted` 且零 snapshot 事件；P3 最旧优先裁剪并记录 trimmed；外部/工具/模型内容不能进 system/developer；token 估算整数确定性；Planner 只产 draft；预算失败零派发；Unknown settle/release 闭合。
 
 ### 5.6 M1.5 Executor、Workspace、Artifact、Checkpoint、Replay 与 Recovery
 
 - 目标：Executor::run_task/run_step/resume_run/cancel_run、ready/acceptance/progress/resume、WorkspaceManager/ownership marker/lease、ArtifactStore/manifest、CheckpointStore、ReplayBundle/R0/R2、RecoveryReport/ResumePlan、CAS put_stream/open_verified。
-- 改动：`packages/orsi-runtime/src/executor/*`、`workspace/*`、`artifact/*`、`checkpoint.rs`、`replay/*`、`recovery.rs`、`packages/orsi-core/src/cas.rs`、`events/{workspace,artifact,checkpoint,acceptance}.rs`、projection/registry/tests、`Cargo.toml`。
+- 改动：`crates/rsi-runtime/src/executor/*`、`workspace/*`、`artifact/*`、`checkpoint.rs`、`replay/*`、`recovery.rs`、`crates/rsi-core/src/cas.rs`、`events/{workspace,artifact,checkpoint,acceptance}.rs`、projection/registry/tests、`Cargo.toml`。
 - 退出：fixture model+tool 跑通 task→plan→run→step→artifact；R0 head/state_digest/event_count/artifact digest exact；R2 canonical message+tool-call 序列 exact 且 provider/tool 调用 0；40 次 fake 崩溃（4 个点×10；4 点尚未枚举，long-horizon 研究建议 R2 60 + R2-R 45，见 [确定性故障注入研究](../research/2026-11-05-deterministic-fault-injection.md)）40/40 安全、≥38/40 自动终态、0 重复副作用；acceptance 三态正确；artifact manifest roundtrip；partial write 限制有测试记录。
 
 ### 5.7 M1.6 单条真实任务与 M1 exit
 
 - 目标：1 条真实任务加 2 条 smoke；任务来自 1 个 repo family，固定 base_sha、instruction_sha256、allowed_paths、verifier、timeout；用 FixturePlanner/FixtureModel/FixtureTool 执行，不接真实 provider；不建 10 条池，不做 oracle/nop 统计门。M1.6 验收的是 runtime 完成度与可重放性，不是模型能力。
-- 改动：`packages/orsi-runtime/tests/{one_real_task,two_smoke_tasks}.rs`、`tests/fixtures/tasks/`、`packages/orsi-verify/`、`packages/orsi-cli/src/cli.rs` 的 exec/resume/artifacts/trace、`Cargo.toml`。
+- 改动：`crates/rsi-runtime/tests/{one_real_task,two_smoke_tasks}.rs`、`tests/fixtures/tasks/`、`crates/rsi-verify/`、`crates/rsi-cli/src/cli.rs` 的 exec/resume/artifacts/trace、`Cargo.toml`。
 - 退出：1/1 真实任务终态且至少 1 artifact；1/1 R0 EXACT；1/1 R2 声明等价层 EXACT 且 provider/tool 调用 0；2/2 smoke 终态；外部 verifier receipt 可校验；任务 tests 对 agent 不可见；不写统计显著。
 - 10 条任务池、oracle/nop、EvalContract、四态判定移到 M2；若坚持 M1 做 10 条，必须先写 scope-change note 并更新架构 v1 §14 与 README。
 
 ### 5.8 M1.7 性能、CLI/doctor 与 exit review
 
 - 目标：release 性能门槛、CLI envelope/退出码、doctor 五轴与 migration 检查、A3 deny、path containment、secret canary、negative canary。
-- 改动：`packages/orsi-runtime/tests/{perf_runtime,security_boundaries}.rs`、`packages/orsi-core/tests/perf_append.rs`、`packages/orsi-cli/tests/cli_envelope.rs`、`packages/orsi-core/src/doctor.rs`、`packages/orsi-cli/src/cli.rs`。
+- 改动：`crates/rsi-runtime/tests/{perf_runtime,security_boundaries}.rs`、`crates/rsi-core/tests/perf_append.rs`、`crates/rsi-cli/tests/cli_envelope.rs`、`crates/rsi-core/src/doctor.rs`、`crates/rsi-cli/src/cli.rs`。
 - 退出：3000 事件 append p95≤25ms，checkpoint 相对全量重放≥5×；10k 全链 verify≤2s；10k 迁移≤30s；R0 1 任务≤30s，R2≤60s；model 额外开销 p95≤50ms；tool spawn p95≤500ms；峰值 RSS≤512MiB；A3 deny 100%；path containment 负例全拒绝；secret canary 0；negative canary 按预期失败；退出码 0/1/2/3/4/5/130/143；doctor 只读并输出五轴与 migration_required。12 类逃逸与 Verified backend 移到 M2。
 
 ### 5.9 并行 M1.x
@@ -469,16 +469,16 @@ pub enum ReplayError { MissingPayload, MissingCassette, CorruptCassette, FirstDi
 
 ### 7.2 关键测试文件
 
-- `packages/orsi-core/tests/event_v2.rs`：3/3 v1 日志 verify 且 hash 不变；v2 字段篡改失败；v1 draft 带 v2 字段 `InvalidEnvelope`；external payload CAS-first；删除 CAS 后 `MissingContent`；未知事件 append/replay `UnsupportedEvent`。
-- `packages/orsi-core/tests/migration_v1_to_v2.rs`：3 份 v1 日志迁移前后 seq/payload_json/prev_hash/hash 逐行相等；fresh/upgraded fingerprint 相等；0002 幂等；4 kill 点可恢复；v3 `SchemaTooNew`；v1 写打开 `SchemaUpgradeRequired`；restore backup 字节等价；old-binary 并发写被 maintenance epoch 拒绝。
-- `packages/orsi-core/tests/append_checkpoint.rs`：checkpoint append 与全量重放 state_digest/head 一致；最近 64 条篡改拒绝；checkpoint 之前中段篡改 append 可能通过但 doctor/replay 全链 `ChainBroken`；strict 模式拒绝；checkpoint 缺失/哈希不符 fail-closed；fresh DB 首次 append；3000 事件 p95≤25ms。
-- `packages/orsi-core/tests/event_registry.rs`：每张 `PROJECTED_TABLES` 表 reset 后为空；state_digest 对每表单行改动敏感；未知事件不写投影；projector_version 变化改变 digest；M0 future/unknown 改为拒绝；object_refs 不进入 digest。
-- `packages/orsi-core/tests/{plan_digest,plan_validate,plan_lifecycle,run_binding,attempt_state_machine,budget_lease,cas_stream}.rs`：Plan digest 稳定；环/悬空/重复/未知 kind/A3/预算超限/缺 acceptance 零事件；Plan 生命周期；run/plan_bound N 条 step 原子；Attempt 全边；budget reserve/settle/release；lease 获取/续租/释放/stale；CAS put_stream/open_verified。
-- `packages/orsi-runtime/tests/{context_conformance,ready_steps,acceptance,executor_fake_e2e,retry_resume,crash_recovery,no_progress,artifact_workspace,model_gateway_conformance,tool_runtime_conformance}.rs`：见 7.3 阈值。
-- `packages/orsi-tool-supervisor/tests/supervisor.rs`：kernel 控制管道 EOF 后 2 秒内杀进程组；result.json 原子；下次 open 能 adopt 结果；恶意 result 不伪造成功。
-- `packages/orsi-verify/tests/independent_replay.rs`：verifier 读导出 event range + CAS manifest；独立投影与 core 的 head/state_digest 一致；Python 第二实现可选；不直接打开源 SQLite。
-- `packages/orsi-runtime/tests/{one_real_task,two_smoke_tasks}.rs`：1/1 真实任务终态+artifact；1/1 R0；1/1 R2；2/2 smoke；verifier receipt；tests 不可见。
-- `packages/orsi-cli/tests/cli_envelope.rs`：所有 `--json` 成功/失败恰好一个 envelope；error.code 稳定、retryable 正确；退出码 0/1/2/3/4/5/130/143；`--dry-run` 零写入；`--idempotency-key` 重放不重复追加；`status`/`events` 也走 envelope；`--legacy-json` 覆盖范围明确。
+- `crates/rsi-core/tests/event_v2.rs`：3/3 v1 日志 verify 且 hash 不变；v2 字段篡改失败；v1 draft 带 v2 字段 `InvalidEnvelope`；external payload CAS-first；删除 CAS 后 `MissingContent`；未知事件 append/replay `UnsupportedEvent`。
+- `crates/rsi-core/tests/migration_v1_to_v2.rs`：3 份 v1 日志迁移前后 seq/payload_json/prev_hash/hash 逐行相等；fresh/upgraded fingerprint 相等；0002 幂等；4 kill 点可恢复；v3 `SchemaTooNew`；v1 写打开 `SchemaUpgradeRequired`；restore backup 字节等价；old-binary 并发写被 maintenance epoch 拒绝。
+- `crates/rsi-core/tests/append_checkpoint.rs`：checkpoint append 与全量重放 state_digest/head 一致；最近 64 条篡改拒绝；checkpoint 之前中段篡改 append 可能通过但 doctor/replay 全链 `ChainBroken`；strict 模式拒绝；checkpoint 缺失/哈希不符 fail-closed；fresh DB 首次 append；3000 事件 p95≤25ms。
+- `crates/rsi-core/tests/event_registry.rs`：每张 `PROJECTED_TABLES` 表 reset 后为空；state_digest 对每表单行改动敏感；未知事件不写投影；projector_version 变化改变 digest；M0 future/unknown 改为拒绝；object_refs 不进入 digest。
+- `crates/rsi-core/tests/{plan_digest,plan_validate,plan_lifecycle,run_binding,attempt_state_machine,budget_lease,cas_stream}.rs`：Plan digest 稳定；环/悬空/重复/未知 kind/A3/预算超限/缺 acceptance 零事件；Plan 生命周期；run/plan_bound N 条 step 原子；Attempt 全边；budget reserve/settle/release；lease 获取/续租/释放/stale；CAS put_stream/open_verified。
+- `crates/rsi-runtime/tests/{context_conformance,ready_steps,acceptance,executor_fake_e2e,retry_resume,crash_recovery,no_progress,artifact_workspace,model_gateway_conformance,tool_runtime_conformance}.rs`：见 7.3 阈值。
+- `crates/rsi-tool-supervisor/tests/supervisor.rs`：kernel 控制管道 EOF 后 2 秒内杀进程组；result.json 原子；下次 open 能 adopt 结果；恶意 result 不伪造成功。
+- `crates/rsi-verify/tests/independent_replay.rs`：verifier 读导出 event range + CAS manifest；独立投影与 core 的 head/state_digest 一致；Python 第二实现可选；不直接打开源 SQLite。
+- `crates/rsi-runtime/tests/{one_real_task,two_smoke_tasks}.rs`：1/1 真实任务终态+artifact；1/1 R0；1/1 R2；2/2 smoke；verifier receipt；tests 不可见。
+- `crates/rsi-cli/tests/cli_envelope.rs`：所有 `--json` 成功/失败恰好一个 envelope；error.code 稳定、retryable 正确；退出码 0/1/2/3/4/5/130/143；`--dry-run` 零写入；`--idempotency-key` 重放不重复追加；`status`/`events` 也走 envelope；`--legacy-json` 覆盖范围明确。
 
 ### 7.3 验收矩阵
 
@@ -513,7 +513,7 @@ pub enum ReplayError { MissingPayload, MissingCassette, CorruptCassette, FirstDi
 - Sandbox 不是安全边界：M1 只有 env_clear+cwd+process group+rlimit+输出上限；macOS sandbox-exec 已弃用，Linux bwrap 在本环境未找到；M1 只允许 I0/I1、`Claimed|Partial`，A3 deny，不执行模型生成代码；12 类逃逸与 Verified backend 移到 M2。
 - Tool result_unknown 容易退化成自动重试：缺 receipt 时若自动重试会重复副作用；intent 先写、receipt 后写、缺失只 ResultUnknown、只允许只读 reconcile 或人工补偿。
 - Model 重放不是确定性重放：单 provider、非流式、无 fallback 仍可能返回不同内容；response 存 CAS、R2 cassette、声明等价层级为 canonical message+tool-call 序列，不声称 R3，不用 replay 估计方差。
-- Workspace 所有权与清理有数据丢失风险：M1 只允许 OrsiOwned + Empty/Copy/GitWorktree，禁止 in_place；marker 在 root 外，删除前校验 marker/dev/ino/lease；任何自动 rmtree 禁止，残留只报告。
+- Workspace 所有权与清理有数据丢失风险：M1 只允许 RsiOwned + Empty/Copy/GitWorktree，禁止 in_place；marker 在 root 外，删除前校验 marker/dev/ino/lease；任何自动 rmtree 禁止，残留只报告。
 - CLI envelope 是 breaking change：M0 的 status/events/doctor 裸 JSON 会失效；统一 envelope、稳定错误码、`--legacy-json` 保留一个发布周期、note 标 breaking；M1.0 更新契约测试。
 - Scope creep 是 M1 最大项目风险：机会地图 Bet 1 同时列 M1、事件 v2、Claude adapter、续跑与 pilot，但 M1 core 只能做单 Agent 最小纵切；M1.0-M1.7 为 exit，M1.x 独立 gate，任何新增项先写 scope-change note。
 - M0 的 161 项已于 2026-11-05 复跑通过；M1 的性能、迁移与崩溃断言尚未实现；实现环境第 0 步仍要保存日志与指纹，之后每阶段跑 workspace 测试；不得把本规格测试清单当已通过证据。
@@ -541,7 +541,7 @@ pub enum ReplayError { MissingPayload, MissingCassette, CorruptCassette, FirstDi
 
 - ADR-1：事件 v2 双哈希域、字段矩阵、payload inline/external 与 64 KiB 边界。
 - ADR-2：schema v2 迁移 forward-only、备份恢复、维护 epoch、旧二进制 stop-the-world。
-- ADR-3：append checkpoint 降级与 `ORSI_STRICT_APPEND=1`，owner 签字。
+- ADR-3：append checkpoint 降级与 `RSI_STRICT_APPEND=1`，owner 签字。
 - ADR-4：Plan 激活只写 `plan/activated`，step 物化在 `run/plan_bound`；`step_id` 生成规则。
 - ADR-5：非流式、单 provider、无 fallback 的 M1 范围；同步更新模型网关研究的 M1 映射。
 - ADR-6：sandbox enforcement 仅 Claimed/Partial；A3 deny；12 类逃逸与 Verified backend 归 M2。
@@ -564,7 +564,7 @@ pub enum ReplayError { MissingPayload, MissingCassette, CorruptCassette, FirstDi
 - R2 的等价层级是否只到 canonical message + tool-call 序列，usage、finish_reason、timing 是否参与比较；EXACT 与 EQUIVALENT 的判定表由谁批准。
 - M1 core 不做 Context compaction 是否可接受，还是必须把 ExtractiveDropV1/P0 carry 提前到 M1.5；当前放在 M1.x-R。
 - Human Step 与审批：M1 core 拒绝 human Step，只用 plan 本地 user 批准与 TaskPolicy；何时引入 ApprovalGrant、A2/A3 与 human resolve。
-- WorkspaceSnapshot/restore 是否 M1 必需；当前只做 OrsiOwned workspace + lease + 磁盘持久化，不做 partial-write 回滚。
+- WorkspaceSnapshot/restore 是否 M1 必需；当前只做 RsiOwned workspace + lease + 磁盘持久化，不做 partial-write 回滚。
 - Sandbox backend 的平台矩阵与 verified 证据：macOS sandbox-exec 已弃用，Linux bwrap 本环境不可用；M1 只声称 Claimed/Partial，M2 再选 Verified backend。
 - CLI breaking change 的过渡期多长，`--legacy-json` 覆盖哪些命令，何时删除；status/events/doctor 的 envelope 字段是否冻结。
 - Tool supervisor 是独立二进制还是同一 binary 子命令，如何校验 supervisor digest 与 result.json 可信度；签名是否必须 M2 做。
@@ -577,21 +577,21 @@ pub enum ReplayError { MissingPayload, MissingCassette, CorruptCassette, FirstDi
 ## 10. 证据缺口
 
 - not-found：仓库内没有 CI 运行日志、测试报告或硬件 digest；M0 的 161 项已于 2026-11-05 用 `~/.cargo/bin/cargo test --workspace --offline` 本地复跑通过（cargo 1.99.1 / rustc 1.99.1）。
-- not-found：`packages/orsi-runtime`、`orsi-model-fixture`、`orsi-tool-fixture`、`orsi-tool-supervisor`、`orsi-verify`、`orsi-trace`、`orsi-adapter-claude` 均不存在。
-- not-found：没有 `version.rs`、`migrate.rs`、`event_registry.rs`、`lock.rs`、`checkpoint.rs` 与 `packages/orsi-core/migrations/`。
+- not-found：`crates/rsi-runtime`、`rsi-model-fixture`、`rsi-tool-fixture`、`rsi-tool-supervisor`、`rsi-verify`、`rsi-trace`、`rsi-adapter-claude` 均不存在。
+- not-found：没有 `version.rs`、`migrate.rs`、`event_registry.rs`、`lock.rs`、`checkpoint.rs` 与 `crates/rsi-core/migrations/`。
 - not-found：没有 PlanV1/StepV1/Attempt/Workspace/Artifact/Tool/Model/Context 的 Rust 类型、表或投影。
 - not-found：没有 v1 golden 事件日志夹具与 expected.json，也没有 v2 golden 哈希向量。
 - not-found：没有 TaskCard、任务池、oracle/nop patch、LICENSE/SOURCES.md 与真实任务夹具。
 - not-found：没有真实 model provider adapter、API key、usage 语义样本或真实 cassette；只有 fixture 设计。
 - not-found：没有 FailPoint、kill -9 harness、40 次崩溃矩阵或迁移 4 点故障注入实现。
-- not-found：没有 `orsi-verify` 独立 verifier、Python 第二实现或 clean-room 复跑记录。
+- not-found：没有 `rsi-verify` 独立 verifier、Python 第二实现或 clean-room 复跑记录。
 - not-found：没有性能基线；本规格的 25ms/2s/30s/512MiB 等都是设计目标，不是已测结果。
 - not-found：没有官方 Claude Code 2.1.311 源码/文档；只有 999.0.0-restored 参考实现，且没有 live canary 或真实 10 会话字段报告。
 - not-found：没有 Claude transcript/stream/hook golden fixtures，也没有 tool pairing 配对率、approval observe 或 adapter kill -9 证据。
 - not-found：本环境未找到 bwrap；只观测到 `/usr/bin/sandbox-exec`，没有负向 canary、平台矩阵或 enforcement verified 证据。
 - not-found：没有 R0/R2 replay receipt、first-divergence 样本、等价性判定表或 external_side_effect_count=0 证明。
 - not-found：没有 schema v2 在真实用户数据上的迁移演练、备份恢复演练或旧二进制并发写测试。
-- not-found：`git status` 显示 `packages/` 与 `Cargo.toml` 全部未跟踪，没有基线 commit/tag；M0 代码尚未进入提交。
+- not-found：`git status` 显示 `crates/` 与 `Cargo.toml` 全部未跟踪，没有基线 commit/tag；M0 代码尚未进入提交。
 - not-found：没有 ApprovalGrant/PolicyDecision/SecretBroker/网络策略的实现或测试；M1 只有 TaskPolicy 与本地 plan 批准的设计。
 - not-found：没有任务 repo 的许可证审计结果，也没有 vendored bundle 的体积/许可证检查。
 - not-found：没有 M1.x-H/R/E 的任何实现或实验；它们只是并行轨道设计。
@@ -599,9 +599,9 @@ pub enum ReplayError { MissingPayload, MissingCassette, CorruptCassette, FirstDi
 
 ## 11. 与既有文档的接口
 
-- [架构 v1](2026-11-01-orsi-architecture-v1.md) §3/§4/§14：M1 的退出标准原为“一个真实任务从 task 到 artifact 全事件可重放；失败可恢复”。本规格保持该标准，并把 10 条任务池/EvalContract 归 M2；若项目坚持 10 条，必须写 scope-change note 并更新 §14。
+- [架构 v1](2026-11-01-rsi-architecture-v1.md) §3/§4/§14：M1 的退出标准原为“一个真实任务从 task 到 artifact 全事件可重放；失败可恢复”。本规格保持该标准，并把 10 条任务池/EvalContract 归 M2；若项目坚持 10 条，必须写 scope-change note 并更新 §14。
 - [M0 实现笔记](../notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md)：M0 的事件哈希、单事务 append、只读 doctor、CAS、状态机与 Adapter 握手不可回退；M1 的 v1 兼容与 golden 日志以此为准。
-- [事件源内核与调度](../research/2026-11-01-kernel-scheduler-control-plane.md)、[Plan 执行语义](../research/2026-11-02-plan-execution-semantics.md)、[模型网关](../research/2026-11-02-model-gateway-routing-cost.md)、[工具运行时安全](../research/2026-11-02-tool-runtime-security.md)、[记录与重放](../research/2026-11-02-recording-replay-determinism.md)、[Workspace/Handoff](../research/2026-11-02-workspace-artifact-handoff.md)、[评测](../research/2026-11-03-evaluation-benchmark-design.md)、[机会地图](../research/2026-11-03-orsi-opportunity-map.md)：本规格引用其接口，不复制全文；冲突时以 Event 语义与 Kernel 不变量优先。
+- [事件源内核与调度](../research/2026-11-01-kernel-scheduler-control-plane.md)、[Plan 执行语义](../research/2026-11-02-plan-execution-semantics.md)、[模型网关](../research/2026-11-02-model-gateway-routing-cost.md)、[工具运行时安全](../research/2026-11-02-tool-runtime-security.md)、[记录与重放](../research/2026-11-02-recording-replay-determinism.md)、[Workspace/Handoff](../research/2026-11-02-workspace-artifact-handoff.md)、[评测](../research/2026-11-03-evaluation-benchmark-design.md)、[机会地图](../research/2026-11-03-rsi-opportunity-map.md)：本规格引用其接口，不复制全文；冲突时以 Event 语义与 Kernel 不变量优先。
 - [术语表](../GLOSSARY.md)：M1 新增 PlanV1、StepV1、Attempt、ContextBlock、ModelBinding、ToolDescriptor、ToolReceipt、ContextManifest、StepCheckpoint、ReplayBundle、ReplayReceipt、LeaseAuthority；落地前登记。
 
 ## 12. 第一步

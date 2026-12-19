@@ -1,21 +1,21 @@
-# 确定性故障注入与崩溃一致性：从 FDB/TigerBeetle/Jepsen 到 ORSI failpoint harness
+# 确定性故障注入与崩溃一致性：从 FDB/TigerBeetle/Jepsen 到 RSI failpoint harness
 
 Type: survey
 Status: current
 Updated: 2026-11-05
 
-一句话说明：比较 FoundationDB、TigerBeetle、Jepsen、Antithesis、SQLite/PostgreSQL 与 Rust 测试生态的故障注入与崩溃一致性方法，结合 ORSI 的 M0/M1 合同，给出分层确定性、failpoint 注册表、oracle 与测试矩阵的候选设计；本文是调研，不实现 harness，也不承诺真实掉电或形式化正确性。
+一句话说明：比较 FoundationDB、TigerBeetle、Jepsen、Antithesis、SQLite/PostgreSQL 与 Rust 测试生态的故障注入与崩溃一致性方法，结合 RSI 的 M0/M1 合同，给出分层确定性、failpoint 注册表、oracle 与测试矩阵的候选设计；本文是调研，不实现 harness，也不承诺真实掉电或形式化正确性。
 
 ## 0. 结论摘要
 
-- ORSI 当前只有 M0 内核与 161 项通过的测试；M1/M2 仍是 draft，没有 failpoint、kill -9 harness、scenario DSL、run manifest、独立 verifier 或故障注入依赖。
+- RSI 当前只有 M0 内核与 161 项通过的测试；M1/M2 仍是 draft，没有 failpoint、kill -9 harness、scenario DSL、run manifest、独立 verifier 或故障注入依赖。
 - 161 项已于 2026-11-05 用 `~/.cargo/bin/cargo test --workspace --offline` 复跑通过（cargo 1.99.1 / rustc 1.99.1，日志在本地临时目录）；此前“无 cargo/rustc、未执行”的表述已修正。161 项只覆盖 M0，不是 M1 恢复或崩溃一致性的证据。
 - 确定性必须分层，不能照搬“全系统确定性”：
   - D0 进程内确定性模拟：单线程事件循环、虚拟时钟、确定性 ID/RNG、受控 IO、fixture model/tool；同一 `scenario_digest+seed` 可 bit-identical 重放，但只覆盖被 stub 的边界。
   - D1 真实进程 crash harness：真实 SQLite/CAS + 子进程，failpoint 命中后暂停并 SIGKILL；只承诺 failpoint 调度、fixture 响应、事件后缀与 oracle verdict 可复现，不承诺 DB page 字节、WAL frame 顺序、FS journal、墙钟。
   - D2 M2 observe-only：只对 Adapter 进程 kill、`trace.gap`、审批在途取消、install recover、canary；不注入宿主内部。
 - 所有 oracle 都是 falsifier，不是正确性证明：FDB/TigerBeetle 的 assertion/checker、SQLite 的 `integrity_check`、Elle 的依赖图、Antithesis 的用户 assertion 都只能抓已建模的反例。
-- 中心候选是 `orsi-chaos`，落地为 dev-only 的 `packages/orsi-harness`：FailPointSpec 注册表、HarnessEnv 六类 seam、O1-O9 oracle、run manifest/event log/CAS manifest/oracle report/diff 五件套、negative controls、mutation 自检与 PR/nightly/release/weekly 四档 CI。
+- 中心候选是 `rsi-chaos`，落地为 dev-only 的 `crates/rsi-harness`：FailPointSpec 注册表、HarnessEnv 六类 seam、O1-O9 oracle、run manifest/event log/CAS manifest/oracle report/diff 五件套、negative controls、mutation 自检与 PR/nightly/release/weekly 四档 CI。
 - 关键修正（红队 27 条已吸收）：failpoint 命中后必须 `SIGSTOP` 并用 `waitpid(WUNTRACED)` 确认 stopped，再 SIGKILL；随机 kill -9 不是 failpoint；D1 不能注入真实掉电/torn sector/fsync 谎报，这些只能进模拟存储模型或标 `not_observable`；I2 需要 witness 写序/epoch/外部 receipt；gate 必须区分 `proved/checked_in_model/observed/not_observable/not_attempted`；迁移单事务的期望是回滚而不是半提交；矩阵命名必须冻结 M1.5、R2、M1.x-R、R5、MIG、H 六套。
 - 测试矩阵：R2 4 点 × 5 场景 × 3 reps = 60；R2-R 3 个 resume 点 × 5 场景 × 3 reps = 45；R5 9 点 × 5 场景 × 3 reps = 135；M1.x-R 另有 20 条任务 clean/forced gate；MIG 4 点 × 10 = 40；M2 H1-H5 约 90。每格必须有 expected typed outcome 与 oracle，不能用“每点 15”掩盖场景不适用。
 - 明确不承诺：无 bug、全部 crash point、真实掉电、硬件 torn sector、fsync 谎报、OS/FS journal 顺序、宿主/provider 内部、exactly-once 外部副作用、liveness、性能、Byzantine、模型内部状态、统计显著。
@@ -24,7 +24,7 @@ Updated: 2026-11-05
 ## 1. 材料与方法
 
 - 外部材料：FoundationDB testing 文档与论文、TigerBeetle VOPR 文档与源码、Jepsen/Knossos/Elle、Antithesis 文档、SQLite TCL/TH3 crash tests、PostgreSQL recovery TAP、CrashMonkey/ACE/B3、ALICE/BOB、dm-log-writes、proptest/quickcheck/loom/shuttle/madsim/turmoil/fail-rs。
-- 内部材料：M0 `orsi-core` 源码与测试、M1/M2/M3 规格、长时程续跑研究、存储与重放研究、机会地图。
+- 内部材料：M0 `rsi-core` 源码与测试、M1/M2/M3 规格、长时程续跑研究、存储与重放研究、机会地图。
 - 方法：静态源码阅读 + 官方文档 + 论文；WebSearch/WebFetch 抓取外部材料；只读，不运行参考项目代码，不安装依赖。
 - 证据等级：`code-confirmed` 直接读到实现；`doc-confirmed` 官方文档声明；`reference-code-confirmed` 参考项目源码；`paper-reported` 论文；`vendor-claim` 厂商自报未独立审计；`inference` 本文推断；`not-found` 没找到。
 - 本机环境：`cargo 1.99.1` / `rustc 1.99.1` 在 `~/.cargo/bin`，不在 PATH；`target/.rustc_info.json` 与既有测试二进制存在；`~/.cargo/bin/cargo test --workspace --offline` 161 项全绿。
@@ -44,7 +44,7 @@ Updated: 2026-11-05
 
 ### 2.2 现状
 
-- `packages` 只有 `orsi-core`、`orsi-cli`、`orsi-adapter-fixture`；M1 runtime 的 PlanV1/StepV1/Attempt/Model/Tool/Workspace/Budget/Lease/Executor 全部不存在。
+- `crates` 只有 `rsi-core`、`rsi-cli`、`rsi-adapter-fixture`；M1 runtime 的 PlanV1/StepV1/Attempt/Model/Tool/Workspace/Budget/Lease/Executor 全部不存在。
 - 没有 FailPoint、kill -9 harness、40 次崩溃矩阵、迁移 4 点故障注入实现；没有 proptest/quickcheck 依赖。
 - 事件构造硬编码 UUIDv7 与 `Utc::now`；Kernel 命令路径直接调用；SQLite/CAS 直接走真实 `rusqlite`/`std::fs`，没有 Clock、IdSource、Rng、IO seam。
 - M0 的 `state_digest` 只覆盖 4 张表，`REQUIRED_TABLES` 只有 6 张；M1 需要 19 张投影表与版本化 digest。
@@ -89,11 +89,11 @@ Updated: 2026-11-05
 - Jepsen/SQLite/PostgreSQL 跑真实栈但不可确定性重放；它们证明“真实故障下可能出现问题”，不是“同一 seed 可复现”。
 - Antithesis 的 deterministic hypervisor 闭源，没有公开 seed/replay 契约；vendor-claim 不能当独立证据。
 - 所有 oracle 都是 falsifier；覆盖率只证明代码被执行，不证明正确。
-- ORSI 应采用两层确定性加显式不可证明清单，而不是照搬“全系统确定性”。
+- RSI 应采用两层确定性加显式不可证明清单，而不是照搬“全系统确定性”。
 
 ## 4. Failure model
 
-failure model 必须冻结成表，每层有 `{注入器、可观测信号、grade、owner、关联不变量}`；否则 gate 不可计算。`[R]` = ORSI-owned 可注入/可检查；`[R-model]` = 只在模拟存储模型内可检查；`[O]` = host observe-only；`[N]` = 不可证明。
+failure model 必须冻结成表，每层有 `{注入器、可观测信号、grade、owner、关联不变量}`；否则 gate 不可计算。`[R]` = RSI-owned 可注入/可检查；`[R-model]` = 只在模拟存储模型内可检查；`[O]` = host observe-only；`[N]` = 不可证明。
 
 | ID | 注入器 | 可观测信号 | grade | owner | 不变量 |
 |---|---|---|---|---|---|
@@ -103,12 +103,12 @@ failure model 必须冻结成表，每层有 `{注入器、可观测信号、gra
 | F4 partial write | short write/EIO | typed `IoFatal`/`MissingContent` | [R-model] | storage | I1、I3 |
 | F5 fsync lost/lying | VFS drop fsync，或成功返回后注入 ENOSPC/EIO | witness/head mismatch | [R-model]；OS 诚实性 [N] | storage | I2 |
 | F6 process kill（含 SIGSTOP/SIGCONT） | pause ack 后 kill，或 stop/cont | pause trace、orphan scan | [R] | runtime | I7、I8 |
-| F7 clock jump | VirtualClock 前跳/后跳，注入 NTP 式 offset | lease expiry/fencing | [R] ORSI 时钟域；[O] 宿主时钟 | runtime | I12 |
+| F7 clock jump | VirtualClock 前跳/后跳，注入 NTP 式 offset | lease expiry/fencing | [R] RSI 时钟域；[O] 宿主时钟 | runtime | I12 |
 | F8 disk full | quota/tmpfs，触发 `SQLITE_FULL` | typed `StorageFull`、停止写入 | [R-model] | storage | I1、I3、I8 |
 | F9 IO error | dm-flakey/FUSE/EIO | typed `IoFatal`、quarantine | [R-model]；硬件 [N] | storage | I1、I3 |
-| F10 network partition | fixture provider/tool 做 half-close、stall、partial frame | 传输四态 complete/truncated/timeout/unknown | [R] ORSI 调用；[O] 宿主内部 | adapter/runtime | I9、I10 |
+| F10 network partition | fixture provider/tool 做 half-close、stall、partial frame | 传输四态 complete/truncated/timeout/unknown | [R] RSI 调用；[O] 宿主内部 | adapter/runtime | I9、I10 |
 | F11 host-internal crash | 不可注入，只能观察 trace gap | `trace.gap`/`capture_completeness` | [O] only | host adapter | I10 |
-| F12 model/tool unknown | fixture 延迟/响应后 kill，或 dispatch 后无 receipt | `result_unknown`、`unaccounted`、retry=0 | [R] ORSI-owned；[N] 外部 exactly-once | runtime/tool | I9、I10 |
+| F12 model/tool unknown | fixture 延迟/响应后 kill，或 dispatch 后无 receipt | `result_unknown`、`unaccounted`、retry=0 | [R] RSI-owned；[N] 外部 exactly-once | runtime/tool | I9、I10 |
 | F13 recovery-internal crash | ResumeRun 事务中、closer 后、recovery lease 后注入 | 重复 closer/半批/双 holder | [R] | runtime | I4、I7、I11 |
 | F14 WAL checkpoint crash | `wal.checkpoint.before_flush`/`after_flush_before_sync`/`after_sync` | WAL frames、`-shm`、DB pages 不一致 | [R-model] | storage | I1、I2、I13 |
 
@@ -132,14 +132,14 @@ failure model 必须冻结成表，每层有 `{注入器、可观测信号、gra
 | I2 | 已提交事件不丢 | append commit 后写 `witness{seq,hash,epoch,ack_id}` 并 fsync；恢复时 DB≥witness 视为合法 unacked tail，DB<witness 报 `durability_violation`；kill 前把 receipt 写入外部 journal | fsync 谎报后 head 回退；误报源：restore/PITR 合法回退，用 restore_ledger + epoch 区分 | [R] check / [N] proof；gate 只对“外部已观察 ack”开 |
 | I3 | CAS 引用完整性 | 从 event payload + sealed segment manifest + ReplayBundle + WorkspaceSnapshot + InstallLedger + backup catalog + pin/legal hold/audit retain 重建 roots；断言 referenced 是 CAS 子集、每个 ref open_verified、orphan 只在宽限期外 | 只被 ReplayBundle 引用、只被 workspace snapshot 引用的对象被误报 orphan；事件提交后对象被删 | [R] |
 | I4 | 状态机合法性 | event_registry 校验 known event、payload_version、合法 edge、writer_class；非法 edge `IllegalTransition`、错写者 `WriterNotPermitted`、未知事件 `UnsupportedEvent`，全部零事件 | `attempt/result_unknown` 后再写 `attempt/finished`；`step/transitioned(Running→Succeeded)` 无 acceptance | [R] |
-| I5 | 投影等于重放 | `orsi-verify` 独立实现 canonical、投影与状态机；输入 event range + CAS manifest；按 stage digest 首个不等点定位 | 在线与重放共享同一 apply_event；canonicalizer/projector 版本漂移 | [R] |
+| I5 | 投影等于重放 | `rsi-verify` 独立实现 canonical、投影与状态机；输入 event range + CAS manifest；按 stage digest 首个不等点定位 | 在线与重放共享同一 apply_event；canonicalizer/projector 版本漂移 | [R] |
 | I6 | state_digest 等价 | 19 张 PROJECTED_TABLES + schema/projector/envelope 版本 + canonical 行序；每张表 add/delete/modify 单行必须改变 digest；reset/REQUIRED_TABLES/digest 同源 | 只覆盖 4 表；volatile 列 updated_at/created_at | [R] |
 | I7 | 单写者与租约 | OS `flock` 是唯一 writer 权威（崩溃自动释放）；用户态 lock 元数据只作 advisory；新进程 `flock(LOCK_EX or LOCK_NB)` 成功且 lease generation/fencing 通过后才可写；两进程竞争、lease 接管、旧 holder 迟到写必须 `StaleLease` | stale lock 自动接管制造双写者；只读 doctor/replay 并发打开不是第二写者 | [R] |
 | I8 | 预算与租约守恒 | reservation 状态机 `reserved → settled / released / unaccounted`；每个 reservation 只能有一个终态；settle/release 不超 reserved；lease generation 严格递增，同 scope 至多一个 live | double settle/double release；Unknown settle 0；terminal 后仍 reserved | [R] |
-| I9 | 无重复副作用 | 所有 mutating command 默认 idempotency_key；`UNIQUE(idempotency_key)` 与 `UNIQUE(external_id)`；tool intent/receipt/external_id 唯一；dispatch 后 result_unknown 禁止自动重试，只允许显式 reconcile | 新 call_id 复用同 key；每个 call 各一个 receipt 但外部 effect 重复 | [R] ORSI-owned / [O] host-native / [N] exactly-once |
+| I9 | 无重复副作用 | 所有 mutating command 默认 idempotency_key；`UNIQUE(idempotency_key)` 与 `UNIQUE(external_id)`；tool intent/receipt/external_id 唯一；dispatch 后 result_unknown 禁止自动重试，只允许显式 reconcile | 新 call_id 复用同 key；每个 call 各一个 receipt 但外部 effect 重复 | [R] RSI-owned / [O] host-native / [N] exactly-once |
 | I10 | 无静默 false-complete | `is_complete(run)` 等于所有 Step terminal + acceptance `Passed` 已记录 + `attempt/finished` + `run/transitioned`；`run/transitioned(Succeeded)` 前求值；独立 acceptance verifier 重算 evidence digest | 写 Passed 但 evidence 缺失/不匹配；最后 tool receipt 后崩溃却标 Succeeded | [R] |
 | I11 | 批次原子 | 一批事件在单个 SQLite 事务内 append，写 batch_id/ordinal；恢复扫描批次边界，断言 0 或 N 且 ordinal 连续；半批 fail-closed | run/plan_bound 前崩溃，一半 step/created 已提交；单事件批次与多事件批次混淆 | [R] |
-| I12 | 时钟与 fencing | 事件顺序权威只用 seq；lease 用 `expires_at_mono` + boot_id，wall clock 只展示；每个 effectful 写校验 fencing generation 而非时间 | 时钟回跳 1 小时，过期 lease 仍 assert；NTP slew 容差内误报 | [R] ORSI / [O] 宿主 |
+| I12 | 时钟与 fencing | 事件顺序权威只用 seq；lease 用 `expires_at_mono` + boot_id，wall clock 只展示；每个 effectful 写校验 fencing generation 而非时间 | 时钟回跳 1 小时，过期 lease 仍 assert；NTP slew 容差内误报 | [R] RSI / [O] 宿主 |
 
 - I12 是候选规格修改：M1 当前 `AttemptLease` 用 `expires_at_ms`；需要增加 `expires_at_mono` + boot_id，wall clock 只展示。改 schema 前先写 ADR，不能把“候选”当已冻结。
 | I13 | 版本与迁移一致 | 五轴 db_schema/envelope/payload/projection/storage_format 分开；doctor 输出全部轴；v1/v2 hash 分派且 v1 golden 逐字节；迁移 fingerprint/ledger/journal/backup 可验证；未知事件 fail-closed | 单 schema_version 代替迁移状态；v2 字段矩阵漏 principal/origin | [R] |
@@ -180,7 +180,7 @@ failure model 必须冻结成表，每层有 `{注入器、可观测信号、gra
 
 ### 6.1 分层与范围
 
-候选名 `orsi-chaos`，落地 crate `packages/orsi-harness`（dev-only，不进入 runtime 依赖）。职责：把 failure model、failpoint、scenario、fixture、oracle、证据与 CI 分层做成可执行件。生产构建默认无副作用：failpoint 站点只在 feature `harness` 下编译；禁止生产读 `ORSI_FAILPOINTS`。
+候选名 `rsi-chaos`，落地 crate `crates/rsi-harness`（dev-only，不进入 runtime 依赖）。职责：把 failure model、failpoint、scenario、fixture、oracle、证据与 CI 分层做成可执行件。生产构建默认无副作用：failpoint 站点只在 feature `harness` 下编译；禁止生产读 `RSI_FAILPOINTS`。
 
 | 层 | 内容 | 可承诺 | 不承诺 |
 |---|---|---|---|
@@ -188,7 +188,7 @@ failure model 必须冻结成表，每层有 `{注入器、可观测信号、gra
 | D1 真实进程 crash harness | 真实 SQLite/CAS + 子进程；failpoint 命中后暂停，父进程 SIGKILL；fixture 响应固定 | failpoint 调度、fixture 响应、事件后缀、oracle verdict 可复现 | DB page 字节、WAL frame 顺序、FS journal、墙钟、真实掉电 |
 | D2 M2 observe-only | 只对 Adapter 进程 kill、`trace.gap`、审批在途取消、install recover、canary | 进程级故障与 trace 证据 | 宿主内部注入、宿主 native effect 证明 |
 
-**范围纪律。** 先做最小恢复 harness（D1、FP-01 到 FP-04、O1/O3/O5/O6/O7/O8）；D0 模拟器、compaction、M2 H 表后置。D0 必须复用真实 executor 的语义，不能平行实现第二个 runtime；如果 D0 与 D1 行为分叉，bit-identical 只是模拟器的性质，不是 ORSI 的性质。
+**范围纪律。** 先做最小恢复 harness（D1、FP-01 到 FP-04、O1/O3/O5/O6/O7/O8）；D0 模拟器、compaction、M2 H 表后置。D0 必须复用真实 executor 的语义，不能平行实现第二个 runtime；如果 D0 与 D1 行为分叉，bit-identical 只是模拟器的性质，不是 RSI 的性质。
 
 ### 6.2 HarnessEnv 六类 seam
 
@@ -203,7 +203,7 @@ failure model 必须冻结成表，每层有 `{注入器、可观测信号、gra
 
 ### 6.3 FailPointSpec 与暂停协议
 
-FailPointSpec 字段：`id`、`site`、`phase`、`predicate`、`action`、`expected_outcome`、`pause_timeout_ms`、`max_hits`、`version`。宏 `orsi_fail_point!(id)` 只做 feature-gated 调用；构建期用 AST 或 grep 交叉校验 registry 与源码 site；未注册或未命中不能算通过。
+FailPointSpec 字段：`id`、`site`、`phase`、`predicate`、`action`、`expected_outcome`、`pause_timeout_ms`、`max_hits`、`version`。宏 `rsi_fail_point!(id)` 只做 feature-gated 调用；构建期用 AST 或 grep 交叉校验 registry 与源码 site；未注册或未命中不能算通过。
 
 暂停协议：
 
@@ -221,7 +221,7 @@ FailPointSpec 字段：`id`、`site`、`phase`、`predicate`、`action`、`expec
 
 Scenario DSL 字段：`scenario_id`、`version`、`determinism_level(D0|D1|D2)`、`task_script`、`fixture_manifest`、`failpoint_plan`、`seed_policy`、`reps`、`oracle_set`、`capabilities_required`、`expected_failure_signature`、`timeout_ms`。canonical JSON 后算 `scenario_digest`，覆盖 fixture 字节/digest、failpoint plan、harness 版本。
 
-- Fixtures：`orsi-model-fixture` 按 `(fixture_id, canonical_request_digest)` 返回固定 response/usage；`orsi-tool-fixture` 按 `(fixture_id, call_key, request_digest)` 返回 intent/receipt；cassette key `(run_id, call_key, request_digest)`，不含 `attempt_id`。miss/corrupt 返回 `CassetteMiss`/`CassetteCorrupt`，禁止回退 live。
+- Fixtures：`rsi-model-fixture` 按 `(fixture_id, canonical_request_digest)` 返回固定 response/usage；`rsi-tool-fixture` 按 `(fixture_id, call_key, request_digest)` 返回 intent/receipt；cassette key `(run_id, call_key, request_digest)`，不含 `attempt_id`。miss/corrupt 返回 `CassetteMiss`/`CassetteCorrupt`，禁止回退 live。
 - 输出 outcome 类型：`success | expected_denial(code, event_suffix) | failure`。oracle report 记录 typed code 并与 `expected_signature` 匹配；错误 denial code 必须被拒绝，不能“任何错误都 PASS”。
 - 证据工件 `runs/<run_id>/`：`run_manifest.json`（harness_version、scenario_digest、seed、rng、clock_policy、failpoint hits、env_fingerprint、binary_sha256、fixture_manifest_digest、exit）、events、CAS manifest、oracle_report、diff_report、failpoint_trace、stdout/stderr、`repro.sh`。
 - FailureKey = `(scenario_digest, seed, failpoint_id, hit_ordinal, env_fingerprint, binary_sha256)`。replay 比较顺序：env/binary、fixture digest、failpoint 前事件前缀、oracle verdict；差异分别标 `environment_drift`、`scenario_drift`、`harness_nondeterminism`、`oracle_instability`。
@@ -370,7 +370,7 @@ M1 规格是单事务 DDL/backfill/ledger/meta/checkpoint；因此 MIG-02/03 的
 | H4 | stdout 半帧/非 JSON | 15 | `stdout_violation`、拒绝部分事件、parser 不崩 |
 | H5 | canary 正/负 nonce | 5 × 2 × 3 = 30 | 正 nonce 回显；负 canary deny；只能 claimed |
 
-- H1 的谓词级暂停只允许在 `orsi-adapter-fixture`/trace proxy 的可控流上做；对 live host 只能 proxy 观察帧后 kill，记 frame boundary 并标 `not_observable`，不声称 live adapter 的谓词级崩溃点。
+- H1 的谓词级暂停只允许在 `rsi-adapter-fixture`/trace proxy 的可控流上做；对 live host 只能 proxy 观察帧后 kill，记 frame boundary 并标 `not_observable`，不声称 live adapter 的谓词级崩溃点。
 - H2 的 approval 对象在 M2；M1.5 不碰 approval。H3/H5 的 install/canary 也不进 M1。
 - 总计 90；host 内部不注入，任何 `not_observable` 记 gate fail，不合成 boundary。
 
@@ -384,16 +384,16 @@ M1 规格是单事务 DDL/backfill/ledger/meta/checkpoint；因此 MIG-02/03 的
 - 预算 gate 用 `terminal_open_reserved=0`（只统计仍处 `reserved` 的 reservation）；`unaccounted` 单独报告，不算 open，不写 0。`open_reservation_after_terminal=0` 这种旧写法必须改成前者，否则合法 unaccounted 会被误判。
 - 不可证明边界（每档显式列 N/A）：真实掉电、硬件 torn sector、fsync 谎报、FS journal 顺序、宿主/provider/OS 内部、exactly-once 外部副作用、liveness、性能、Byzantine、模型内部状态。Gate 不得把这些折进 PASS。
 
-## 9. ORSI 映射与里程碑
+## 9. RSI 映射与里程碑
 
 ### 9.1 层与改动归属
 
-- **M0 / orsi-core（现状）**：事件链 `append_guarded`、4 表投影、CAS、doctor、状态机、adapter；161 项测试 2026-11-05 复跑通过；无 failpoint、无 witness、无 19 表、无 Attempt。M0 的 future/unknown 接受测试与 6 表 `REQUIRED_TABLES` 是 M1 必须反锁的契约。
-- **M1.0**：`version.rs`/`migrate.rs`/`event_registry.rs`/`lock.rs`/`checkpoint.rs`、`migrations/`、event v2、19 表、`state_digest_v2`、`orsi-verify`；存储 failpoint 站点全部放这里（store.append/initialize、cas.put、wal.checkpoint、migrate）；O1/O3/O9；MIG-01..04 ×10；把 4 表 digest、6 表 `REQUIRED_TABLES`、未知事件接受全部改掉。
+- **M0 / rsi-core（现状）**：事件链 `append_guarded`、4 表投影、CAS、doctor、状态机、adapter；161 项测试 2026-11-05 复跑通过；无 failpoint、无 witness、无 19 表、无 Attempt。M0 的 future/unknown 接受测试与 6 表 `REQUIRED_TABLES` 是 M1 必须反锁的契约。
+- **M1.0**：`version.rs`/`migrate.rs`/`event_registry.rs`/`lock.rs`/`checkpoint.rs`、`migrations/`、event v2、19 表、`state_digest_v2`、`rsi-verify`；存储 failpoint 站点全部放这里（store.append/initialize、cas.put、wal.checkpoint、migrate）；O1/O3/O9；MIG-01..04 ×10；把 4 表 digest、6 表 `REQUIRED_TABLES`、未知事件接受全部改掉。
 - **M1.1-M1.4**：Plan/Attempt、scheduler、budget/lease、Model fixture、Tool fixture/supervisor；HarnessEnv 加 fixture/cassette 加 negative controls；O5/O6/O7 先以纯函数或单进程可测。
 - **M1.5**：M1 规格里程碑；R2 是它的 recovery gate（60 + R2-R 45）；ResumeRun 单事务、call 级分类、`expected_head_seq`、recovery lease/fencing、budget/released 与 unaccounted 分离、tool reconcile；不碰 approval、compaction、rehydration；workspace 只做 temp+fsync+rename，不做 snapshot/rewind；FP-09 不在 M1.5。
 - **M1.x-R**：M1 规格的 20 条长任务 gate（20 clean + 20 forced，≥18/20 终态）；R5 是它的 9 点扩展矩阵（135），两者分开统计。FP-05/06 compaction、FP-07 CAS、FP-08 clock、FP-09 workspace；A0 20 clean 加 A1 20 forced；shrinker；O2 独立 verifier 与 O8 完成语义必须已就绪。
-- **M2/M2x**：H1-H5 observe-only；Adapter kill -9、`trace.gap`、`approval/cancelled`、`install.recover`、canary；fixture 最多 C0/C1；G-M9-C 是条件门，只有 M2-full 可称 live；四 PEP、Grant 消费、Verified sandbox 在 M2x；宿主内部不由 ORSI 注入。
+- **M2/M2x**：H1-H5 observe-only；Adapter kill -9、`trace.gap`、`approval/cancelled`、`install.recover`、canary；fixture 最多 C0/C1；G-M9-C 是条件门，只有 M2-full 可称 live；四 PEP、Grant 消费、Verified sandbox 在 M2x；宿主内部不由 RSI 注入。
 
 ### 9.2 里程碑
 
@@ -401,15 +401,15 @@ M1 规格是单事务 DDL/backfill/ledger/meta/checkpoint；因此 MIG-02/03 的
 |---|---|---|---|
 | MS0 | 2026-11-05 部分完成 | 161 项已复跑通过；cargo/rustc/SQLite/OS/FS/binary 指纹待记录；SQLite 版本未断言（`Cargo.toml` pin `rusqlite 0.32.1` bundled） | 161/161 通过；指纹与 SQLite 版本记录完成才算 MS0 全完成；否则不得进入 M1.0 |
 | MS1 | 1-2 周 | 冻结 F1-F14、I1-I13、event registry、FailPointSpec、scenario DSL；修订 M1 的 40/40 为 R2 60、MIG-01..04 命名、M1.5-C1..C4 alias | 文档评审 + owner 签字；无代码行为变化 |
-| MS2 | 2-3 周 | 最小 `orsi-harness`：D1 + HarnessEnv seam + feature-gated `fail_point!` + registry + 6 mutants；O1/O3/O5/O6/O7/O8 | registry 与源码 site 100% 匹配；6/6 mutants 被抓住；生产构建无 harness 符号 |
+| MS2 | 2-3 周 | 最小 `rsi-harness`：D1 + HarnessEnv seam + feature-gated `fail_point!` + registry + 6 mutants；O1/O3/O5/O6/O7/O8 | registry 与源码 site 100% 匹配；6/6 mutants 被抓住；生产构建无 harness 符号 |
 | MS3 | 3-4 周 | R2 60 + R2-R 45 runs + FP-01..04 + budget/lease/tool 闭合 + resume 内部崩溃（F13）；不碰 approval/compaction | R2 60 与 R2-R 45 每格 expected outcome；0 duplicate/silent_false_complete/unrecoverable；工件齐 |
 | MS4 | 3-4 周 | R5 135 + FP-05..09 + M1.x-R 20 clean/forced + shrinker + A0/A1 40 | 每点 15 的分母由表推导；覆盖率 100%；A0 ≥18/20；failure 可最小化并可 replay |
-| MS5 | 并行 2 周 | `orsi-verify` 独立实现（Rust 第二 crate 或 Python 第二实现）+ first-divergence + 3 份 golden | mutant 在独立实现与 core 的不同路径均被抓；不得与 core 共享 canonicalizer |
+| MS5 | 并行 2 周 | `rsi-verify` 独立实现（Rust 第二 crate 或 Python 第二实现）+ first-divergence + 3 份 golden | mutant 在独立实现与 core 的不同路径均被抓；不得与 core 共享 canonicalizer |
 | MS6 | M1 exit 后 | M2 H1-H5 observe-only；Adapter kill、trace gap、approval cancelled、install recover、canary | 每 cell 有 trace 证据；`not_observable` 记失败；不得写 live 结论 |
 | MS7 | 可选季度 | D0 进程内确定性 sim + 真实 FS/掉电硬件（dm-log-writes/FUSE）+ weekly soak 500-1000 | D1 稳定后才启动；只提升现实性，不改变 oracle；设备/预算 owner 批准 |
 
 - 先做 MS2/MS3 的最小 harness；D0 模拟器、compaction、M2 H 表后置。D0 必须复用真实 executor 的语义，不能平行实现第二个 runtime。
-- 包与文件：新增 `packages/orsi-harness`（dev-only）、`orsi-verify`、`orsi-runtime`、`orsi-model-fixture`、`orsi-tool-fixture`；改 `orsi-core`（feature seam、witness、`state_digest_v2`、registry）、`orsi-cli`（`--expect-head`、harness report）。
+- 包与文件：新增 `crates/rsi-harness`（dev-only）、`rsi-verify`、`rsi-runtime`、`rsi-model-fixture`、`rsi-tool-fixture`；改 `rsi-core`（feature seam、witness、`state_digest_v2`、registry）、`rsi-cli`（`--expect-head`、harness report）。
 - 命名与 gate：R2 60 与 R5 135 分开；M1.x-R 20 条与 R5 135 分开；MIG-01..04 单独；H1-H5 单独。不得把 40/40、38/40 写成已冻结 gate。
 
 ## 10. 反模式、开放问题与证据缺口
@@ -424,14 +424,14 @@ M1 规格是单事务 DDL/backfill/ledger/meta/checkpoint；因此 MIG-02/03 的
 - 用 4 表 `state_digest` 冒充全状态等价；M1 需要 19 张 `PROJECTED_TABLES` 加版本加每表单行敏感。
 - 没有 `AppendReceipt`/`head.witness` 就声称已提交事件不丢；SQLite 内部一致只证明前缀自洽，不证明外部持久。
 - witness 写序/epoch 未定义：witness 在 commit 前写会领先 DB，在 commit 后写会和 DB 一起丢；必须有 ack_id/epoch 与外部 receipt journal。
-- 把 `PRAGMA integrity_check` 或 SQLite 的 crash test 当成 ORSI 不变量；它只证明数据库结构，不证明业务完成、副作用与预算。
+- 把 `PRAGMA integrity_check` 或 SQLite 的 crash test 当成 RSI 不变量；它只证明数据库结构，不证明业务完成、副作用与预算。
 - 把 fsync 成功当持久；忽略 fsyncgate 与 `IOERR_FSYNC`，真实 OS 可能丢掉 buffered I/O 错误。
 - 把 VFS `DropWrite`/`FsyncError` 当真实掉电：SIGKILL 后未 fsync 的脏页仍在 page cache；只能进模拟存储模型或标 `not_observable`。
 - 照搬 FDB/TigerBeetle 的全系统确定性，却不把 clock/network/disk/PRNG 全部 stub；真实 SQLite/CAS/宿主会让同一 seed 不可复现。
 - 混用 M1.5 的 4 点、R2 60、M1.x-R 20 条、R5 135、迁移 40、H 90；六套分子/分母/oracle 不同，合并成功率没有意义。
 - 继续把 M1 的 40 次 fake crash 与 ≥38/40 写进 gate；这组数字从未定义 4 个点的身份，且被 long-horizon 明确要求废弃。
 - 把 fixture 结果与 live 结果混算；M2 observe-only 被当成预防措施，fixture 被当真实宿主。
-- 对 live host 声称谓词级暂停：ORSI 不能在 Adapter 内部注入 failpoint，只能 proxy 观察帧后 kill；H1 的谓词级只允许 fixture/trace proxy。
+- 对 live host 声称谓词级暂停：RSI 不能在 Adapter 内部注入 failpoint，只能 proxy 观察帧后 kill；H1 的谓词级只允许 fixture/trace proxy。
 - `result_unknown` 后自动重试；把 per-class at-least-once 加 receipt/reconcile 说成 exactly-once 外部副作用。
 - stale lock 自动接管；OS `flock` 是唯一 writer 权威，用户态 lock 只作 advisory；新进程在 flock 成功后才能写。
 - 用 wall clock 排序或判断 lease 过期；`recorded_at` 进入 hash 又希望 D0 确定，必须固定 `recorded_at` 或使用 normalized event view。
@@ -452,7 +452,7 @@ M1 规格是单事务 DDL/backfill/ledger/meta/checkpoint；因此 MIG-02/03 的
 - M1.5 的 4 个点到底指哪四个？建议 alias 为 FP-01..FP-04；若 owner 不认，需要冻结 M1.5-C1..C4 并重写 40/40 口径。
 - `resume.before_commit`/`resume.after_closer_before_commit`/`recovery.after_lease_acquire` 是否进 M1.5 R2，还是等 M1.5 后半？建议进 R2，否则 ResumeRun 幂等性没测。
 - M1.5 是否包含 store.append/initialize/CAS 的存储崩溃点，还是只做 model/tool 的 commit window？这决定 M1.5 与 M1.0 的 gate 边界。
-- `orsi-verify` 的独立性边界：Rust 第二 crate 还是 Python？如何避免与 core 共享 canonical JSON，从而只把同一错误复制一次？
+- `rsi-verify` 的独立性边界：Rust 第二 crate 还是 Python？如何避免与 core 共享 canonical JSON，从而只把同一错误复制一次？
 - durability witness 放哪里：独立 `head.witness` 文件、meta 表、调用方 `expected_head`，还是三者组合？各自 fsync 语义与恢复路径不同。
 - witness 的写序与 epoch：commit 后写 witness 会不会在 crash 时丢 witness？需要外部 receipt journal 还是 ack_id/epoch 链？
 - SQLite 版本门槛：pin `>=3.51.3`、`==3.44.6`、`==3.50.7` 或核验 backport？bundled rusqlite 0.32.1 的 `SQLITE_VERSION_NUMBER` 尚未断言。
@@ -475,7 +475,7 @@ M1 规格是单事务 DDL/backfill/ledger/meta/checkpoint；因此 MIG-02/03 的
 
 - correction：2026-11-05 已用 `~/.cargo/bin/cargo test --workspace --offline` 复跑 161 项通过；cargo 1.99.1 / rustc 1.99.1 在 `~/.cargo/bin`，不在 PATH。仓库仍没有 CI 日志、测试报告或硬件 digest。
 - not-found：没有 FailPoint、kill -9 harness、40 次崩溃矩阵、scenario DSL、run manifest、独立 verifier 或迁移 4 点故障注入实现。
-- not-found：没有 `packages/orsi-runtime`、`orsi-model-fixture`、`orsi-tool-fixture`、`orsi-tool-supervisor`、`orsi-verify`、`orsi-trace`、`orsi-adapter-claude`。
+- not-found：没有 `crates/rsi-runtime`、`rsi-model-fixture`、`rsi-tool-fixture`、`rsi-tool-supervisor`、`rsi-verify`、`rsi-trace`、`rsi-adapter-claude`。
 - not-found：没有 `version.rs`、`migrate.rs`、`event_registry.rs`、`lock.rs`、`checkpoint.rs` 与 `migrations/`。
 - not-found：没有 PlanV1/StepV1/Attempt/Workspace/Artifact/Tool/Model/Context 的 Rust 类型、表或投影。
 - not-found：没有 `budget.rs`/`lease.rs`/`ToolRuntime`；M1 只有类型签名，没有表、投影或测试。
@@ -513,20 +513,20 @@ M1 规格是单事务 DDL/backfill/ledger/meta/checkpoint；因此 MIG-02/03 的
 | PostgreSQL recovery TAP、fsyncgate | `postgres/src/test/recovery/README`、`013_crash_restart.pl:4-12`、[LWN 752063](https://lwn.net/Articles/752063/) | code-confirmed + doc-confirmed |
 | 文件系统崩溃一致性（CrashMonkey/ACE/B3、ALICE/BOB、dm-log-writes） | [CrashMonkey](https://github.com/utsaslab/crashmonkey)、OSDI14 ACE、ALICE/BOB、[dm-log-writes](https://docs.kernel.org/admin-guide/device-mapper/log-writes.html) | paper-reported + doc-confirmed |
 | proptest/quickcheck/loom/shuttle/madsim/turmoil/fail-rs | `proptest config.rs:26-178,429-433`、quickcheck README、loom README、shuttle `lib.rs:90-171`、madsim `runtime/mod.rs:47-56,205-207`、turmoil `builder.rs:56-58,192-205`、[fail-rs](https://github.com/rust-lang/fail-rs) | code-confirmed + doc-confirmed |
-| M0 161 项通过、单事务 append、CAS、doctor | `packages/orsi-core/src/store.rs:224-318`、`event.rs:9-48`、`cas.rs:53-111`、`tests/`、`.agents/notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md:13-17`、本地 `cargo test --workspace --offline` 2026-11-05 | code-confirmed + 本地执行 |
-| M1 规格的测试矩阵、40 次 fake crash、迁移 4 点、I/O 语义 | `.agents/plans/2026-11-03-m1-runtime-implementation.md:118-125,204-206,220-222,224-247,300-304,408-412,427-431,463-466,492,533,579-588` | ORSI plan |
-| 长时程 FP-01..FP-09、R2 60、R5 135、M1.5/M1.x-R 命名 | `.agents/research/2026-11-05-long-horizon-continuation.md:328-342,406-422` | ORSI research |
-| 存储 EventLogSnapshot/ProjectionCheckpoint、WAL-reset | `.agents/research/2026-11-02-storage-durability-lifecycle.md:58-64,101-126` | ORSI research |
-| replay 分层、exactly-once 上限、外部 receipt 缺口 | `.agents/research/2026-11-02-recording-replay-determinism.md:53,93,165,198` | ORSI research |
-| M2 observe-only、Adapter kill、fixture C0/C1、M2-full | `.agents/plans/2026-11-04-m2-host-eval-implementation.md:9-35,252-262,830-834,894` | ORSI plan |
+| M0 161 项通过、单事务 append、CAS、doctor | `crates/rsi-core/src/store.rs:224-318`、`event.rs:9-48`、`cas.rs:53-111`、`tests/`、`.agents/notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md:13-17`、本地 `cargo test --workspace --offline` 2026-11-05 | code-confirmed + 本地执行 |
+| M1 规格的测试矩阵、40 次 fake crash、迁移 4 点、I/O 语义 | `.agents/plans/2026-11-03-m1-runtime-implementation.md:118-125,204-206,220-222,224-247,300-304,408-412,427-431,463-466,492,533,579-588` | RSI plan |
+| 长时程 FP-01..FP-09、R2 60、R5 135、M1.5/M1.x-R 命名 | `.agents/research/2026-11-05-long-horizon-continuation.md:328-342,406-422` | RSI research |
+| 存储 EventLogSnapshot/ProjectionCheckpoint、WAL-reset | `.agents/research/2026-11-02-storage-durability-lifecycle.md:58-64,101-126` | RSI research |
+| replay 分层、exactly-once 上限、外部 receipt 缺口 | `.agents/research/2026-11-02-recording-replay-determinism.md:53,93,165,198` | RSI research |
+| M2 observe-only、Adapter kill、fixture C0/C1、M2-full | `.agents/plans/2026-11-04-m2-host-eval-implementation.md:9-35,252-262,830-834,894` | RSI plan |
 
 ## 12. 适用边界
 
-- 本文是调研与候选设计，不是实现；`orsi-chaos`/`orsi-harness` 尚未存在，所有 failpoint、oracle、矩阵与 CI 档都是候选。
+- 本文是调研与候选设计，不是实现；`rsi-chaos`/`rsi-harness` 尚未存在，所有 failpoint、oracle、矩阵与 CI 档都是候选。
 - M0 的 161 项已于 2026-11-05 本地复跑通过，但没有 CI 产物、硬件 digest 或测试报告；M1/M2 代码不存在。
 - D0/D1 的确定性只在被建模的边界内成立；不模拟真实掉电、torn sector、fsync 谎报、FS journal、宿主/provider/OS 内部、模型内部状态。
 - 所有 oracle 都是 falsifier；通过测试不等于无 bug、可靠性、liveness 或统计显著；15 reps 不是可靠性数据。
 - M2 H1-H5 只做 observe-only；fixture 最多 C0/C1，不能替代 live 宿主；host-native effect 不能证明。
 - 不承诺 exactly-once 外部副作用；per-class at-least-once + 幂等键 + receipt + 显式 reconcile + 重复检测是上限。
 - 本文不改变 M1/M2/M3 的已冻结范围；R2 60、R5 135、MIG 40、H 90 的命名冻结与 M1 40/40 的替换需 owner 签字与 ADR。
-- 外部实践只引用公开文档、论文与源码；vendor-claim 未被独立审计；参考项目只读，许可证见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 外部实践只引用公开文档、论文与源码；vendor-claim 未被独立审计；参考项目只读，许可证见 [SOURCES.md](../../references/SOURCES.md)。

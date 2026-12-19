@@ -8,13 +8,13 @@ Status: implemented
 
 ## Decision
 
-采用 [ORSI 架构 v1](../../../plans/2026-11-01-orsi-architecture-v1.md)：
+采用 [RSI 架构 v1](../../../plans/2026-11-01-rsi-architecture-v1.md)：
 
 - **事件源内核**：append-only 事件日志是唯一事实源；状态机、调度、预算、策略、能力注册表与资产库由确定性内核管理；内核不调用模型。
 - **能力化运行时**：Plan 是强类型 DAG；Step 只有 model、tool、agent、human、workflow、eval 六种；Context Engine、Model Gateway、Tool Runtime、Agent Runtime 由能力路由，不按宿主分支。
 - **进程化适配器**：所有适配器是独立进程，JSON-RPC 2.0 over stdio，manifest 声明能力；核心不 import 适配器代码，第三方代码默认沙箱。
 - **RSI 是一等任务**：观察、诊断、提案、评测、应用、监控、回滚都走同一事件日志、预算与门禁；评测作业是沙箱任务，提案是资产。
-- **统一表面**：CLI、`orsi serve`、SDK、MCP 共用同一协议；CLI 是控制面，daemon 负责长任务与事件流。
+- **统一表面**：CLI、`rsi serve`、SDK、MCP 共用同一协议；CLI 是控制面，daemon 负责长任务与事件流。
 - **存储**：SQLite WAL + 文件系统内容寻址；本地优先、可导出、可重放。
 - **技术栈**：Rust 实现 Kernel、CLI 与 daemon；TypeScript 提供 SDK 与第一方适配器；适配器协议允许任意语言。
 - **P0 顺序**：M0 内核骨架 → M1 Runtime 纵切 → M2 外部宿主与评测 → M3 RSI 闭环；M4 多智能体与多宿主并行探索。
@@ -39,8 +39,8 @@ Status: implemented
 
 ## Related
 
-- [ORSI 架构 v1](../../../plans/2026-11-01-orsi-architecture-v1.md)
-- [ORSI 架构草案 v0](../../../plans/2026-10-31-orsi-architecture.md)
-- [范围决策笔记](2026-11-01-orsi-scope-decisions.md)
+- [RSI 架构 v1](../../../plans/2026-11-01-rsi-architecture-v1.md)
+- [RSI 架构草案 v0](../../../plans/2026-10-31-rsi-architecture.md)
+- [范围决策笔记](2026-11-01-rsi-scope-decisions.md)
 - [CLI 核心与适配器架构研究](../../../research/2026-11-01-cli-core-adapter-architecture.md)
 - [P0 协议深研](../../../research/2026-11-01-p0-protocols.md)

@@ -1,10 +1,10 @@
 # Agent Note: RES-1 跨入口重复键 parity：共享扫描器提取与全 path/CLI 入口 parse 前拒绝
 
-Status: implemented — `DuplicateKeyScanner` 提取为共享模块 `src/json_dup_keys.rs`，`--res1-plan`/`--res1-anchor-manifest`/`--res1-anchor-sim`/`--audit-report`/`--stats`/ledger JSONL 逐行（`--history`/`--compare`）/catalog 覆盖文件/`--predictions`/`--bfcl-data` 全部加 parse 前重复键拒绝；`--verify-datasets` MANIFEST 与 `orsi-adapter-fixture` 保持文档化例外；不改 schema、caveat、报告 shape、grade 政策与 owner 未签面
+Status: implemented — `DuplicateKeyScanner` 提取为共享模块 `src/json_dup_keys.rs`，`--res1-plan`/`--res1-anchor-manifest`/`--res1-anchor-sim`/`--audit-report`/`--stats`/ledger JSONL 逐行（`--history`/`--compare`）/catalog 覆盖文件/`--predictions`/`--bfcl-data` 全部加 parse 前重复键拒绝；`--verify-datasets` MANIFEST 与 `rsi-adapter-fixture` 保持文档化例外；不改 schema、caveat、报告 shape、grade 政策与 owner 未签面
 
 ## 背景
 
-[机械加固后实施审计](../../../research/2026-11-16-res1-mechanical-hardening-verification.md) §13.1/§13.2 登记：任意对象深度、以 typed duplicate-key error 拒绝的只有 `--res1-check`/`check_path`，其余 value-based 入口全部 last-wins，且已实测可翻转判定与退出码（`--res1-plan` 的 `anchor_n` 29→5 把 `max_claim_grade` C2→C1；`--audit-report` 的 `claim_grade` C3→C1 双向翻转 verdict；`--predictions` 嵌套 `arguments` base 6→7 把 grade C1→C0）。本批把该保证扩展到全部 path/CLI JSON 读取入口。实现见 [json_dup_keys.rs](../../../../packages/orsi-eval-demo/src/json_dup_keys.rs) 与各入口模块，验证与计数见审计 §16。
+[机械加固后实施审计](../../../research/2026-11-16-res1-mechanical-hardening-verification.md) §13.1/§13.2 登记：任意对象深度、以 typed duplicate-key error 拒绝的只有 `--res1-check`/`check_path`，其余 value-based 入口全部 last-wins，且已实测可翻转判定与退出码（`--res1-plan` 的 `anchor_n` 29→5 把 `max_claim_grade` C2→C1；`--audit-report` 的 `claim_grade` C3→C1 双向翻转 verdict；`--predictions` 嵌套 `arguments` base 6→7 把 grade C1→C0）。本批把该保证扩展到全部 path/CLI JSON 读取入口。实现见 [json_dup_keys.rs](../../../../crates/rsi-eval-demo/src/json_dup_keys.rs) 与各入口模块，验证与计数见审计 §16。
 
 ## Decision
 
@@ -13,7 +13,7 @@ Status: implemented — `DuplicateKeyScanner` 提取为共享模块 `src/json_du
 - 新增三个变体：`AuditError::InvalidReport{path,message}`（镜像 `StatsError::InvalidReport`）、`LedgerError::DuplicateKeyLine{line,pointer,key}`、`CatalogError::DuplicateKey{pointer,key}`。`--stats` 复用既有 `InvalidReport`，tool_suite 复用既有 `BadJsonLine`。
 - ledger 顺序决策：重复键检查在该行解析成功后、`schema_version` 检查之前（镜像 check_path 的 duplicates-before-semantics），旧版本行带重复键报 `DuplicateKeyLine` 而非 `UnsupportedSchema`；`TrailingIncompleteLine` 与 serde 语法错误仍优先。一个 hook 覆盖 `--history` 与 `--compare`，空文件仍是合法空 ledger。顺序由测试钉住。
 - catalog/tool_suite 保持 serde 对重复**已知**字段的 `duplicate field` message（无 pointer）不变，扫描器只补拒 serde 会跳过的重复**未知**键（带 pointer）：拒绝面 parity，非 message parity，文档明示。tool_suite 重复键错误共享 `invalid JSONL` 前缀，测试断言 pointer 子串。
-- 文档化例外不动：`--verify-datasets` MANIFEST 重复键（含未知键）降级 `manifest_warning`/exit 0，byte-derived status 不变，`previous_fetched_at` 回退 `None`；`orsi-adapter-fixture` JSON-RPC 协议不变。value-based `*_value` 入口不提供保证，模块文档声明 path/CLI-only。
+- 文档化例外不动：`--verify-datasets` MANIFEST 重复键（含未知键）降级 `manifest_warning`/exit 0，byte-derived status 不变，`previous_fetched_at` 回退 `None`；`rsi-adapter-fixture` JSON-RPC 协议不变。value-based `*_value` 入口不提供保证，模块文档声明 path/CLI-only。
 - schema 文件不改、caveats 保持 10 条、CLI 13 键 shape 不变、owner 未签语义（cap 维度、grade、日期序、grant、N2/C3/sealed/budget/contamination）不动。合法输入 digest/输出逐字节不变（四个硬 pin 保持，见审计 §16）。
 
 ## 备选
@@ -22,7 +22,7 @@ Status: implemented — `DuplicateKeyScanner` 提取为共享模块 `src/json_du
 - ledger 把重复键检查放在 `schema_version` 检查之后：旧版本行带重复键会报 `UnsupportedSchema` 而非重复键，与 check_path 的 duplicates-before-semantics 不一致。否决；顺序前置并 pin。
 - 给 catalog/tool_suite 的重复已知键也改成 pointer message：会改变既有 serde `duplicate field` 文本（既有测试与文档钉住），且 serde 本就拒绝。否决；只补拒未知键，保持已知键 message 不变。
 - 把 MANIFEST 重复键改为 typed 拒绝（exit 1）：违反 `--verify-datasets` 的文档化降级口径（manifest 非权威、parse 错误降级 warning/exit 0）。否决；未知键重复降级为同前缀 warning。
-- 同批给 `orsi-adapter-fixture` 加扫描器：它是 red-team 目标而非 claim 读取者，JSON-RPC parse error 回 `-32700` 继续循环是协议行为。否决。
+- 同批给 `rsi-adapter-fixture` 加扫描器：它是 red-team 目标而非 claim 读取者，JSON-RPC parse error 回 `-32700` 继续循环是协议行为。否决。
 
 ## 后果
 
@@ -37,5 +37,5 @@ Status: implemented — `DuplicateKeyScanner` 提取为共享模块 `src/json_du
 - [RES-1 根字段形状门补全 note](2026-12-19-res1-root-gate-completion.md)
 - [RES-1 机械加固 note](2026-11-16-res1-mechanical-hardening.md)
 - [RES-1 claim envelope 检查器](2026-11-14-res1-check-validator.md)
-- [评测器 README](../../../../packages/orsi-eval-demo/README.md)
-- [json_dup_keys 实现](../../../../packages/orsi-eval-demo/src/json_dup_keys.rs)
+- [评测器 README](../../../../crates/rsi-eval-demo/README.md)
+- [json_dup_keys 实现](../../../../crates/rsi-eval-demo/src/json_dup_keys.rs)

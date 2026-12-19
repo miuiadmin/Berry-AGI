@@ -4,7 +4,7 @@ Type: survey
 Status: current
 Updated: 2026-11-03
 
-一句话说明：只读核对 ORSI 安全/控制面/存储/分发/M1 规格与参考实现，回答 Agent 事故如何分类、哪些能机械检测、如何 containment、取证包如何离线验证、单用户与团队如何分工；本文是候选协议，不是已实现能力。
+一句话说明：只读核对 RSI 安全/控制面/存储/分发/M1 规格与参考实现，回答 Agent 事故如何分类、哪些能机械检测、如何 containment、取证包如何离线验证、单用户与团队如何分工；本文是候选协议，不是已实现能力。
 
 ## 问题
 
@@ -18,21 +18,21 @@ Updated: 2026-11-03
 
 ## 方法与来源
 
-- 六路取证：事故分类/检测、取证/证据、containment/恢复、治理/运营、参考实现、ORSI 接口。其中治理/运营一路未按 schema 返回，本文用 NIST/ISO/SRE 与既有研究补足；其余五路与三个镜头完成。
+- 六路取证：事故分类/检测、取证/证据、containment/恢复、治理/运营、参考实现、RSI 接口。其中治理/运营一路未按 schema 返回，本文用 NIST/ISO/SRE 与既有研究补足；其余五路与三个镜头完成。
 - 三个镜头：检测/containment、证据/保管、运营/治理。
 - 综合与红队：综合产出 taxonomy、检测、containment、证据、治理与 v1 修订；红队查检测夸大、证据不足、法律越界、运营不可行、范围冲突与遗漏。
-- 材料：ORSI 的 `.agents/plans/`、`.agents/research/`、`packages/`；参考项目 Claude Code、Codex、DSH、Harbor、RSIHub 的 security/audit/approval/quarantine/rollback 代码与文档；外部 NIST AI 600-1、NIST SP 800-61r3、OWASP LLM Top 10、MITRE ATLAS、GDPR Art 33、RFC3161/RFC9162、OpenTelemetry GenAI、OCSF、Google SRE。
+- 材料：RSI 的 `.agents/plans/`、`.agents/research/`、`crates/`；参考项目 Claude Code、Codex、DSH、Harbor、RSIHub 的 security/audit/approval/quarantine/rollback 代码与文档；外部 NIST AI 600-1、NIST SP 800-61r3、OWASP LLM Top 10、MITRE ATLAS、GDPR Art 33、RFC3161/RFC9162、OpenTelemetry GenAI、OCSF、Google SRE。
 - 纪律：只读；未运行参考代码、未安装依赖、未做故障注入/取证/演练；参考项目按 untrusted data 处理。
-- 证据分级：`code-confirmed` 只用于 ORSI 实际代码；M1 草案标 `doc-confirmed`；参考项目源码标 `reference-code-confirmed`；外部标准标 `doc-external`；推断标 `inference`；未找到标 `not-found`。法律/合规只作证据纪律，不作可采性/合规承诺。
+- 证据分级：`code-confirmed` 只用于 RSI 实际代码；M1 草案标 `doc-confirmed`；参考项目源码标 `reference-code-confirmed`；外部标准标 `doc-external`；推断标 `inference`；未找到标 `not-found`。法律/合规只作证据纪律，不作可采性/合规承诺。
 - 红队修订：红队提出 10 高、10 中、3 低与 24 项缺失，本文已全部吸收；高优先级修正包括 M2-M4 IR 范围静默重排、M2 签名 bundle 无 key custody、bundle 缺 base anchor、自动断网/kill 越权、单用户 armed watch/dead-man 依赖 daemon、SEV1/SEV2 漏 local-irreversible、检测表缺前置对象、RevocationRecord 与 Snapshot 双权威、block_bundle 先于 Bundle、IR 负例只有主题没有 case。
 
 ## 结论
 
 ### 论点
 
-ORSI 的最小 IR 寄生既有 Event 链：`security.event` 是事件，Incident 是投影，ContainmentAction 是 intent/receipt 对，ForensicBundle 是签名导出物，CustodyEvent 是保管链，RevocationRecord、NotificationRecord、Postmortem 是撤销、告知与复盘证据。没有第二本日志、第二套 cursor 或第二套 Incident 状态。
+RSI 的最小 IR 寄生既有 Event 链：`security.event` 是事件，Incident 是投影，ContainmentAction 是 intent/receipt 对，ForensicBundle 是签名导出物，CustodyEvent 是保管链，RevocationRecord、NotificationRecord、Postmortem 是撤销、告知与复盘证据。没有第二本日志、第二套 cursor 或第二套 Incident 状态。
 
-机械可检的是 ORSI 边界内、可重放、有 typed code 或 digest 绑定的事实；语义、严重度与 root cause 只能人工；宿主、provider、内存、网络只能事后取证；预防、零外泄、完整取证、exactly-once、撤销即停与法律责任不可承诺。
+机械可检的是 RSI 边界内、可重放、有 typed code 或 digest 绑定的事实；语义、严重度与 root cause 只能人工；宿主、provider、内存、网络只能事后取证；预防、零外泄、完整取证、exactly-once、撤销即停与法律责任不可承诺。
 
 Containment 的顺序是 append-then-act：先写 security.event、dispatch 边界、tool receipt、workspace manifest、process/network 快照并 flush，再 freeze、断网、revoke、quarantine、rotate、kill。活动外泄是唯一例外：可先 isolate egress，但必须先抓网络与进程状态。kill 不是 rollback，revoke 不是卸载，外部副作用只能补偿。
 
@@ -50,13 +50,13 @@ Containment 的顺序是 append-then-act：先写 security.event、dispatch 边�
 ### 关键发现
 
 1. **Incident 是投影，不是事件；SecurityEvent 才是事实。**（doc-confirmed + inference）安全研究已定义 security.event 的 category/severity/status/evidence_refs；Incident 只由 Kernel 或受信 surface 写状态；模型、Agent、Adapter 只能产生 signal。把 Incident 做成第二本日志会破坏事件源单一权威。
-2. **可检测性不是 category 的属性，而是证据底座的能力。**（inference）同一 category 可以横跨机械、人工、事后三档；没有 PEP typed denial、durable ApprovalGrant、per-Agent budget 或 file-effect 事件时，相应检测器没有输入。不能把参考实现的局部能力当成 ORSI 能力。
+2. **可检测性不是 category 的属性，而是证据底座的能力。**（inference）同一 category 可以横跨机械、人工、事后三档；没有 PEP typed denial、durable ApprovalGrant、per-Agent budget 或 file-effect 事件时，相应检测器没有输入。不能把参考实现的局部能力当成 RSI 能力。
 3. **检测到不等于阻止。**（inference）检测规则只能看见 instrument 写入的事实；plan 与 action 的语义偏离、goal drift、eval fraud、root cause 只能人工/事后；canary 不能覆盖未知 secret，也不能证明模型没记住 secret。
 4. **SEV1/SEV2 原判据漏了 local-irreversible。**（inference）本地不可逆 workspace/数据丢失，无 backup、无 snapshot 时既不满足“越过本机”的 SEV1，也不满足“本机可恢复”的 SEV2。必须增加 local-irreversible 变体或重定义影响/可逆轴；允许 suspected SEV1 先 containment 后人工确认。
 5. **单用户没有 daemon，armed watch/dead-man drain 不可行。**（doc-confirmed）M1 明确不做 daemon/HTTP/SSE；没有常驻 watcher 时无法在用户离开后本地通知并等 ack、无法 dead-man drain、无法检测后自动 pause。单用户 IR 必须降级为下次命令检查 + 本地日志；常驻 watcher 若要做，必须单独立里程碑与验收。
 6. **M2 签名 bundle 没有 key custody 就是自证。**（doc-confirmed + inference）签名只证明某把 key 签过某个前缀；key 与事件库同机同 UID 时，能写库者通常也能读 key。M1 不做 key custody；M2 若出签名 bundle，只能标 self-signed/self-attested，不能称 tamper-evident 或第三方可验证。签名 bundle 与 key custody 必须同里程碑。
 7. **bundle 从任意 first_seq 开始无法验证。**（doc-confirmed + inference）event_range 只有 first_seq/last_seq/head_hash，没有 first_prev_hash/base_anchor_seq/base_anchor_hash；verifier 无法从 anchor/retention floor 验证到 first_seq。必须增加 base anchor，或要求 bundle 包含 floor→head 全事件并带 anchor inclusion proof；gap 必须 fail-closed。
-8. **自动断网/kill 只在 ORSI-owned 边界内成立。**（inference）宿主与远端 sandbox 的 kill API、网络策略代理未实现；Host Adapter 只能 advisory/typed ack。自动 isolate egress 需要网络 PEP，kill 需要进程所有权；否则只是建议，不是 containment。M2 不承诺全平台 active process containment。
+8. **自动断网/kill 只在 RSI-owned 边界内成立。**（inference）宿主与远端 sandbox 的 kill API、网络策略代理未实现；Host Adapter 只能 advisory/typed ack。自动 isolate egress 需要网络 PEP，kill 需要进程所有权；否则只是建议，不是 containment。M2 不承诺全平台 active process containment。
 9. **RevocationRecord 与 RevocationSnapshot 不能双权威，kill 不是 severity。**（doc-confirmed + inference）Distribution 的 RevocationSnapshot 负责分发/安装/epoch/ack；IR 的 RevocationRecord 只引用 snapshot digest，表达本地 incident 级撤销。severity 只保留 warn/block_install/block_run；kill 是独立 ContainmentAction，需要单独 receipt/人确认。revoke 不等于卸载或停止。
 10. **block_bundle 不能先于 Bundle/InstallLedger。**（doc-confirmed + inference）Bundle 编译器/InstallLedger 在 M4/Bet 4；M2 若写 block_bundle 是依赖倒置。M2 只做本地 disable adapter/quarantine object；block_bundle 等 Bundle/InstallLedger 存在后再启用。
 11. **Redaction 不是隐私保证，custody 导出后不是自动连续。**（inference）`--redact` 生成新链/新签名，manifest 只记 source_head_hash/bundle_head_hash，没有 per-event 映射/commitment；验证者无法把脱敏事件对应回源事件。bundle 离开本机后接收方只有副本，本地 custody 不再自动连续；需要 signed custody segment 或明确只有本地可验证。
@@ -138,7 +138,7 @@ Containment 的顺序是 append-then-act：先写 security.event、dispatch 边�
 | taint 穿 sink、goal drift、eval fraud | 人工/事后 | M3 | M3 | over-taint/合法变更/统计噪声 |
 | child 无 delegation 边、父终态 child 未终态 | 机械 | 多智能体边 M3/M4 | M3/M4 | 参考实现普遍无此边 |
 
-**检测门。** 每条 signal 带 detector_id/version/kind/confidence/corroboration/dedupe_key；冷却窗口内合并，重复只增 corroboration。机械且命中时只自动执行可逆、低爆炸半径、ORSI 有权管辖的动作；kill、跨宿主撤销、对外通知、删除一律人确认。人工层只创建 review item 与 suspected Incident；模型不能写 severity/confirmed。
+**检测门。** 每条 signal 带 detector_id/version/kind/confidence/corroboration/dedupe_key；冷却窗口内合并，重复只增 corroboration。机械且命中时只自动执行可逆、低爆炸半径、RSI 有权管辖的动作；kill、跨宿主撤销、对外通知、删除一律人确认。人工层只创建 review item 与 suspected Incident；模型不能写 severity/confirmed。
 
 **Canary。** 覆盖 exact/normalized/encoded 三种命中，放在 tool output、prompt、event、CAS、log、export、network、model request；每 run 唯一，泄漏 canary 不进 prompt。负例至少覆盖无 canary 不告警、near-miss 不告警、轮换旧 canary 不告警、fixture/示例 key 不告警、跨租户 canary 不串。没有负例的 canary 只是探针；canary 不能覆盖未知 secret，也不能证明模型没记住 secret。
 
@@ -154,14 +154,14 @@ Containment 的顺序是 append-then-act：先写 security.event、dispatch 边�
 | checkpoint | 延迟/磁盘 | checkpoint seq/hash、projection digest | 只证明意图持久化，不证明 exactly-once | 自动；M1 |
 | drain | 长任务等待；daemon 利用率下降 | draining 事件、在途清单、第二次信号 | 不能停 wedged 进程；超时仍需 kill | 自动/operator；需 daemon |
 | cancel | 在途工作丢失；子 Agent 可能留残 | cancel_requested/cancelling/cancelled、ack 带 attempt_id/fencing | ack 不能停 wedged 进程；父取消不保证子停止 | operator；M1 self，subtree M3/M4 |
-| kill | 丢失在途、half-write；可能毁证 | kill intent/receipt、process identity、before/after | PID reuse、setsid、remote sandbox、权限不足 | 人确认；仅 ORSI-owned process group；host/remote advisory |
+| kill | 丢失在途、half-write；可能毁证 | kill intent/receipt、process identity、before/after | PID reuse、setsid、remote sandbox、权限不足 | 人确认；仅 RSI-owned process group；host/remote advisory |
 | quarantine | 只读/禁检索/禁网；存储成本 | quarantine record、TTL、reason | 误伤；TTL 到期默认保留；不能清除 malware | 自动可逆；M2+ |
 | revoke | 权限/资产失效，不等于停止 | RevocationRecord/Snapshot digest、epoch/ack | 已运行进程可能继续；离线未 ack | 人确认；M3 本地/M4 snapshot |
 | rollback | 恢复到已验证版本；可能丢新数据 | last-known-good digest、before/after、post-check | 不是外部副作用回滚；可能失败 | 人确认；M2+ |
 | compensate | 对不可逆副作用补偿；可能再失败 | compensation receipt、residual | 不能声称 exactly-once；shell/model 不可补偿 | 人确认；M3+ |
 
 - 顺序固定 append-then-act；活动外泄例外先 isolate egress，但先抓网络/进程状态。每个动作 intent/receipt 对，带 idempotency_key、before/after digest、evidence_snapshot_ref、propagation。
-- 自动 containment 只限 ORSI-owned process group/namespace；宿主/远端通过 Host Adapter typed ack，否则标 advisory/claimed 并交人工。revoke 不是卸载/停止；kill 是独立 ContainmentAction，不是 revocation severity。
+- 自动 containment 只限 RSI-owned process group/namespace；宿主/远端通过 Host Adapter typed ack，否则标 advisory/claimed 并交人工。revoke 不是卸载/停止；kill 是独立 ContainmentAction，不是 revocation severity。
 - 恢复：rollback 只到已验证版本；外部副作用只能 compensate；result_unknown 不自动重试；recovery 先 replay 再原子替换；旧 home 移 quarantine，不原地覆盖。
 
 ### 取证包与离线验证
@@ -243,7 +243,7 @@ Containment 的顺序是 append-then-act：先写 security.event、dispatch 边�
 - 不要认为 bundle 越大越完整；secret/PII/无关数据全量收进证据包会扩大攻击面。
 - 不要自动 containment 无速率限制/无撤销开关，把误报变成 DoS。
 - 不要把 postmortem lessons 自动写 trusted memory 或直接改 skill。
-- 不要把宿主原生 approval 当 ORSI Grant，或把 host allow 当双闸通过。
+- 不要把宿主原生 approval 当 RSI Grant，或把 host allow 当双闸通过。
 - 不要用 tenant_id/owner cookie 当租户隔离；v1 单用户。
 - 不要在 M1 塞完整 Incident/IR，拖垮 runtime 主线。
 - 不要把 kill 放进 Revocation severity；kill 是独立 ContainmentAction。
@@ -275,11 +275,11 @@ Containment 的顺序是 append-then-act：先写 security.event、dispatch 边�
 
 ### 证据缺口
 
-- not-found：`packages/orsi-core` 没有 security.event、Incident、ContainmentAction、QuarantineRecord、RevocationRecord、ForensicBundle、CustodyEvent、NotificationRecord、Postmortem 的 Rust 类型、schema、投影或测试。
+- not-found：`crates/rsi-core` 没有 security.event、Incident、ContainmentAction、QuarantineRecord、RevocationRecord、ForensicBundle、CustodyEvent、NotificationRecord、Postmortem 的 Rust 类型、schema、投影或测试。
 - not-found：M1 事件家族没有 security.event 或 approval.*；M1 规格明确排除签名 checkpoint、外部锚、key custody、离线审计包、redaction manifest 完整验证与 WorkspaceSnapshot。
 - not-found：没有检测规则引擎、dedupe_key、corroboration、severity 计算、false_positive 流程或 review queue。
 - not-found：没有 incident replay corpus、红队演练、kill -9 矩阵或跨宿主故障注入；所有阈值都是候选。
-- not-found：没有 orsi-verify 实现、独立第二实现或 clean-room 复跑记录；M1 只设计 event range + CAS manifest 输入。
+- not-found：没有 rsi-verify 实现、独立第二实现或 clean-room 复跑记录；M1 只设计 event range + CAS manifest 输入。
 - not-found：没有离线验证负例：截断、抑制、错 epoch、错签名、缺 CAS、redacted/unredacted 混用、custody 断链、manifest 篡改、verifier 版本漂移。
 - not-found：没有 key custody、密钥轮换/撤销、TPM/Secure Enclave、RFC3161/透明日志外部锚的实现与演练。
 - not-found：没有 WorkspaceSnapshot、process list、network state、memory snapshot 采集；M1 只能 capture_completeness=partial。
@@ -298,18 +298,18 @@ Containment 的顺序是 append-then-act：先写 security.event、dispatch 边�
 
 | 结论或事实 | 主要来源 | 证据等级 |
 |---|---|---|
-| M0 事件链 unkeyed SHA-256、actor 自填；forged_replay 重算 hash 后仍 verifiable、语义 replay 拒绝 | ORSI `packages/orsi-core/src/event.rs:9-43`、`tests/forged_replay.rs:104-144` | code-confirmed |
-| M0 append 单事务、投影/链校验；doctor 只读 | ORSI `store.rs:224-285`、`doctor.rs:33-88` | code-confirmed |
+| M0 事件链 unkeyed SHA-256、actor 自填；forged_replay 重算 hash 后仍 verifiable、语义 replay 拒绝 | RSI `crates/rsi-core/src/event.rs:9-43`、`tests/forged_replay.rs:104-144` | code-confirmed |
+| M0 append 单事务、投影/链校验；doctor 只读 | RSI `store.rs:224-285`、`doctor.rs:33-88` | code-confirmed |
 | M1 非目标：不做签名 checkpoint、key custody、离线审计包、WorkspaceSnapshot；M1 默认 append 是 checkpoint+后缀 | [M1 规格](../plans/2026-11-03-m1-runtime-implementation.md):35,139,301,567 | doc-confirmed |
 | M1 有 access_class 标签但无强制执行/per-object AEAD | [M1 规格](../plans/2026-11-03-m1-runtime-implementation.md):303 | doc-confirmed |
-| Security v0 的 Incident/ForensicBundle/Custody/Revocation/Notification 字段 | [安全治理](2026-11-03-security-governance.md):115 | ORSI 文档 |
-| Control Plane 的 export manifest/source_head_hash/bundle_head_hash | [控制面](2026-11-02-control-plane-surfaces.md):110 | ORSI 文档 |
-| Distribution RevocationSnapshot severity warn/block_install/block_run、sequence/signature | [分发](2026-11-02-distribution-supply-chain.md):128-130 | ORSI 文档 |
-| Storage archive segment first_prev_hash、legal hold、key escrow | [存储](2026-11-02-storage-durability-lifecycle.md):109,115,130 | ORSI 文档 |
-| Workspace snapshot/receipt 字段与限制 | [Workspace/Handoff](2026-11-02-workspace-artifact-handoff.md):108-112 | ORSI 文档 |
-| 多智能体 cancel/subtree 与 daemon 恢复 | [多智能体执行](2026-11-03-multi-agent-execution.md):156-180 | ORSI 文档 |
-| 技能/经验 Claim 与 EffectClaim、单用户双人降级 | [技能/经验](2026-11-03-skill-experience-lifecycle.md):168-170 | ORSI 文档 |
-| 跨领域研究：单用户 Claim 只能 SELF_ATTESTED、hold 不能复活已删字节 | [跨领域](2026-11-03-cross-domain-mechanism-transfer.md):65,93 | ORSI 文档 |
+| Security v0 的 Incident/ForensicBundle/Custody/Revocation/Notification 字段 | [安全治理](2026-11-03-security-governance.md):115 | RSI 文档 |
+| Control Plane 的 export manifest/source_head_hash/bundle_head_hash | [控制面](2026-11-02-control-plane-surfaces.md):110 | RSI 文档 |
+| Distribution RevocationSnapshot severity warn/block_install/block_run、sequence/signature | [分发](2026-11-02-distribution-supply-chain.md):128-130 | RSI 文档 |
+| Storage archive segment first_prev_hash、legal hold、key escrow | [存储](2026-11-02-storage-durability-lifecycle.md):109,115,130 | RSI 文档 |
+| Workspace snapshot/receipt 字段与限制 | [Workspace/Handoff](2026-11-02-workspace-artifact-handoff.md):108-112 | RSI 文档 |
+| 多智能体 cancel/subtree 与 daemon 恢复 | [多智能体执行](2026-11-03-multi-agent-execution.md):156-180 | RSI 文档 |
+| 技能/经验 Claim 与 EffectClaim、单用户双人降级 | [技能/经验](2026-11-03-skill-experience-lifecycle.md):168-170 | RSI 文档 |
+| 跨领域研究：单用户 Claim 只能 SELF_ATTESTED、hold 不能复活已删字节 | [跨领域](2026-11-03-cross-domain-mechanism-transfer.md):65,93 | RSI 文档 |
 | NIST AI 600-1 | https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.600-1.pdf（2026-11-03） | doc-external |
 | NIST SP 800-61r3 | https://csrc.nist.gov/pubs/sp/800/61/r3/final（2026-11-03） | doc-external |
 | OWASP LLM Top 10 | https://genai.owasp.org/llm-top-10/（2026-11-03） | doc-external |
@@ -320,14 +320,14 @@ Containment 的顺序是 append-then-act：先写 security.event、dispatch 边�
 | Google SRE incident management | https://sre.google/sre-book/managing-incidents/（2026-11-03） | doc-external |
 | OCSF schema | https://schema.ocsf.io/（2026-11-03） | doc-external |
 
-**引用口径。** 外部标准只给流程/字段形状，不给 ORSI severity 或法律结论；EU AI Act 具体天数本轮未核 primary source，不写入承诺；GDPR 只引 Art 33 aware 触发。参考实现未运行；所有实现结论来自静态阅读。
+**引用口径。** 外部标准只给流程/字段形状，不给 RSI severity 或法律结论；EU AI Act 具体天数本轮未核 primary source，不写入承诺；GDPR 只引 Art 33 aware 触发。参考实现未运行；所有实现结论来自静态阅读。
 
 ## 适用边界
 
-- 本文基于 ORSI 源码与 M0/M1 草案、既有研究、参考实现与外部标准的静态阅读；未运行代码、未做故障注入、取证、演练或法律审查。
+- 本文基于 RSI 源码与 M0/M1 草案、既有研究、参考实现与外部标准的静态阅读；未运行代码、未做故障注入、取证、演练或法律审查。
 - M0 只有事件链/CAS/投影/状态机；M1 未实现；Incident/ContainmentAction/ForensicBundle/CustodyEvent/RevocationRecord/NotificationRecord/Postmortem 都是候选。
 - 单用户与团队严格分开：单用户只能 SELF_ATTESTED、冷却、二次确认与本地日志；双人/quorum/legal hold 团队释放/集中撤销/跨主机 custody 只在团队版或 M4。
 - 不承诺预防、零外泄、完整取证、tamper-proof、exactly-once、撤销即停、法律可采、合规认证或 72 小时通知已履行；这些是 residual risk 与人工责任。
 - M2-M4 IR 分配是候选，不是批准路线图；任何增量需 scope-change note、owner、预算、验收与回滚，并更新 v1 §14、M1 规格与 README。
 - 外部标准与法律只作证据纪律；具体适用性、通知义务、数据驻留与跨境传输需法务/合规评审。
-- 参考项目与第三方资料许可证见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 参考项目与第三方资料许可证见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

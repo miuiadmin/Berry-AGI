@@ -4,7 +4,7 @@ Status: implemented — `--res1-check` 给 schema 已声明但 checker 不消费
 
 ## 背景
 
-[机械加固后实施审计](../../../research/2026-11-16-res1-mechanical-hardening-verification.md) §10.2/§13.5 登记了 schema 声明但 checker 不读的根字段错类型被静默接受的 fail-open。[schema 闭合第三批](2026-12-19-res1-schema-closure-shape-gates.md)已给 `transfer_edges`/`evidence_refs`/`plan_ref` 加 present 形状门；本批把同一模式补全到其余 11 个已声明根字段。摸底（只读变异探针 `/tmp/orsi-root-gate-recon`，40 个 claim）核实：11 字段全部不被 `Claim`/`parse_claim`/`normalize_claim` 消费、不投影 `request_digest`，错类型全部 fail-open（注入 `=5` 仍 valid/C2/digest 不变），null 全部 digest 中性。实现见 [res1_check.rs](../../../../packages/orsi-eval-demo/src/res1_check.rs)，验证与计数见审计 §15。
+[机械加固后实施审计](../../../research/2026-11-16-res1-mechanical-hardening-verification.md) §10.2/§13.5 登记了 schema 声明但 checker 不读的根字段错类型被静默接受的 fail-open。[schema 闭合第三批](2026-12-19-res1-schema-closure-shape-gates.md)已给 `transfer_edges`/`evidence_refs`/`plan_ref` 加 present 形状门；本批把同一模式补全到其余 11 个已声明根字段。摸底（只读变异探针 `/tmp/rsi-root-gate-recon`，40 个 claim）核实：11 字段全部不被 `Claim`/`parse_claim`/`normalize_claim` 消费、不投影 `request_digest`，错类型全部 fail-open（注入 `=5` 仍 valid/C2/digest 不变），null 全部 digest 中性。实现见 [res1_check.rs](../../../../crates/rsi-eval-demo/src/res1_check.rs)，验证与计数见审计 §15。
 
 ## Decision
 
@@ -14,7 +14,7 @@ Status: implemented — `--res1-check` 给 schema 已声明但 checker 不消费
 - `prereg_id`：缺省/null 合法，present 非 null 经 `field_non_empty_string`（schema 忠实 `minLength: 1`）；空串是 typed error，纯空白合法——刻意不做 `supersedes` 式 ECMA-262 `\S` 收紧（`evidence_refs` 先例）。
 - `caveats`：缺省/null 合法，present 非 null 必须是字符串数组，逐项校验（pointer `/caveats/{index}`）；items 无 minLength，空串条目合法。与报告静态 10 条 caveats 无关，后者不动。
 - `contamination` 只做顶层对象门（`plan_ref` 先例：同 `pending_s2`、`$defs` 同样带 required）：四个 required 键、status enum、probes 结构、`provenance_digest` 一律不强制，`contamination: {}` 保持合法。
-- 同名被消费字段不触碰：`defeaters[].status`、`anchor.non_inferiority.prereg.prereg_id`、`change.approval_grant.scope`、报告 `status`/`caveats` 输出。根未知键与 `x-orsi-*` 扩展仍静默忽略（无根闭合，R1-13/R1-17 归 owner）；canonical_claim-only 根字段仍忽略，v0/system fixture digest pin 依赖此行为。
+- 同名被消费字段不触碰：`defeaters[].status`、`anchor.non_inferiority.prereg.prereg_id`、`change.approval_grant.scope`、报告 `status`/`caveats` 输出。根未知键与 `x-rsi-*` 扩展仍静默忽略（无根闭合，R1-13/R1-17 归 owner）；canonical_claim-only 根字段仍忽略，v0/system fixture digest pin 依赖此行为。
 - schema 文件不改、caveats 保持 10 条、CLI 13 键 shape 不变、`Claim`/`normalize_claim`/`caveats()`/`CheckReport` 不动。合法 claim 的接受面与 digest 逐字节不变（四个硬 pin 保持，见审计 §15）。
 
 ## 备选
@@ -37,5 +37,5 @@ Status: implemented — `--res1-check` 给 schema 已声明但 checker 不消费
 - [RES-1 跨入口重复键 parity note](2026-12-19-res1-dup-key-parity.md)
 - [RES-1 机械加固 note](2026-11-16-res1-mechanical-hardening.md)
 - [RES-1 claim envelope 检查器](2026-11-14-res1-check-validator.md)
-- [评测器 README](../../../../packages/orsi-eval-demo/README.md)
-- [res1_check 实现](../../../../packages/orsi-eval-demo/src/res1_check.rs)
+- [评测器 README](../../../../crates/rsi-eval-demo/README.md)
+- [res1_check 实现](../../../../crates/rsi-eval-demo/src/res1_check.rs)

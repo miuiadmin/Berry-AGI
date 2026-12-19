@@ -8,9 +8,9 @@ Updated: 2026-11-17
 
 ## 0. 范围、方法与边界
 
-**审计对象。** 未提交的 RES-1 fail-closed 批次：`git status` 的 12 个已改路径（[checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)、[RES-1 设计草案](../plans/2026-11-13-res1-design.md)、4 份 research、[根 README](../../README.md)、[评测器 README](../../packages/orsi-eval-demo/README.md)、[res1_check.rs](../../packages/orsi-eval-demo/src/res1_check.rs) 与 3 个 tests）加 3 个未跟踪文件（[RES-1 fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md) 研究稿、本审计报告、`.agents/tools/res1-omission-audit-workflow.js` 一次性脚本）。4 份已改 research 是 claim schema consolidation、judge authority implementation、offline pilot construction 与 comprehensive retrospective。四条规则的设计依据与实现边界见 fail-closed 加固 §1 与 §6；实现入口是 `res1_check.rs` 的 `check_anchor`、`cap_findings`、`normalize_*` 与 `request_digest`。
+**审计对象。** 未提交的 RES-1 fail-closed 批次：`git status` 的 12 个已改路径（[checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)、[RES-1 设计草案](../plans/2026-11-13-res1-design.md)、4 份 research、[根 README](../../README.md)、[评测器 README](../../crates/rsi-eval-demo/README.md)、[res1_check.rs](../../crates/rsi-eval-demo/src/res1_check.rs) 与 3 个 tests）加 3 个未跟踪文件（[RES-1 fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md) 研究稿、本审计报告、`.agents/tools/res1-omission-audit-workflow.js` 一次性脚本）。4 份已改 research 是 claim schema consolidation、judge authority implementation、offline pilot construction 与 comprehensive retrospective。四条规则的设计依据与实现边界见 fail-closed 加固 §1 与 §6；实现入口是 `res1_check.rs` 的 `check_anchor`、`cap_findings`、`normalize_*` 与 `request_digest`。
 
-**方法。** 四路并行只读审计分别覆盖规则边界、测试覆盖、文档状态与仓库/提交面；每一路用 `source_path:line` 与逐字引用记录 finding，并用 `/tmp` 临时 claim 实跑 CLI 交叉验证。本综合者重开关键文件核对行号，用 `rg` 静态计数 `#[test]`，并区分两个基线：HEAD `5fd77bb` 是 workspace 1,012、package 851、`res1_check` 133、`res1_schema` 27、`res1_anchor_manifest` 44、`res1_plan` 68、`res1_anchor_sim` 76、golden 8 个表驱动函数/163 条 vector、RES-1 374；未提交工作树（含本批）是 workspace 1,023、package 862、`res1_check` 144、golden 165 条 vector、RES-1 385。本批实跑 `cargo test -p orsi-eval-demo --offline --test res1_check --test res1_golden --test res1_schema --test res1_anchor_manifest`（144/8/27/44 全部通过），并跑 `node .agents/tools/check-docs.mjs --strict`（117 篇 / 0 告警，含本报告；HEAD 为 115 篇）。
+**方法。** 四路并行只读审计分别覆盖规则边界、测试覆盖、文档状态与仓库/提交面；每一路用 `source_path:line` 与逐字引用记录 finding，并用 `/tmp` 临时 claim 实跑 CLI 交叉验证。本综合者重开关键文件核对行号，用 `rg` 静态计数 `#[test]`，并区分两个基线：HEAD `5fd77bb` 是 workspace 1,012、package 851、`res1_check` 133、`res1_schema` 27、`res1_anchor_manifest` 44、`res1_plan` 68、`res1_anchor_sim` 76、golden 8 个表驱动函数/163 条 vector、RES-1 374；未提交工作树（含本批）是 workspace 1,023、package 862、`res1_check` 144、golden 165 条 vector、RES-1 385。本批实跑 `cargo test -p rsi-eval-demo --offline --test res1_check --test res1_golden --test res1_schema --test res1_anchor_manifest`（144/8/27/44 全部通过），并跑 `node .agents/tools/check-docs.mjs --strict`（117 篇 / 0 告警，含本报告；HEAD 为 115 篇）。
 
 **边界。** 本报告只读，不改代码与现有文档；不认证任何证据真实，不改 owner 签署状态（仍为 0/17）；`valid=true` 仍只表示机械规则没有 error finding。规则 2/3 的输入类型与交叉分支按代码阅读加四路 CLI 探测结论复核，综合阶段未重跑全部探测。测试计数是静态 `#[test]` 计数，与本次实跑的四个目标数一致；全 workspace 单条命令复跑、clippy、fmt 不在综合阶段执行面。
 
@@ -26,12 +26,12 @@ Updated: 2026-11-17
 
 ## 2. 规则边界矩阵
 
-下表 `:line` 默认指 [res1_check.rs](../../packages/orsi-eval-demo/src/res1_check.rs)；测试函数行显式标注 `tests/res1_check.rs`。
+下表 `:line` 默认指 [res1_check.rs](../../crates/rsi-eval-demo/src/res1_check.rs)；测试函数行显式标注 `tests/res1_check.rs`。
 
 | 规则 | 正例（当前断言） | 负例（当前断言） | 遗漏分支（当前行为） |
 |---|---|---|---|
-| 1 C2/C3 缺 anchor -> C1 | `anchor_missing_c2_caps_c1`、`anchor_missing_c3_caps_c1`（[tests/res1_check.rs](../../packages/orsi-eval-demo/tests/res1_check.rs):2901、:2927）；golden `positive_anchor_not_modeled_caps_c1` | C1 不套该 cap（tests/res1_check.rs:2914）；C4 只由 `E_C4_NOT_OPEN` 处理；带 anchor 对象时走阈值检查 | `:2250` 提前返回跳过 anchor 对象内的回归、`E_ANCHOR_EVENTS`、`E_ANCHOR_TASK_COUNT`、`E_ANCHOR_SPLIT_REF`、coverage、freeze、provenance、exposure、disjoint、single-arm；选择面 `E_ANCHOR_SELECTABLE`/`E_ANCHOR_FEEDS_FEEDBACK` 由 `check_anchor_selection`（`:2151`）独立运行，不在跳过范围；`anchor:null` 等同缺省但 `anchor:{}` 是 typed error；C4 专属 warning 文案无断言 |
-| 2 anchor split 缺 provenance -> C1 | `anchor_missing_provenance_caps_c1`、`anchor_provenance_null_matches_absent_for_the_check`（[tests/res1_check.rs](../../packages/orsi-eval-demo/tests/res1_check.rs):2946、:3002）；显式 `real_task` 不 cap 且同 digest（tests/res1_check.rs:2960）；diagnostic 只 warning（tests/res1_check.rs:2982） | `synthetic`/`public_benchmark_proxy` 各按既有 cap；非 anchor split 不检查 | `:2329` 只处理 anchor split；非 anchor 的 gate/train/transfer 与不带 `execution_role=anchor` 的 sealed/confirmation 的 provenance 完全不被读取（fail-closed 加固 §1.2 已列为已知排除项）；未被 `anchor.split_refs` 引用的 anchor split 仍 cap 整份 claim；缺省与显式 `real_task` 的 digest/grade 分歧无测试 |
+| 1 C2/C3 缺 anchor -> C1 | `anchor_missing_c2_caps_c1`、`anchor_missing_c3_caps_c1`（[tests/res1_check.rs](../../crates/rsi-eval-demo/tests/res1_check.rs):2901、:2927）；golden `positive_anchor_not_modeled_caps_c1` | C1 不套该 cap（tests/res1_check.rs:2914）；C4 只由 `E_C4_NOT_OPEN` 处理；带 anchor 对象时走阈值检查 | `:2250` 提前返回跳过 anchor 对象内的回归、`E_ANCHOR_EVENTS`、`E_ANCHOR_TASK_COUNT`、`E_ANCHOR_SPLIT_REF`、coverage、freeze、provenance、exposure、disjoint、single-arm；选择面 `E_ANCHOR_SELECTABLE`/`E_ANCHOR_FEEDS_FEEDBACK` 由 `check_anchor_selection`（`:2151`）独立运行，不在跳过范围；`anchor:null` 等同缺省但 `anchor:{}` 是 typed error；C4 专属 warning 文案无断言 |
+| 2 anchor split 缺 provenance -> C1 | `anchor_missing_provenance_caps_c1`、`anchor_provenance_null_matches_absent_for_the_check`（[tests/res1_check.rs](../../crates/rsi-eval-demo/tests/res1_check.rs):2946、:3002）；显式 `real_task` 不 cap 且同 digest（tests/res1_check.rs:2960）；diagnostic 只 warning（tests/res1_check.rs:2982） | `synthetic`/`public_benchmark_proxy` 各按既有 cap；非 anchor split 不检查 | `:2329` 只处理 anchor split；非 anchor 的 gate/train/transfer 与不带 `execution_role=anchor` 的 sealed/confirmation 的 provenance 完全不被读取（fail-closed 加固 §1.2 已列为已知排除项）；未被 `anchor.split_refs` 引用的 anchor split 仍 cap 整份 claim；缺省与显式 `real_task` 的 digest/grade 分歧无测试 |
 | 3 exact 零事件 | events 缺省或 0 合法；`tost` 忽略 99（tests/res1_check.rs:2551） | 1/10/11 都 `!valid` + `E_ANCHOR_EVENTS` + `anchor.method` C1（tests/res1_check.rs:2493） | diagnostic D claim 带 anchor 对象且 exact 正事件时 `valid=false`、`effective=D`、`caps=[]`、`anchor.status=rejected`，与 improvement 的 C1 cap 不对称且无测试；负数/非整数 `regression_events` 的 typed error 无测试；不按 events/count 重算 CP 仍未实现 |
 | 4 身份 digest 投影 | 非默认 `approval_mode`、present 非 null 的 `verifier_id`/`calibration_id`/`grant_ref` 改变 digest（tests/res1_check.rs:3652、:3565、:3715）；旧 pin 稳定（tests/res1_check.rs:3779） | 缺省/null/`one_shot` 同 digest；`judge.calibration`/`jvr` 不投影 | 无 `parse_grant_ref`、无 `approval_mode` enum、无 `verifier_id`/`calibration_id` 类型/非空校验；`normalize_grant_ref` 只投影三键，未知键被丢弃；无 `canonicalization_version` |
 
@@ -67,7 +67,7 @@ Updated: 2026-11-17
 
 **已实现。** `normalize_verifier` 复制三个既有键，再对 present 非 null 的 `verifier_id`/`calibration_id` 原值写入（`res1_check.rs:3828`）；`normalize_change` 的 approval_grant 投影在五个 grant 字段之外单独插入非默认 `approval_mode`；`normalize_grant_ref` 对 present 对象只投影 `grant_id`/`grant_digest`/`grant_version`（`res1_check.rs:4013`），内层 null 省略、未知键忽略、非对象 present 值原样保留。缺省/null/`one_shot` 不写键，旧 claim digest 逐字节不变；两条 hard pin 保持；规则 4 不改变 grade、findings、caps 或 13 键 shape。
 
-**输入校验缺口（高）。** 四个身份字段只做 digest 投影、不做 schema 级校验：`grant_ref` 没有 parser，缺三键、空对象或只含未知键的对象都被接受并投影；`approval_mode` 只按 `optional_string` 读取、不校验 enum；`verifier_id`/`calibration_id` 不校验类型或空串。四路探测实测：`grant_ref:{}` 与 `grant_ref:{"linkage":"dereferenced"}` 共享 digest（未知键被丢弃），`grant_ref:{"grant_id":"g"}` 也被接受；d0 claim 的 `approval_mode:"bogus"`、`approval_mode:""`、`verifier_id:""`、`verifier_id:{"x":1}` 都 exit 0、`valid=true`；`calibration_id:""` 也 exit 0，但 schema 对 `calibration_id` 没有 `minLength`，两者都接受，不构成 schema 分歧。schema 分别要求 `verifier_id` minLength 1、`grant_ref` 三个非空键、`approval_mode` enum（[schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json):1188、:2240、:2280）。这不是规则 4 独有的问题，但规则 4 首次把这些值写进 digest，放大为「schema-invalid 但 digest 有效」的分叉。
+**输入校验缺口（高）。** 四个身份字段只做 digest 投影、不做 schema 级校验：`grant_ref` 没有 parser，缺三键、空对象或只含未知键的对象都被接受并投影；`approval_mode` 只按 `optional_string` 读取、不校验 enum；`verifier_id`/`calibration_id` 不校验类型或空串。四路探测实测：`grant_ref:{}` 与 `grant_ref:{"linkage":"dereferenced"}` 共享 digest（未知键被丢弃），`grant_ref:{"grant_id":"g"}` 也被接受；d0 claim 的 `approval_mode:"bogus"`、`approval_mode:""`、`verifier_id:""`、`verifier_id:{"x":1}` 都 exit 0、`valid=true`；`calibration_id:""` 也 exit 0，但 schema 对 `calibration_id` 没有 `minLength`，两者都接受，不构成 schema 分歧。schema 分别要求 `verifier_id` minLength 1、`grant_ref` 三个非空键、`approval_mode` enum（[schema](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json):1188、:2240、:2280）。这不是规则 4 独有的问题，但规则 4 首次把这些值写进 digest，放大为「schema-invalid 但 digest 有效」的分叉。
 
 **版本缺口（中）。** 规则 4 改变了 `request_digest` 的 canonical 输入，但报告仍只有 `schema_version=res1-check-1`，没有 `canonicalization_version`。同一份携带四字段的 claim 在升级前后得到不同 digest，旧 ledger 没有版本标记识别不可比；三份 fixture 都不含这些字段，因此 144 项测试只证明「不含四字段的旧 claim 稳定」，不证明「含四字段的跨版本可比」。`canonicalization_version` 的落点（报告字段、常量还是文档）仍是 R1-13/R1-17 的 owner 决定；评测器 README :318 已写明「`request_digest` 只在同一 canonicalization 版本内可直接比较」，缺的是报告字段与 checker note 的显式 caveat/版本标记，不需要再改 README 的可比性声明。
 
@@ -77,7 +77,7 @@ Updated: 2026-11-17
 
 ### 3.1 golden 的断言强度
 
-本节 `:line` 均指 [tests/res1_golden.rs](../../packages/orsi-eval-demo/tests/res1_golden.rs)。
+本节 `:line` 均指 [tests/res1_golden.rs](../../crates/rsi-eval-demo/tests/res1_golden.rs)。
 
 **只验证「列出的 cap 存在」，不验证完整集合。** `assert_case` 对每个 `case.caps` 条目断言 `cap(&report, dimension)==Some(grade)`（`tests/res1_golden.rs:192`），也断言 `effective_grade`；但从不断言 `report.caps` 的 dimension 列表等于期望集合，也不断言 findings 的 code 多重集。因此多出的 `CapReport` 只有在不改变 `effective_grade` 时才会漏过；负例上多出的 error 只要 `valid=false` 已成立也会漏过。只有 `negative_cap_dimensions_with_digest_error`（`:494-526`）单独钉了精确 dims；`profile_vectors`（`:1123`）逐条断言 `effective_grade` 与 profile cap，并有 12 negative/12 positive 计数，但不检查其余 cap；`assert_regrade`（`:1398`）不断言 grade 或 cap。
 
@@ -87,7 +87,7 @@ Updated: 2026-11-17
 
 ### 3.2 规则 1 的边界测试
 
-**缺 C2/C3 的 `anchor:null` 与空对象。** 唯一的 null-anchor 测试是 `res1_schema` 的 C1 fixture（[tests/res1_schema.rs](../../packages/orsi-eval-demo/tests/res1_schema.rs):1012），规则 1 不在该分支触发，也不比较 digest。应补 C2 的 `anchor:null`（期望与缺省同 digest、同 warning、同 C1 cap）与 `anchor:{}`（期望 typed error）。
+**缺 C2/C3 的 `anchor:null` 与空对象。** 唯一的 null-anchor 测试是 `res1_schema` 的 C1 fixture（[tests/res1_schema.rs](../../crates/rsi-eval-demo/tests/res1_schema.rs):1012），规则 1 不在该分支触发，也不比较 digest。应补 C2 的 `anchor:null`（期望与缺省同 digest、同 warning、同 C1 cap）与 `anchor:{}`（期望 typed error）。
 
 **C4 的 no-cap 与文案没有直接断言。** `c4_declaration_is_not_open`（`tests/res1_check.rs`:215）只断言 `!valid`、`E_C4_NOT_OPEN` 与 caveat，没有断言 `cap("anchor.not_modeled")==None`、`effective_grade` 或 C4 版 `W_ANCHOR_NOT_MODELED` message。README 写的「C1 与 C4 不套该 cap」目前依赖其它测试的 grade 算术。
 
@@ -95,7 +95,7 @@ Updated: 2026-11-17
 
 **未引用 anchor split 与反向 pin。** 4 个规则 2 测试都只用单个被引用 split；没有双 anchor split（一个在 `split_refs`、一个不在）的用例，没有「未使用 split 也会 cap 整份 claim」的语义 pin，也没有 gate/train 缺 provenance 不应报警的反向断言。
 
-**manifest 集成没有规则 2 的 pin。** [tests/res1_anchor_manifest.rs](../../packages/orsi-eval-demo/tests/res1_anchor_manifest.rs) 的 `anchor_claim()`（`:119`）不写 `provenance_class`，因此每次 manifest round-trip claim 都多出 `W_ANCHOR_PROVENANCE_MISSING` 与 `anchor.provenance_missing` C1；测试既不断言该新 warning/cap，也不断言 effective grade。若规则 2 被移除或 helper 补上 `real_task`，round-trip 测试仍会通过。README 的 manifest 填写契约（`README.md:393`）也没有列 `provenance_class`。
+**manifest 集成没有规则 2 的 pin。** [tests/res1_anchor_manifest.rs](../../crates/rsi-eval-demo/tests/res1_anchor_manifest.rs) 的 `anchor_claim()`（`:119`）不写 `provenance_class`，因此每次 manifest round-trip claim 都多出 `W_ANCHOR_PROVENANCE_MISSING` 与 `anchor.provenance_missing` C1；测试既不断言该新 warning/cap，也不断言 effective grade。若规则 2 被移除或 helper 补上 `real_task`，round-trip 测试仍会通过。README 的 manifest 填写契约（`README.md:393`）也没有列 `provenance_class`。
 
 **schema null parity 未覆盖新 cap。** `optional_properties_accept_json_null_like_the_checker`（`tests/res1_schema.rs`:1045）的 anchor split 没有 `provenance_class`，规则 2 落地后该 claim 现在产生 `W_ANCHOR_PROVENANCE_MISSING` 与 `anchor.provenance_missing` C1（另有 freeze/exposure/single_arm 三条 C1 cap）；测试只断言 `valid=true`，既不期待也不排除这条新 warning，也不比较 null 与缺省的 digest。
 
@@ -111,7 +111,7 @@ Updated: 2026-11-17
 
 ### 3.5 规则 4 的测试
 
-**已覆盖。** `grant_ref_projection`（[tests/res1_check.rs](../../packages/orsi-eval-demo/tests/res1_check.rs):3715）覆盖 present 对象、未知键、内层 null、非对象 present 值与缺省/null 的 digest 差异；`judge_fields_change_request_digest`（tests/res1_check.rs:3565）拆出 `verifier_id`/`calibration_id` 改变 digest、`visibility_receipt_digest`/`judge.calibration` 不改变 digest；`legacy_pins_unchanged`（tests/res1_check.rs:3779）钉住 `0cf90557…`。
+**已覆盖。** `grant_ref_projection`（[tests/res1_check.rs](../../crates/rsi-eval-demo/tests/res1_check.rs):3715）覆盖 present 对象、未知键、内层 null、非对象 present 值与缺省/null 的 digest 差异；`judge_fields_change_request_digest`（tests/res1_check.rs:3565）拆出 `verifier_id`/`calibration_id` 改变 digest、`visibility_receipt_digest`/`judge.calibration` 不改变 digest；`legacy_pins_unchanged`（tests/res1_check.rs:3779）钉住 `0cf90557…`。
 
 **未覆盖。** 空 `grant_ref` 对象 `{}`、三键全 null 的对象、非字符串 `verifier_id`/`calibration_id`、`approval_mode:"bogus"` 的 digest 用例都没有。schema 的 `unevaluatedProperties:false` 与三键 required、`verifier_id` minLength 1 与 checker 的接受面分歧没有被任何测试记录。第三份 fixture `res1_claim_canonical_loop_v1.json` 因 active 根不认 canonical 预算值而被 checker 拒绝；`canonical_loop_fixture_is_checker_neutral`（`tests/res1_schema.rs:1730`）只读 `fixture()` 与 `system_fixture()`，不读该文件，该 fixture 只有形状/枚举断言，完全没有 digest 覆盖，应列为待补 pin 或明确不纳入。
 
@@ -149,7 +149,7 @@ Updated: 2026-11-17
 | [offline pilot](2026-11-15-res1-offline-pilot-construction.md) | 134、185 | `exact_zero_event_upper` 不强制 zero events | checker 已要求 0；仍不重算 CP |
 | [J1 judge 校准](2026-11-15-res1-judge-calibration.md) | 295、484 | `verifier_id`/`calibration_id` 不进入 digest | 规则 4 后 present 非 null 值进入 digest（仍不参与 finding/cap） |
 | [anchor manifest note](../notes/implemented/architecture/2026-11-14-res1-anchor-manifest.md) | 18 | 不带 anchor 对象时只报 `W_ANCHOR_NOT_MODELED`、不跑 anchor 检查 | C2/C3 还会追加 `anchor.not_modeled` C1；per-split 检查仍不运行 |
-| [评测器 README](../../packages/orsi-eval-demo/README.md) | 768 | 15 条 S2 anchor vector | 实际 17（`tests/res1_golden.rs:1854`）；总 vector 165 |
+| [评测器 README](../../crates/rsi-eval-demo/README.md) | 768 | 15 条 S2 anchor vector | 实际 17（`tests/res1_golden.rs:1854`）；总 vector 165 |
 | 同上 | 775 | 「不带 anchor 对象时只报 `W_ANCHOR_NOT_MODELED` 不跑 anchor 检查的反例」 | 同一 manifest 反例现在也应断言 C1 cap |
 | [根 README](../../README.md) | 29 | `--res1-check` 概述只列 pre-S5 的机械检查；另一句称 1,023 项测试已在 2026-11-16 复跑通过 | 已实现 lineage、judge authority、opt-in anchor 与三条新 cap 都未列出；1,023 计数可核，但没有 transcript/CI 可核「复跑通过」 |
 | [设计草案](../plans/2026-11-13-res1-design.md) | 830 | §10.2 写 `RES-1 spec Version: 0.1` | 头块是 `Version: 0.2`；若 0.1 指目标 schema 版本，应显式区分 |
@@ -172,7 +172,7 @@ Updated: 2026-11-17
 
 ## 5. 仓库与提交前检查
 
-**工作树事实。** `git status --short` 是 12 个已改路径加 3 个未跟踪路径（fail-closed 研究稿、本审计报告、一次性脚本）；`git diff --stat` 合计 751 insertions / 199 deletions；`git diff --check` 干净（四路审计）。未发现 `.playwright-mcp`、`*.tmp`/`*.log`/`*.bak`/`*.orig` 或 stash；`target/` 与 `参考项目/` 在 `.gitignore`。
+**工作树事实。** `git status --short` 是 12 个已改路径加 3 个未跟踪路径（fail-closed 研究稿、本审计报告、一次性脚本）；`git diff --stat` 合计 751 insertions / 199 deletions；`git diff --check` 干净（四路审计）。未发现 `.playwright-mcp`、`*.tmp`/`*.log`/`*.bak`/`*.orig` 或 stash；`target/` 与 `references/` 在 `.gitignore`。
 
 **未跟踪文件。** [fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md) 已被设计 §11.1、checker note 与复盘链接，应随本批提交；评测器 README 没有指向它的链接。`.agents/tools/res1-omission-audit-workflow.js`（268 行）是一次性 workflow 脚本，`.agents/README.md` 规定该目录的配套机器脚本只有 `check-docs.mjs`，提交前应删除或移出仓库。本审计报告也是未跟踪文件，提交时必须显式决定纳入还是不进提交。
 
@@ -184,8 +184,8 @@ Updated: 2026-11-17
 1. 删除或移出 `.agents/tools/res1-omission-audit-workflow.js`；确认 fail-closed 研究稿与本审计报告的取舍。
 2. 修 §4.1 的现行 survey 旧句（复盘等快照项只加限定）与 §4.2 的计数，或把整篇标为 9a4e2b9 快照并让当前状态只引用 fail-closed 加固 §6。
 3. 给 golden 加精确 cap 集合断言，补 §3 列出的边界测试。
-4. `cargo fmt --all --check`；`cargo clippy -p orsi-eval-demo --all-targets --offline -- -D warnings`。
-5. `cargo test -p orsi-eval-demo --offline`（862）与 `cargo test -p orsi-core -p orsi-cli -p orsi-adapter-fixture --offline`（161），或单条 `cargo test --workspace --offline` 串行复跑；本次只复跑四个 RES-1 目标（144/8/27/44）。
+4. `cargo fmt --all --check`；`cargo clippy -p rsi-eval-demo --all-targets --offline -- -D warnings`。
+5. `cargo test -p rsi-eval-demo --offline`（862）与 `cargo test -p rsi-core -p rsi-cli -p rsi-adapter-fixture --offline`（161），或单条 `cargo test --workspace --offline` 串行复跑；本次只复跑四个 RES-1 目标（144/8/27/44）。
 6. `node .agents/tools/check-docs.mjs --strict`（117/0，含本报告；HEAD 为 115 篇），并对两份 README 单独跑显式路径。
 7. `git diff --check`；只精确暂存自己的路径，提交带显式路径，禁 `git add -A`/`git add .`。
 
@@ -223,7 +223,7 @@ Updated: 2026-11-17
 
 **测试精确化。** 给 `assert_case` 加完整 cap 集合与 finding 多重集断言；4 条 C2 vector 补 `anchor.not_modeled`；补 C2 `anchor:null`、`anchor:{}`、未引用 anchor split、非 anchor provenance 反向 pin、manifest provenance 断言、`grant_ref:{}`/全 null/非字符串 identity、tost 第二分支 C2、diagnostic anchor 分支、负数/非整数 typed error、C4 no-cap 文案；加 lite+无 anchor、缺 provenance+same-code、exact+point regression 的表驱动组合测试；在 `res1_anchor_manifest.rs` 的 `anchor_claim()` 补 `provenance_class:"real_task"`、`exposure_status:"sealed_read"` 与 `evaluation_points`，并断言 C2。
 
-**文档与 caveat 的单点修补。** 把 anchor.* 维度补进 `full RES-1 cap matrix not implemented` 的括号清单，保持 caveats.len()==10；给 schema 的 `provenance_class` 加 `x-orsi` 注记（缺省/null -> C1 cap），或明确声明 schema-valid 与 checker-C2 的分叉；评测器 README 的 15 改为 17 并补总 vector 165。
+**文档与 caveat 的单点修补。** 把 anchor.* 维度补进 `full RES-1 cap matrix not implemented` 的括号清单，保持 caveats.len()==10；给 schema 的 `provenance_class` 加 `x-rsi` 注记（缺省/null -> C1 cap），或明确声明 schema-valid 与 checker-C2 的分叉；评测器 README 的 15 改为 17 并补总 vector 165。
 
 **仓库卫生。** 删除或移出 `.agents/tools/res1-omission-audit-workflow.js`；确认 fail-closed 研究稿与本审计报告的提交取舍；按 §5 的清单串行跑 fmt/clippy/tests/check-docs，并补一份提交说明或 transcript 支撑根 README 的 1,023「复跑通过」。
 
@@ -273,9 +273,9 @@ Updated: 2026-11-17
 
 ## 10. Implementation status（2026-11-16，覆盖加固批次）
 
-**已落地。** 新增 `packages/orsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json`（`claim_id=res1-c2-anchor-fixture-001`），固定 C2 anchor-backed 正向路径：`valid=true`、`effective_grade=C2`、`findings=[]`、caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`、`anchor.status=ok`、`anchor.caps=[]`、`request_digest=92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`、`caveats.len()==10`。它是合成测试数据，`evidence_level=production` 只为避开 `mechanism_demo` 的 C1 cap，不能发布、采纳或引用为 C2 证据。`tests/res1_check.rs` 154→157（lite C2 双 C1 cap、缺 provenance + same-code 双 C1 cap、exact 正事件 + point 回归双 error/双 cap、diagnostic exact 正事件 invalid 但无 C cap 四条组合断言，配 `cap_pairs` 完整集合与 `finding_triples` 顺序断言）；`tests/res1_schema.rs` 28→29（C2 fixture 根 shape、嵌套键声明、checker 往返与 digest pin）；`tests/res1_golden.rs` boundary 11→12、vector 165→166。checker 语义、active schema、CLI 13 键 shape 与旧 pin 不变；主 caveat 的已实现维度补 `anchor.not_modeled`/`anchor.provenance_missing`/`anchor.method`，未实现侧保留 `anchor thresholds outside the opt-in anchor object`。
+**已落地。** 新增 `crates/rsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json`（`claim_id=res1-c2-anchor-fixture-001`），固定 C2 anchor-backed 正向路径：`valid=true`、`effective_grade=C2`、`findings=[]`、caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`、`anchor.status=ok`、`anchor.caps=[]`、`request_digest=92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`、`caveats.len()==10`。它是合成测试数据，`evidence_level=production` 只为避开 `mechanism_demo` 的 C1 cap，不能发布、采纳或引用为 C2 证据。`tests/res1_check.rs` 154→157（lite C2 双 C1 cap、缺 provenance + same-code 双 C1 cap、exact 正事件 + point 回归双 error/双 cap、diagnostic exact 正事件 invalid 但无 C cap 四条组合断言，配 `cap_pairs` 完整集合与 `finding_triples` 顺序断言）；`tests/res1_schema.rs` 28→29（C2 fixture 根 shape、嵌套键声明、checker 往返与 digest pin）；`tests/res1_golden.rs` boundary 11→12、vector 165→166。checker 语义、active schema、CLI 13 键 shape 与旧 pin 不变；主 caveat 的已实现维度补 `anchor.not_modeled`/`anchor.provenance_missing`/`anchor.method`，未实现侧保留 `anchor thresholds outside the opt-in anchor object`。
 
-**正文快照登记（本批关闭但未改正文）。** 本批可改范围限定为 fixture、三个测试、checker caveat、评测器 README、checker note、设计 §3.3 状态句与本审计。下列正文仍保留批次前口径，按「覆盖加固批次前快照」读取，关闭证据见上段与对应测试：§2.3:62（diagnostic exact 正事件「没有任何测试」）、§3.6:120/122（组合行为「没有测试固定」与「规则 1–3 没有任何 fixture 级覆盖；仓内也没有 C2+ claim」）、§4.2:159（工作树 144/165）与 §4.1:152-154（评测器 README:768 的 15 条 S2 anchor vector / 总 vector 165、根 README 1,023 与能力快照）。当前计数：`tests/res1_check.rs` 157、`tests/res1_schema.rs` 29、golden 166 条 vector、`cargo test -p orsi-eval-demo --offline` 877 项；根 README 已在本批后续同步为 1,038 项，workspace 当前静态计数为 1,038 项（877 + 其他包 161；本批新增 4 项）。全面复盘、C2 anchor readiness、readiness review、claim schema consolidation、身份字段校验与 fail-closed 加固中的旧句（仍写「缺 anchor 只 warning / grade 不变」或「只有三份 C1 fixture」）同样不在本批 allowlist；本批已更新 checker note/identity/readiness/coverage/mutation/second-pass 的指定行，仍保留的批次前快照以各文标注为准。当前计数（2026-11-17 收敛修复后）：`tests/res1_check.rs` 172、package 892、workspace 1,053。
+**正文快照登记（本批关闭但未改正文）。** 本批可改范围限定为 fixture、三个测试、checker caveat、评测器 README、checker note、设计 §3.3 状态句与本审计。下列正文仍保留批次前口径，按「覆盖加固批次前快照」读取，关闭证据见上段与对应测试：§2.3:62（diagnostic exact 正事件「没有任何测试」）、§3.6:120/122（组合行为「没有测试固定」与「规则 1–3 没有任何 fixture 级覆盖；仓内也没有 C2+ claim」）、§4.2:159（工作树 144/165）与 §4.1:152-154（评测器 README:768 的 15 条 S2 anchor vector / 总 vector 165、根 README 1,023 与能力快照）。当前计数：`tests/res1_check.rs` 157、`tests/res1_schema.rs` 29、golden 166 条 vector、`cargo test -p rsi-eval-demo --offline` 877 项；根 README 已在本批后续同步为 1,038 项，workspace 当前静态计数为 1,038 项（877 + 其他包 161；本批新增 4 项）。全面复盘、C2 anchor readiness、readiness review、claim schema consolidation、身份字段校验与 fail-closed 加固中的旧句（仍写「缺 anchor 只 warning / grade 不变」或「只有三份 C1 fixture」）同样不在本批 allowlist；本批已更新 checker note/identity/readiness/coverage/mutation/second-pass 的指定行，仍保留的批次前快照以各文标注为准。当前计数（2026-11-17 收敛修复后）：`tests/res1_check.rs` 172、package 892、workspace 1,053。
 
 **延期与 caveat 措辞。** `tests/res1_anchor_manifest.rs` 的 `anchor_claim()` 仍不写 `provenance_class`/`exposure_status`/`evaluation_points`，manifest round-trip 的 claim 仍是 C1（N6）；该文件不在本批 allowlist，补字段与 `effective_grade=C2` 断言登记为后续批次。评测器 README 的 manifest 填写契约（README:393）已补这三个字段与对应 `anchor.provenance_missing`/`anchor.exposure`/`anchor.single_arm` C1 的说明。主 caveat 已改为区分 `anchor.not_modeled`（缺顶层 anchor 对象）与对象内的 `anchor.provenance_missing`/`anchor.method`，并点名其余已实现的 `anchor.*` 维度；`caveats.len()==10` 与 CLI 13 键 shape 不变。
 
@@ -285,9 +285,9 @@ Updated: 2026-11-17
 - [RES-1 全面复盘](2026-11-16-res1-comprehensive-retrospective.md)：P0/P1/P2 风险登记、陈旧计数与下一步。
 - [RES-1 设计草案](../plans/2026-11-13-res1-design.md)：§3.3 上限矩阵、§5.2 零事件上界、§6.2 provenance、§10.2 版本、§11.1 决策导航。
 - [checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)：`--res1-check` 的当前实现状态与旧 digest pin。
-- [评测器 README](../../packages/orsi-eval-demo/README.md)：`--res1-check` 输入输出、cap 规则、测试清单。
-- [res1_check 实现](../../packages/orsi-eval-demo/src/res1_check.rs) 与 [res1_check 测试](../../packages/orsi-eval-demo/tests/res1_check.rs)、[res1_golden 测试](../../packages/orsi-eval-demo/tests/res1_golden.rs)、[res1_schema 测试](../../packages/orsi-eval-demo/tests/res1_schema.rs)、[res1_anchor_manifest 测试](../../packages/orsi-eval-demo/tests/res1_anchor_manifest.rs)：本报告引用的代码与断言。
-- [claim schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json)：四个身份字段与 provenance 的已声明形状。
+- [评测器 README](../../crates/rsi-eval-demo/README.md)：`--res1-check` 输入输出、cap 规则、测试清单。
+- [res1_check 实现](../../crates/rsi-eval-demo/src/res1_check.rs) 与 [res1_check 测试](../../crates/rsi-eval-demo/tests/res1_check.rs)、[res1_golden 测试](../../crates/rsi-eval-demo/tests/res1_golden.rs)、[res1_schema 测试](../../crates/rsi-eval-demo/tests/res1_schema.rs)、[res1_anchor_manifest 测试](../../crates/rsi-eval-demo/tests/res1_anchor_manifest.rs)：本报告引用的代码与断言。
+- [claim schema](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json)：四个身份字段与 provenance 的已声明形状。
 - [check-docs.mjs](../tools/check-docs.mjs)：默认扫描面与检查能力。
 - [根 README](../../README.md) 与 [Cargo.toml](../../Cargo.toml)：能力清单、测试声明与 MSRV。
 - [C2 anchor readiness](2026-11-15-res1-c2-anchor-readiness.md)、[claim schema consolidation](2026-11-15-res1-claim-schema-consolidation.md)、[offline pilot](2026-11-15-res1-offline-pilot-construction.md)、[J1 judge 校准](2026-11-15-res1-judge-calibration.md)、[readiness review](2026-11-14-res1-readiness-review.md)：§4.1 的旧行为句来源。

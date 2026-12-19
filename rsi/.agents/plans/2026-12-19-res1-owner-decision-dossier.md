@@ -18,7 +18,7 @@ Updated: 2026-12-19
 
 **提案时点批次边界（2026-12-19）。** 本轮硬约束：不改 schema 文件；caveats 保持 10 条；CLI 报告 13 键 shape 不变；四个 digest 硬 pin 逐字节不变；变异探针只写 `/tmp`；不 git commit/push。因此 J-09、schema `uniqueItems`/`pattern`/条件必填等需同批改 schema 的项本轮硬阻塞（只提案）；一切 cap 维度/severity/语义/阈值选择只提案不实施。本文自身也不改任何代码或 schema。
 
-**基线与单点。** 提案基线为 HEAD `dd080e7` 工作树；2026-12-19 机械收尾批次在其上只追加纯机械项（深度对齐回归测试与事实刷新，见审计 §18），不改任何待签政策面。测试计数、文档计数与四个硬 pin 的完整值不在本文手抄：计数单点见审计 §18（提案时点基线 §17.2），pin 断言单点见 [tests/res1_check.rs](../../packages/orsi-eval-demo/tests/res1_check.rs) 的 `legacy_pins_unchanged`（:5296，claim()/v0+system/身份三组）与 [tests/res1_schema.rs](../../packages/orsi-eval-demo/tests/res1_schema.rs) 的 `c2_anchor_fixture_matches_active_root_and_checker`（:1914，C2 fixture pin 捆绑，digest 断言 :2072）。本文只用 8 字符前缀标识 pin。文中行号为 2026-12-19 工作树时点，漂移后以符号名/节号定位。
+**基线与单点。** 提案基线为 HEAD `dd080e7` 工作树；2026-12-19 机械收尾批次在其上只追加纯机械项（深度对齐回归测试与事实刷新，见审计 §18），不改任何待签政策面。测试计数、文档计数与四个硬 pin 的完整值不在本文手抄：计数单点见审计 §18（提案时点基线 §17.2），pin 断言单点见 [tests/res1_check.rs](../../crates/rsi-eval-demo/tests/res1_check.rs) 的 `legacy_pins_unchanged`（:5296，claim()/v0+system/身份三组）与 [tests/res1_schema.rs](../../crates/rsi-eval-demo/tests/res1_schema.rs) 的 `c2_anchor_fixture_matches_active_root_and_checker`（:1914，C2 fixture pin 捆绑，digest 断言 :2072）。本文只用 8 字符前缀标识 pin。文中行号为 2026-12-19 工作树时点，漂移后以符号名/节号定位。
 
 ## 1. digest pin 硬约束与三个实测陷阱
 
@@ -26,9 +26,9 @@ Updated: 2026-12-19
 
 **breaksDigestPin 判定口径。** true = 按设计自然实施会破至少一个硬 pin（digest 字节，或 C2 pin 捆绑的 grade/caps/findings 断言）或 13 键 shape。本文标 true 的共 6 项：R1-13、R1-15、R1-17、ROOT-1、VBUDGET、CANONVER（后三项是前三项的子决策，陷阱同源）。其余决策在自然实现下 pin 安全：cap/findings 只作用于违规 claim，C2 fixture 不触发（gate 无 `exposure_status`/`disjoint_from`、anchor=sealed_read、无自引用、无 train/confirmation/sealed/第二 transfer、budget 仅两键、无 contamination/supersedes/standard/status 键）。
 
-**陷阱 1：根闭合与 canonical 根切换（R1-13/R1-17/ROOT-1）。** [system fixture](../../packages/orsi-eval-demo/tests/fixtures/res1_claim_system_v0.json) 含 6 个只在 schema `$defs/canonical_claim`（37 properties）声明、不在 active 根 properties 的根键：`loop_id`、`intervention_id`、`loop_context_digest`、`feedback_from_claim_ids`、`iteration_outcome`、`condition_binding`。active 根按 `unevaluatedProperties:false` 闭合会拒绝这六键 → system fixture exit 1 → `a1e0a3fc…` 的 system 侧不可达、`legacy_pins_unchanged` 失败。v0 fixture 根键全在 active properties，闭合后存活。canonical 根切换则改变 normalize 投影（canonical 字段进 digest）→ 四个硬 pin 全破。闭合是 parse 拒绝不是投影变更：合法 claim 的 digest 字节不变，但接受面收窄，旧 ledger 含未知根键的输入不可复现。闭合必须豁免 schema `patternProperties` 的 `^x-orsi-[a-z0-9-]+$`。
+**陷阱 1：根闭合与 canonical 根切换（R1-13/R1-17/ROOT-1）。** [system fixture](../../crates/rsi-eval-demo/tests/fixtures/res1_claim_system_v0.json) 含 6 个只在 schema `$defs/canonical_claim`（37 properties）声明、不在 active 根 properties 的根键：`loop_id`、`intervention_id`、`loop_context_digest`、`feedback_from_claim_ids`、`iteration_outcome`、`condition_binding`。active 根按 `unevaluatedProperties:false` 闭合会拒绝这六键 → system fixture exit 1 → `a1e0a3fc…` 的 system 侧不可达、`legacy_pins_unchanged` 失败。v0 fixture 根键全在 active properties，闭合后存活。canonical 根切换则改变 normalize 投影（canonical 字段进 digest）→ 四个硬 pin 全破。闭合是 parse 拒绝不是投影变更：合法 claim 的 digest 字节不变，但接受面收窄，旧 ledger 含未知根键的输入不可复现。闭合必须豁免 schema `patternProperties` 的 `^x-rsi-[a-z0-9-]+$`。
 
-**陷阱 2：verification_budget 缺失惩罚（R1-15/VBUDGET）。** [C2 fixture](../../packages/orsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json) 的 budget 只有 `design_match`/`usage_match` 两键、无 `verification_budget`。若按设计强制「缺失 → insufficient → UNSCORED/不得 C2+」，effective_grade/caps pin 被破（digest 字节若不投影则不变，但 C2 pin 捆绑 grade 与 caps 断言）。opt-in（present 才查）可保 pin。
+**陷阱 2：verification_budget 缺失惩罚（R1-15/VBUDGET）。** [C2 fixture](../../crates/rsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json) 的 budget 只有 `design_match`/`usage_match` 两键、无 `verification_budget`。若按设计强制「缺失 → insufficient → UNSCORED/不得 C2+」，effective_grade/caps pin 被破（digest 字节若不投影则不变，但 C2 pin 捆绑 grade 与 caps 断言）。opt-in（present 才查）可保 pin。
 
 **陷阱 3：canonicalization_version 落点（CANONVER/R1-13）。** 进 hash 输入（domain separation）→ 全部 digest 变、四 pin 破；作报告新增字段 → 破 13 键 shape；常量/文档披露最轻，不动 shape/digest。
 
@@ -43,7 +43,7 @@ Updated: 2026-12-19
 | 编号 | 主题 | 实施影响要点（接受面/cap/digest/报告） | pin 风险 | 依赖/实施前置条件 | 保守推荐 | 签署 |
 |---|---|---|---|---|---|---|
 | R1-1 | RES-1 与 RES-0 关系 | 仅治理/文档面：RES-0 翻 superseded 并触发现行 draft 链接改指（§5 连带清单）；不改 checker 接受面/cap/digest/报告 | 安全 | RES-0 五决策未签（只标依赖）；R1-16 draft 期管辖 | 按设计签 successor，避免双标准漂移；翻态同批执行 §5 链接改指清单；签署前维持 RES-0 唯一现行 draft | □签 □退 □改 |
-| R1-2 | Claim 十元组与必填字段 | 固定 envelope 契约基线；canonical 37 props 已起草在 `$defs/canonical_claim`、未被 active 根引用；签十元组不动 active 接受面与 digest；强制 canonical 必填属 R1-17 | 安全 | R1-17 根切换；R1-13 版本规则 | 采用 §3.1/§3.2 现稿；envelope 扩展走 `x-orsi-*` 与 MINOR 规则；不在签署前把 canonical 必填强加到 active 根 | □签 □退 □改 |
+| R1-2 | Claim 十元组与必填字段 | 固定 envelope 契约基线；canonical 37 props 已起草在 `$defs/canonical_claim`、未被 active 根引用；签十元组不动 active 接受面与 digest；强制 canonical 必填属 R1-17 | 安全 | R1-17 根切换；R1-13 版本规则 | 采用 §3.1/§3.2 现稿；envelope 扩展走 `x-rsi-*` 与 MINOR 规则；不在签署前把 canonical 必填强加到 active 根 | □签 □退 □改 |
 | R1-3 | Grade 上限矩阵与 anchor 条数 | cap 矩阵是唯一维度表（§3.3 全序 REJECT≻UNSCORED≻C0≻C1≻C2≻C3≻C4）；签 5/10/29/59 阈值与 T-03 读法改变边界 claim 的 grade；N1 规避（删顶层 anchor 把已测 REJECT 洗成 C1/valid）改判属本项 | 安全（C2 fixture 用 claim 自带 min_anchor_n=29，opt-in） | RES-0 决策 2（5/10 分档）；T-03；R1-6；[S2 阈值决策包](../research/2026-11-14-res1-s2-thresholds.md) 与 [anchor 仿真 M3-M5](../research/2026-11-15-res1-anchor-sim-m3-m5.md) | 按现稿签矩阵；T-03 维持暂定 C1/insufficient 直到有 power 证据；N1 在 UNSCORED/typed error/NOT_RUN receipt 三案中显式选择，不擅自改判 | □签 □退 □改 |
 | R1-4 | D 路径进 v0.1 | diagnostic family 机械检查已部分落地（D 不收 C cap、budget design_match=false 记 UNSCORED、D1+ 缺 anchor split 有 cap）；签署正式化 D0-D2 定义与评审人；不动 C 链 pin | 安全 | RES-0 决策 4；R1-5/R1-7 仪器与独立性 | 按设计进入 v0.1，保留 §3.5 反后门约束（D 不写 C0、side_observation 不追溯升级） | □签 □退 □改 |
 | R1-5 | C3 独立性定义 | VI3 映射与 C3 gate；对外 C3 需第三方或外部评审（§9.4）；单用户本地只能 mechanism_demo/direction_only；不改 digest | 安全 | R1-12 治理审计；M2x verified receipt；R1-14 External 层 | 采用 §5.6 VI3（内部不同 owner+评审，对外第三方），单用户限制写进证书措辞 | □签 □退 □改 |
@@ -54,7 +54,7 @@ Updated: 2026-12-19
 | R1-10 | 递归度边界与 C4（含 G_min） | C4 仍 E_C4_NOT_OPEN，g_min/generations minimum 不读（§15.1 刻意放宽），签署前无接受面变化；活缺口是 d1 external_anchor 自报布尔（EXTANCHOR，§3.5）；d1 无 one-shot Grant 已 REJECT（机械代理待签） | 安全 | R1-7 VI 等级；M3 ApprovalGrant；R3 独立轨道；C4 开放需 S6 与外部证据 | 保持 C4 closed、G_min 不写死（GMIN，§3.6）；优先裁决 external_anchor receipt 要求，堵自报 fail-open | □签 □退 □改 |
 | R1-11 | BudgetContract 与非劣 margin | canonical budget 在 schema 标 pending_owner_signature；active 根今天只接受 design_match:boolean 与 usage_match∈{known,unknown}（known 只映射 checked_unclassified）；E_BUDGET_MATCH_DISAGREES 重算口径待签；强制 canonical 形状属 R1-17（会破 C2 fixture） | 安全（签字段本身不动 active 接受面） | R1-6；R1-17 根切换；R1-15 verification_budget | 采用 §8.1 字段与匹配规则；1.2× 只作待签参考不是现行阈值；canonical 强制与根切换同批 deliberate bump | □签 □退 □改 |
 | R1-12 | 治理与审计 | 治理流程与 certificate/ledger/bundle 对象（M2 未实现，pending_m2）；`--audit-report` 只查字段自洽，不是外部审计；不改 checker digest | 安全 | R1-5；R1-14 External 层；M2 对象实现 | 采用 §9.4；证书措辞强制 self_attested/externally_attested 区分，不把本地 ledger 当防篡改证明 | □签 □退 □改 |
-| R1-13 | Schema 版本与兼容 | 版本命名规则本身不动机械面；但根未知键闭合（陷阱 1）、canonicalization_version 进 hash（陷阱 3）、`x-orsi-*` 是否投影进 digest 会动；闭合必须豁免 schema patternProperties | **破（陷阱 1/3）** | R1-17；ROOT-1/CANONVER/SUPERSEDES 子决策（§3.4）；M2 ORSI-CANON-1（报告侧） | 签版本规则（MAJOR 走取代链、MINOR 加字段、PATCH 澄清）；根闭合、canon 版本落点、`x-orsi-*` 投影各自独立 deliberate bump，附 fixture 迁移与旧 ledger 不可复现披露，不混入机械批 | □签 □退 □改 |
+| R1-13 | Schema 版本与兼容 | 版本命名规则本身不动机械面；但根未知键闭合（陷阱 1）、canonicalization_version 进 hash（陷阱 3）、`x-rsi-*` 是否投影进 digest 会动；闭合必须豁免 schema patternProperties | **破（陷阱 1/3）** | R1-17；ROOT-1/CANONVER/SUPERSEDES 子决策（§3.4）；M2 RSI-CANON-1（报告侧） | 签版本规则（MAJOR 走取代链、MINOR 加字段、PATCH 澄清）；根闭合、canon 版本落点、`x-rsi-*` 投影各自独立 deliberate bump，附 fixture 迁移与旧 ledger 不可复现披露，不混入机械批 | □签 □退 □改 |
 | R1-14 | 采用层级 Lite/Full/External | profile cap 已机械实现（profile:C3 等）；签署固定三层字段集合与禁止项；缺标注按 Full 缺失字段处理（insufficient），不能默认 Lite | 安全（C2 fixture profile=full） | R1-3；R1-5/R1-12（External 第三方） | 采用 §11.3 现稿，保留「缺标注按 Full」的 fail-closed 口径 | □签 □退 □改 |
 | R1-15 | verification_budget 单位/默认值/半径映射 | 十列 Quantity{value,unit,status}+required_minimum+status 已入 schema（pending_s2），未进 cap_findings；强制「缺失→insufficient→不得 C2+」破 C2 grade/caps pin（陷阱 2）；opt-in 保 pin；VerificationBudgetExceeded 是评测前检查 | **破（陷阱 2）** | R1-6；S2/S3；M2；R1-8 probe/anchor 覆盖列；VBUDGET 子决策（§3.3） | 先签字段与单位集合 {count,runs,hours,tokens,USD_micros}；缺失惩罚二选一：opt-in 渐进（保 pin）或同批迁移 C2 fixture 并 deliberate bump grade pin；半径映射数值必须有 S2 证据再签 | □签 □退 □改 |
 | R1-16 | draft 期管辖与 re-grade | standard/status 目前刻意只做 JSON 类型门（§15.1：空串与非 enum 串合法，pending_owner_signature）；签署后收紧 enum 拒绝当前合法的非 enum 串；re_grade/re_assessment 结构已闭合未知键，语义重算只能维持或降低 | 安全（fixture 无 standard/status 键） | R1-1；R1-13；REVOKED 生命周期子决策（§3.7） | 采用 §10.6（签署前 RES-0 管辖；res1-draft 只作 standard 值、status=proposed）；enum 收紧与生命周期语义同批签，不单独提前 | □签 □退 □改 |
@@ -62,7 +62,7 @@ Updated: 2026-12-19
 
 ## 3. 代码级决策详表（设计 §11.1 表之外的条目）
 
-来源：[机械加固后实施审计](../research/2026-11-16-res1-mechanical-hardening-verification.md)（§10.2/§10.4/§12.3/§13.5/§15.1/§17.4）、[第二轮遗漏审计](../research/2026-11-16-res1-omission-audit-second-pass.md)、[judge authority 实现研究](../research/2026-11-15-res1-judge-authority-implementation.md)。checker 指 [res1_check.rs](../../packages/orsi-eval-demo/src/res1_check.rs)。每项签署位同 §2 口径；「实施前置条件」未满足前不得动代码。
+来源：[机械加固后实施审计](../research/2026-11-16-res1-mechanical-hardening-verification.md)（§10.2/§10.4/§12.3/§13.5/§15.1/§17.4）、[第二轮遗漏审计](../research/2026-11-16-res1-omission-audit-second-pass.md)、[judge authority 实现研究](../research/2026-11-15-res1-judge-authority-implementation.md)。checker 指 [res1_check.rs](../../crates/rsi-eval-demo/src/res1_check.rs)。每项签署位同 §2 口径；「实施前置条件」未满足前不得动代码。
 
 ### 3.1 §10.2 四个代码 gap（CG-1..CG-4）
 
@@ -135,7 +135,7 @@ Updated: 2026-12-19
 
 #### C3-SEALED --res1-check 是否读取 sealed_enforcement/access log/allowlist
 
-- 问题与现状：设计明文负向结论——§6.4(:621) convention sealed 永不支撑 C3；§6.7(:648) 无 access log 不能当 held-out 证明，C3 需 verified 与独立验证；但执行状态(:652)把读取本身留给 R1-8/owner。`--res1-plan` 已在 planning 侧实现（[res1_plan.rs](../../packages/orsi-eval-demo/src/res1_plan.rs) 的 sealed_blocks_c3/max_claim_grade：非 verified 封 C2，verified+transfer 才 C3）；`--res1-check` 不读这些字段。
+- 问题与现状：设计明文负向结论——§6.4(:621) convention sealed 永不支撑 C3；§6.7(:648) 无 access log 不能当 held-out 证明，C3 需 verified 与独立验证；但执行状态(:652)把读取本身留给 R1-8/owner。`--res1-plan` 已在 planning 侧实现（[res1_plan.rs](../../crates/rsi-eval-demo/src/res1_plan.rs) 的 sealed_blocks_c3/max_claim_grade：非 verified 封 C2，verified+transfer 才 C3）；`--res1-check` 不读这些字段。
 - 待 owner：先定 `--res1-check` 是否承担 C3 gate（第二轮 :88）。选项：(a) checker 读 sealed_enforcement，非 verified/无 access log 的 C3 封 C2；(b) 维持 planning-only，checker 不读；(c) 要求 M2x receipt 才认 verified。
 - 实施影响：若承担 C3 gate，无 verified sealed 的 C3 claim 降 C2；C2 fixture 是 C2、v0 是 C1 → pin 安全。读取字段若不投影则 digest 不变；投影属 canonicalization。真实 verified receipt 依赖 M2x（macOS M2a 只能 convention）。
 - pin 风险：安全。
@@ -177,14 +177,14 @@ Updated: 2026-12-19
 
 ### 3.4 canonicalization 与接受面闭合（R1-13/R1-17 子决策）
 
-#### ROOT-1 根（及外层容器）未知键闭合与 x-orsi-* 扩展
+#### ROOT-1 根（及外层容器）未知键闭合与 x-rsi-* 扩展
 
-- 问题与现状：schema active 根已声明 unevaluatedProperties:false + patternProperties `^x-orsi-[a-z0-9-]+$`:true；设计 §11.1 R1-17 把「根只固定 checker 今天接受的形状」列为待签。checker 现状：root/change/splits/anchor/non_inferiority/prereg/budget/disjoint_from/freeze_receipt 未知键静默丢弃且不进 digest（八个闭合对象除外：verifier/approval_grant/grant_ref/verifier.judge/judge.calibration/defeater 项/re_grade/re_assessment）。
-- 待 owner：闭合选项——(a) 按 active 根拒绝未知键、豁免 x-orsi-*；(b) 切 canonical 根（投影变、全 pin 破）；(c) 维持忽略+文档披露。x-orsi-* 是否进 digest 属 canonicalization。
+- 问题与现状：schema active 根已声明 unevaluatedProperties:false + patternProperties `^x-rsi-[a-z0-9-]+$`:true；设计 §11.1 R1-17 把「根只固定 checker 今天接受的形状」列为待签。checker 现状：root/change/splits/anchor/non_inferiority/prereg/budget/disjoint_from/freeze_receipt 未知键静默丢弃且不进 digest（八个闭合对象除外：verifier/approval_grant/grant_ref/verifier.judge/judge.calibration/defeater 项/re_grade/re_assessment）。
+- 待 owner：闭合选项——(a) 按 active 根拒绝未知键、豁免 x-rsi-*；(b) 切 canonical 根（投影变、全 pin 破）；(c) 维持忽略+文档披露。x-rsi-* 是否进 digest 属 canonicalization。
 - 实施影响：陷阱 1 全文见 §1——system fixture 六键被拒 → a1e0a3fc… system 侧不可达、legacy_pins_unchanged 失败；v0 存活；合法 claim digest 字节不变但接受面收窄、旧 ledger 不可复现。nested 容器闭合同理需逐容器核对 fixture。
 - pin 风险：**破（陷阱 1）**。
-- 依赖/实施前置条件：R1-13/R1-17 签署；system fixture 迁移或显式豁免；x-orsi-* 投影决策；本轮禁改 schema，只能 checker 侧闭合。
-- 保守推荐：本轮不动（硬 pin 约束）。owner 签署后作为独立 MINOR 批次：先决定 system 六键豁免或迁移 fixture，再闭合；x-orsi-* 豁免必须与 schema patternProperties 一致；披露旧 ledger 不可复现面。
+- 依赖/实施前置条件：R1-13/R1-17 签署；system fixture 迁移或显式豁免；x-rsi-* 投影决策；本轮禁改 schema，只能 checker 侧闭合。
+- 保守推荐：本轮不动（硬 pin 约束）。owner 签署后作为独立 MINOR 批次：先决定 system 六键豁免或迁移 fixture，再闭合；x-rsi-* 豁免必须与 schema patternProperties 一致；披露旧 ledger 不可复现面。
 - 签署：□签（注明 a/b/c 与豁免/迁移方案） □退 □改；实施前置条件：R1-13/R1-17 签署 + fixture 处置方案落字 + deliberate bump 批次。
 
 #### SUPERSEDES supersedes 自引用拒绝、digest 投影与 parent_claim_id 关系
@@ -199,11 +199,11 @@ Updated: 2026-12-19
 
 #### CANONVER canonicalization_version 落点、版本串与 digest 域（N4）
 
-- 问题与现状：设计 §9.3 报告与 hash 输入必须带 canon_version（报告侧用 M2 ORSI-CANON-1，非 RFC 8785 JCS），加 golden-vector 测试。request_digest 侧：第二轮 :25 把落点（报告字段、常量还是文档）、具体版本串与 digest 域归 R1-13/R1-17。现状 checker 无 canon 版本字段。
+- 问题与现状：设计 §9.3 报告与 hash 输入必须带 canon_version（报告侧用 M2 RSI-CANON-1，非 RFC 8785 JCS），加 golden-vector 测试。request_digest 侧：第二轮 :25 把落点（报告字段、常量还是文档）、具体版本串与 digest 域归 R1-13/R1-17。现状 checker 无 canon 版本字段。
 - 待 owner：落点三选一——(a) 报告新增字段 → 破 13 键 shape（本轮禁）；(b) 常量/文档披露 → 不动 shape；(c) 进 hash 输入（domain separation）→ 全部 digest 变、四 pin 破（陷阱 3）。版本串本身待签。
 - 实施影响：进 hash 输入是 deliberate 全量 digest bump（须迁移所有 pin 与 ledger）；报告字段破 shape；常量/文档最轻。
 - pin 风险：**破（陷阱 3，(a)/(c) 路径）**；(b) 安全。
-- 依赖/实施前置条件：R1-13/R1-17；M2 ORSI-CANON-1；13 键 shape 约束（本轮）；golden vector 批次。
+- 依赖/实施前置条件：R1-13/R1-17；M2 RSI-CANON-1；13 键 shape 约束（本轮）；golden vector 批次。
 - 保守推荐：本轮不动 shape/digest；owner 先签落点与版本串，推荐常量+文档披露起步，domain separation 作为独立 MAJOR bump 批次附全 pin 迁移。
 - 签署：□签（注明 a/b/c 与版本串） □退 □改；实施前置条件：R1-13/R1-17 签署；(c) 须全 pin 迁移批次。
 
@@ -327,7 +327,7 @@ Updated: 2026-12-19
 
 #### SCANNER-BOUNDARY 重复键扫描器边界维护（MAX_SCAN_DEPTH=127 与 message escaping）
 
-- 问题与现状：非 owner 政策项，属维护边界。审计 §12.3 登记 [json_dup_keys.rs](../../packages/orsi-eval-demo/src/json_dup_keys.rs) 的 MAX_SCAN_DEPTH=127（:52）与 serde_json 默认 remaining-depth 128 版本耦合（升级改默认会经 Unscannable 静默少报）；含反引号/换行/NUL 的 key 使 duplicate object key message 边界歧义（pointer 仍正确）。§16.3/§17.4 明示本批不新增 escaping 政策、耦合不变；§17.1 已用 120-132 层探针确认当前精确对齐。
+- 问题与现状：非 owner 政策项，属维护边界。审计 §12.3 登记 [json_dup_keys.rs](../../crates/rsi-eval-demo/src/json_dup_keys.rs) 的 MAX_SCAN_DEPTH=127（:52）与 serde_json 默认 remaining-depth 128 版本耦合（升级改默认会经 Unscannable 静默少报）；含反引号/换行/NUL 的 key 使 duplicate object key message 边界歧义（pointer 仍正确）。§16.3/§17.4 明示本批不新增 escaping 政策、耦合不变；§17.1 已用 120-132 层探针确认当前精确对齐。
 - 待 owner/先例：(a) 加机械回归测试钉住 serde 接受深度=127/扫描深度=127 对齐（升级即红）——纯机械；(b) owner/先例定 message escaping 政策（如反引号转义）；(c) 维持现状+文档披露。
 - 实施影响：深度守卫测试不改接受面/digest/shape（纯测试）；escaping 政策改 stderr 措辞（不改 pointer/exit code/digest）。两者均保 pin。
 - pin 风险：安全。
@@ -359,8 +359,8 @@ Updated: 2026-12-19
 
 **决策来源。** [RES-1 设计草案](2026-11-13-res1-design.md)（§11.1 表 :896-914、§3.2 :197-216、§3.3 矩阵 :242-271、§4.6 :454-460、§6.5 :623-627、§6.7 执行状态 :652、§7.3 :701、§7.4 :709、§8.1 :739、§9.6 :793）；[机械加固后实施审计](../research/2026-11-16-res1-mechanical-hardening-verification.md)（§10.2 :295-311、§10.4 :321-329、§12.3 :401-407、§13.5 :469-473、§14.3/§15.1/§15.3/§16.3/§17.1-§17.4）；[第二轮遗漏审计](../research/2026-11-16-res1-omission-audit-second-pass.md)（N1 :25、N2 :31/:83/:132/:188、verification_budget :86、C3 sealed :88、schema 条件必填 :91、grant 语义 :93、N4 :25）；[judge authority 实现研究](../research/2026-11-15-res1-judge-authority-implementation.md)（J-09 :37）。
 
-**实现与证据文件。** [res1_check.rs](../../packages/orsi-eval-demo/src/res1_check.rs)（checker）、[json_dup_keys.rs](../../packages/orsi-eval-demo/src/json_dup_keys.rs)（共享扫描器）、[res1_plan.rs](../../packages/orsi-eval-demo/src/res1_plan.rs)（planning）、[res1-claim-1.schema.json](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json)（active 根与 $defs/canonical_claim）、[tests/res1_check.rs](../../packages/orsi-eval-demo/tests/res1_check.rs)（legacy_pins_unchanged :5296）、[tests/res1_schema.rs](../../packages/orsi-eval-demo/tests/res1_schema.rs)（c2_anchor_fixture_matches_active_root_and_checker :1914，C2 digest :2072）、fixtures（[C2](../../packages/orsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json)/[v0](../../packages/orsi-eval-demo/tests/fixtures/res1_claim_v0.json)/[system](../../packages/orsi-eval-demo/tests/fixtures/res1_claim_system_v0.json)）、[评测器 README](../../packages/orsi-eval-demo/README.md)。
+**实现与证据文件。** [res1_check.rs](../../crates/rsi-eval-demo/src/res1_check.rs)（checker）、[json_dup_keys.rs](../../crates/rsi-eval-demo/src/json_dup_keys.rs)（共享扫描器）、[res1_plan.rs](../../crates/rsi-eval-demo/src/res1_plan.rs)（planning）、[res1-claim-1.schema.json](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json)（active 根与 $defs/canonical_claim）、[tests/res1_check.rs](../../crates/rsi-eval-demo/tests/res1_check.rs)（legacy_pins_unchanged :5296）、[tests/res1_schema.rs](../../crates/rsi-eval-demo/tests/res1_schema.rs)（c2_anchor_fixture_matches_active_root_and_checker :1914，C2 digest :2072）、fixtures（[C2](../../crates/rsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json)/[v0](../../crates/rsi-eval-demo/tests/fixtures/res1_claim_v0.json)/[system](../../crates/rsi-eval-demo/tests/fixtures/res1_claim_system_v0.json)）、[评测器 README](../../crates/rsi-eval-demo/README.md)。
 
-**撰写时只读核实（2026-12-19）。** C2 fixture budget 仅 design_match/usage_match、gate 显式 real_task、无 contamination/supersedes/standard/status 键、anchor split frozen_at=2026-10-01 且 freeze_receipt.recorded_at=2026-10-01（split 级）、prereg.frozen_at=2026-09-01、min_anchor_n=29（non_inferiority 内）、profile=full、declared_grade=C2、d0 无 grant；system fixture 六键只在 canonical_claim（37 props）不在 active properties；schema 根 unevaluatedProperties:false 与 patternProperties ^x-orsi-[a-z0-9-]+$；MAX_SCAN_DEPTH=127；四 fixture 均无 supersedes 键。pin 完整值与测试计数未手抄，单点见 §0。
+**撰写时只读核实（2026-12-19）。** C2 fixture budget 仅 design_match/usage_match、gate 显式 real_task、无 contamination/supersedes/standard/status 键、anchor split frozen_at=2026-10-01 且 freeze_receipt.recorded_at=2026-10-01（split 级）、prereg.frozen_at=2026-09-01、min_anchor_n=29（non_inferiority 内）、profile=full、declared_grade=C2、d0 无 grant；system fixture 六键只在 canonical_claim（37 props）不在 active properties；schema 根 unevaluatedProperties:false 与 patternProperties ^x-rsi-[a-z0-9-]+$；MAX_SCAN_DEPTH=127；四 fixture 均无 supersedes 键。pin 完整值与测试计数未手抄，单点见 §0。
 
 **自检命令。** `node .agents/tools/check-docs.mjs --strict`（头块/链接/取代链）；测试与 pin 复验命令以审计 §18 单点为准（提案时点基线 §17.2）。

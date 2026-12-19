@@ -1,4 +1,4 @@
-# ORSI M3 本地 RSI 闭环实施规格：从 FailureCase 到 Rollback
+# RSI M3 本地 RSI 闭环实施规格：从 FailureCase 到 Rollback
 
 Type: plan
 Status: draft
@@ -92,7 +92,7 @@ M3.0 开始前必须冻结 M2 implementation spec：TaskCard、EvalContract、Ev
 4. **Evaluate→EvalReport。** 输入冻结 Contract/PAP、两臂 tree、TaskCard/split、Verifier/Judge、sandbox、Exposure/Sealed、预算；输出 trial/per-task 记录、EvalReport（SCORED/UNSCORED、coverage/missing/judge_health/cost/deviations/decision）、ReplayReceipt、Exposure；前置 digest 未变、两臂仅 treatment 不同且 memory/Experience/cache/会话隔离、tests/gold/rubric 不在 agent 容器、judge health、sealed allowlist、预算已 reserve；事件 eval/started|trial_recorded|aggregated|report_sealed|invalidated|aborted|superseded、budget/settled|exhausted；状态 pending→running→scored/unscored/invalidated/superseded；report sealed 不可变；人工门 judge 连续 3 次无结构化 verdict 或 skip>10%、coverage<partial_floor、sealed 访问、instrument/model 变更；失败边界 infra/verifier/judge=measurement_failure 不进候选失败分母、missing trial 固定分母记 0 只在 coverage≥floor、UNSCORED≠FAIL、replay 不增 n、sealed 泄漏=security event+UNSCORED。
 5. **Attribute。** 输入仅 SCORED Report、Proposal 结构、两臂、task set/exposure、confounder、predicted_effect、LOO 预算；输出 Attribution（method、ASSET/BUNDLE、effect/CI/null band/regressions/prediction_match、counterfactual、confounders、verdict）、EffectClaim draft；前置 ASSET/BUNDLE 机械派生、E3=executed paired、confounder 有 status、样本预注册；事件 rsi/attribution_recorded|transitioned|superseded、rsi/effect_claim_drafted；状态 pending→measured→adjudicated|insufficient→superseded；adjudicated 不等于 ASSET_EFFECT；人工门 HARMFUL/REGRESSION、confounder 争议、EffectClaim 发布、gold 裁决；失败边界 UNSCORED 不归因、bundle 只 BUNDLE_EFFECT、CI 含 0 或低于 MDE=NO_EFFECT/UNVERIFIED、confounder open=CONFOUNDED、unmeasured=UNVERIFIED、measurement failure 不进 effect、单次 run 只方向性。
 6. **GateFinal→Approval→Apply→Admission。** 固定顺序：GateDecision(phase=preliminary, pass/provisional/reject/needs_more_evidence) → ApprovalRequest → Decision → Grant → Apply（dry-run/原子 swap）→ AssetAdmission staged/probation。GateDecision 不消费 Grant；approval_request_ref 可空；Grant 不在 Gate 输入。Apply 只到 staged/probation，不自动 adopted。后来若做 M3b：ConfirmationReport → GateDecision(phase=confirmatory, full_confirm) → AdoptionDecision/Grant → admission/adopted。前置：Gate 顺序否决（机制→行为→效果→成本，安全状态由 M2 提供或 CapabilityUnavailable）、Attribution 非 HARMFUL/REGRESSION、rollback plan 完整、Grant 绑定字段齐、预算 settle；事件 gate/decided、approval/requested|decided|expired|cancelled|revoked|grant_issued|grant_consumed|grant_expired|already_decided|mismatch、proposal/transitioned、asset/staged|applied、apply/recorded、admission/staged|probation_started|adopted|rejected|failed；状态 Gate immutable、Approval 三对象、ApplyState planned→approved→applying→applied|failed|rolled_back|result_unknown→reconciling、Admission staged/probation；人工门默认 L2、TOOL_CONFIG/RuntimePolicy/不可逆/高 blast radius=L3、单用户 self_attested+冷却+二次确认、headless 退 4、never 拒绝；失败边界 pass≠因果≠adopted、provisional 只能 probation、无 Grant 不 Apply、HARMFUL/REGRESSION 必须 reject/rollback、Grant 过期/错 digest/重放/跨 revision 拒绝、预算未 settle 或 rollback plan 缺失→needs_more_evidence、不得加权总分。
-7. **Apply。** 输入 GateDecision、Grant、候选 AssetRevision、active revision、before/after、rollback target、WriteLease、scan policy；输出 ApplyRecord、apply receipt、AssetAdmission staged/probation；前置 dry-run 零写入、Grant 的 action_digest/plan_hash/revision 匹配、before_hash 一致、WriteLease fencing、rollback target 已验证、ORSI-owned scope、无 security block（或 CapabilityUnavailable 披露）；事件 asset/staged|applied、apply/recorded|result_unknown|reconciled|failed、admission/staged|probation_started|failed、approval/grant_consumed；状态 Apply planned→approved→applying→applied/failed/rolled_back/result_unknown→reconciling；人工门 Apply 与 Gate 两次独立动作、L2 冷却、L3 显式 plan_hash、默认不 auto-adopt、模型不能 mint/扩大 Grant；失败边界 before_hash 漂移 stale_plan、部分写按 before_hash 恢复并标 failed、result_unknown 只 reconcile、同 key 不同 digest conflict、post-verify 失败 rollback、用户改动不覆盖、apply 失败不改 Report/不写负经验、M3 不写外部宿主。
+7. **Apply。** 输入 GateDecision、Grant、候选 AssetRevision、active revision、before/after、rollback target、WriteLease、scan policy；输出 ApplyRecord、apply receipt、AssetAdmission staged/probation；前置 dry-run 零写入、Grant 的 action_digest/plan_hash/revision 匹配、before_hash 一致、WriteLease fencing、rollback target 已验证、RSI-owned scope、无 security block（或 CapabilityUnavailable 披露）；事件 asset/staged|applied、apply/recorded|result_unknown|reconciled|failed、admission/staged|probation_started|failed、approval/grant_consumed；状态 Apply planned→approved→applying→applied/failed/rolled_back/result_unknown→reconciling；人工门 Apply 与 Gate 两次独立动作、L2 冷却、L3 显式 plan_hash、默认不 auto-adopt、模型不能 mint/扩大 Grant；失败边界 before_hash 漂移 stale_plan、部分写按 before_hash 恢复并标 failed、result_unknown 只 reconcile、同 key 不同 digest conflict、post-verify 失败 rollback、用户改动不覆盖、apply 失败不改 Report/不写负经验、M3 不写外部宿主。
 8. **Monitor。** 输入 applied/probation admission、冻结 MonitorPlan、真实轨迹/canary、instrument/model/asset digest、用户反馈、预算；输出 observations、regression_detected/asset_stale、rollback_requested、必要时新 FailureCase、EffectClaim/Experience stale；前置指标/窗口/阈值/早停 Apply 前预注册、不复用 confirmation/held-out、telemetry/capture 已知、canary 可用、无 daemon 时下次命令扫描；事件 monitor/window_opened|sample_recorded|regression_detected|inconclusive|closed、rsi/asset_stale、rsi/rollback_requested、security/detected（若 M2）；状态 observing→passed|regressed|inconclusive，Admission 通常不变，EffectClaim/Experience active→stale，probation 超时→inconclusive/rolled_back；人工门回归/危害确认与 rollback 默认人工，只有预注册、可逆、本地、无外部副作用的动作可自动，不承诺 armed watch/dead-man/自动 pause/24x7；失败边界 monitor 不是因果、telemetry 缺失=unknown 不是成功、不得事后改阈值、false positive 保留证据、低流量需 max window、rollback 触发不等于证明效应方向。
 9. **Consolidate。** 输入 confirmed Diagnosis、Attribution/EffectClaim、counterevidence、eval_refs、scope/owner、用户纠正、rejection_class、预算；输出 ExperienceDecision、ExperienceRecord、ExperienceState、EffectClaim、RetrievalExposure、索引；前置 evidence 可解析、active 需两条独立失败+匹配成功对照+held-out 干预或确定性机制、negative 仅 rejection_class=proposal 且有 execution contrast、scope/owner/expires_at 已定、人工批准、sealed/gold 不入库；事件 rsi/experience_decision|recorded|activated|disputed|stale|expired|superseded|quarantined|refuted|archived、rsi/effect_claim_issued|active|stale|expired|revoked|superseded、retrieval/recorded；状态 candidate→active→disputed/stale/expired/superseded/refuted/archived，candidate→rejected|refuted，active→quarantined，quarantined→active/refuted/expired；人工门 active/negative candidate/scope/expiry、单次成功只能 observation、NO_ENTRY 可机械、默认不共享不跨 scope；失败边界 implementation/measurement/environment 失败→NO_ENTRY/retry、无 counterevidence 不 active、同 cue 正负冲突→disputed、expires_at 空拒绝、过期退出检索但保留 payload、检索 gate 失败空注入、Record 不含脚本/hooks。
 10. **Rollback。** 输入回归/security/人工触发、Admission、上一已验证 revision、rollback_plan/journal、before/after、Grant 或预注册策略、副作用分类、预算；输出 rolled_back、restored revision、rollback receipt、Experience quarantine、EffectClaim revoked、失败证据保留、必要时新 FailureCase；前置 target 可取回、before/after 已记录、Grant/策略有效、无 in-flight apply lease、副作用已分类、post-rollback state_digest 可校验；事件 admission/rollback_requested|rolled_back|rollback_failed、asset/rolled_back|restored、rsi/effect_claim_revoked、rsi/experience_quarantined、rsi/cycle_closed|superseded、security/detected（若 M2）；状态 adopted|probation→rollback_pending→rolled_back|rollback_failed，Proposal applied→rolled_back，EffectClaim active→revoked，Experience active→quarantined/refuted，cycle applied|monitoring→rolled_back→closed|superseded；人工门除预注册、可逆、本地、无外部副作用外均人工，L3/不可逆/外发/凭据/SEV 必须人工，单用户 self_attested+冷却+二次确认，模型不能自报成功；失败边界 rollback 失败写 rollback_failed 绝不标 restored、部分恢复不是成功、外部副作用只能 compensate、崩溃按 hash+idempotency 重入、state_digest 不一致重开、旧版本只 supersede、revoke≠停止进程、kill≠severity、rollback≠重评。
@@ -146,7 +146,7 @@ M3.0 开始前必须冻结 M2 implementation spec：TaskCard、EvalContract、Ev
 
 - Approval Request（证据）→Decision（意图）→Grant（能力）；Grant 由 Kernel 独占铸造/消费，绑定 principal、action_digest、plan_hash、revision、tool id/version、capability_set_hash、isolation_profile_digest、policy_version、scope、expiry、max_uses、nonce。单用户只有一个 human principal，只能 self_attested；模型/Agent/Adapter 不能作 principal。
 - Gate 与 Apply 是两次独立人类动作；L2 默认跨命令/会话+冷却（M3.0 冻结 `cooldown_seconds`，默认 300 秒），L3（TOOL_CONFIG/RuntimePolicy/不可逆/外部副作用）要求显式 plan_hash 二次确认与一次性 double-confirm token；默认不 auto-adopt；headless ask 无 answerer 退 4，never 拒绝，preauthorized 只接受短 TTL、单次、绑定 action_digest 的签名 Grant；无人值守只产 draft。M3.5 加过期、重放、错 digest、headless 四类负例。
-- 可逆性三级：可逆（ORSI-owned asset 备份+原子替换，before/after 可校验）、可补偿（外部副作用，只能 compensate 并登记 residual）、不可逆（凭据轮换、外发、删除数据、kill 活动进程、释放 legal hold、已发生 sealed 泄漏）。M3 自动只允许第一级；第二级人确认并接受残余风险；第三级默认拒绝，只有二次确认+冷却才执行。
+- 可逆性三级：可逆（RSI-owned asset 备份+原子替换，before/after 可校验）、可补偿（外部副作用，只能 compensate 并登记 residual）、不可逆（凭据轮换、外发、删除数据、kill 活动进程、释放 legal hold、已发生 sealed 泄漏）。M3 自动只允许第一级；第二级人确认并接受残余风险；第三级默认拒绝，只有二次确认+冷却才执行。
 - 预算：dispatch 前 reserve，耗尽写显式事件并 fail-closed，不跨阶段挪用、不先跑后补；M1 BudgetAuthority 只支持 Tokens/WallMs；USD Cost 标 Unaccounted/UNVERIFIED；M3 的 eval_slots/human_minutes/candidates 是候选扩展，未实现前不写 0。
 - Lease/WriteLease：M1 AttemptLease TTL 90 秒、续租 30 秒、fencing_token；M3 Apply/Rollback 使用 WriteLease（复用 lease 机制，resource=asset/apply、scope、generation、fencing_token、kernel_epoch）；stale/错 generation/错 kernel_epoch 拒绝；审批等待不持 lease/事务。
 - Incident：M3 不拥有；security block 在 M2/M3 Incident 未实现时返回 CapabilityUnavailable，不声称 fail-closed；run/failed、eval failure、model refusal 不自动成 Incident；不写 severity/confirmed/closed。
@@ -245,7 +245,7 @@ M3.0 开始前必须冻结 M2 implementation spec：TaskCard、EvalContract、Ev
 - ProposalStatus 是否增加 withdrawn/superseded/needs_more_evidence，还是保持六态由 GateDecision/Eval outcome 承载。
 - 已裁决（2026-11-04）：ApprovalGrant schema 与签发在 M2，消费与四 PEP 在 M2x；M3.0 只引用 M2 approvals 表，不重定义。
 - M3a/M3b 的退出标准与 v1 §14 的改写；P1 是否只做 plumbing。
-- ApplyRecord 是新对象还是 InstallLedger entry；M3 是否只改 ORSI-owned asset；WriteLease 是否复用 AttemptLease。
+- ApplyRecord 是新对象还是 InstallLedger entry；M3 是否只改 RSI-owned asset；WriteLease 是否复用 AttemptLease。
 - Monitor 自动 rollback 的预授权边界、信号、资产范围与 residual risk 责任人。
 - Experience active 是否必须 E3/E4，还是确定性机制复现即可；10 条池是否可达。
 - EffectClaim 是否保留；若保留，如何零独立字段、只引用 Attribution/Report，并定义 stale/revoke。
@@ -264,7 +264,7 @@ M3.0 开始前必须冻结 M2 implementation spec：TaskCard、EvalContract、Ev
 
 ## 12. 证据缺口
 
-- not-found：`packages/` 无任何 M3 对象类型、表、投影、事件或测试；只有 Task/Run/Step/Proposal 四实体。
+- not-found：`crates/` 无任何 M3 对象类型、表、投影、事件或测试；只有 Task/Run/Step/Proposal 四实体。
 - not-found：M1 未实现；事件 v2/schema v2/迁移/registry fail-closed/BudgetAuthority/Lease/R0R2 只有规格。
 - not-found：M2 未实现；TaskCard/EvalContract/EvalReport/PAP/Verifier/Judge/Split/Exposure/Sealed 与 ApprovalGrant 无实现或夹具。
 - not-found：FailureCase/Diagnosis/Attribution/AssetRevision/AssetAdmission/ApplyRecord/ExperienceRecord/EffectClaim/RetrievalExposure 无类型、表、投影、事件或测试。
@@ -288,16 +288,16 @@ M3.0 开始前必须冻结 M2 implementation spec：TaskCard、EvalContract、Ev
 
 | 结论/事实 | 主要来源 | 证据等级 |
 |---|---|---|
-| M0 只有 Task/Run/Step/Proposal 四实体；ProposalStatus 六态；未知事件静默 | ORSI `packages/orsi-core/src/types.rs:176-225`、`projection.rs:200-219`、`schema.rs:4,32-59` | code-confirmed |
-| M0 事件链 unkeyed SHA-256、forged_replay 重算 hash 仍 verifiable | ORSI `event.rs:9-43`、`tests/forged_replay.rs:104-144` | code-confirmed |
+| M0 只有 Task/Run/Step/Proposal 四实体；ProposalStatus 六态；未知事件静默 | RSI `crates/rsi-core/src/types.rs:176-225`、`projection.rs:200-219`、`schema.rs:4,32-59` | code-confirmed |
+| M0 事件链 unkeyed SHA-256、forged_replay 重算 hash 仍 verifiable | RSI `event.rs:9-43`、`tests/forged_replay.rs:104-144` | code-confirmed |
 | M1 非目标：Incident/Eval/Claim/Experience/ApprovalGrant/签名/daemon | [M1 规格](../plans/2026-11-03-m1-runtime-implementation.md):30,34,41 | doc-confirmed |
-| 诊断的五层记录、EvidenceRef E0-E4、四轴 confidence、NO_ENTRY | [RSI 诊断](../research/2026-11-03-rsi-diagnosis-attribution.md):83-105,109,117,122 | ORSI 文档 |
-| 评测五轴、P1/P2、MDE、confirmation/sealed、Gate 顺序 | [评测](../research/2026-11-03-evaluation-benchmark-design.md):94-132,146-176,186-190,202-220,254 | ORSI 文档 |
-| Skill/Experience 双对象、AssetAdmission、EffectClaim、M3/M4 边界 | [技能/经验](../research/2026-11-03-skill-experience-lifecycle.md):36-51,79-103,126-127,137-160,185-187 | ORSI 文档 |
-| Incident 是投影、M3 不含完整 IR、单用户降级 | [事故响应](../research/2026-11-03-incident-response-audit.md):39,52,56,114,147-165,181-183,216-224 | ORSI 文档 |
-| ApprovalRequest/Decision/Grant、principal、Grant 字段 | [控制面](../research/2026-11-02-control-plane-surfaces.md):101-105；[安全](../research/2026-11-03-security-governance.md):105-115,127 | ORSI 文档 |
-| ReplayContract/R0/R2、first divergence | [记录与重放](../research/2026-11-02-recording-replay-determinism.md):101-117 | ORSI 文档 |
-| 跨领域 commit intent/fence/step digest/逐级恢复 | [跨领域](../research/2026-11-03-cross-domain-mechanism-transfer.md):39,57,105,128 | ORSI 文档 |
+| 诊断的五层记录、EvidenceRef E0-E4、四轴 confidence、NO_ENTRY | [RSI 诊断](../research/2026-11-03-rsi-diagnosis-attribution.md):83-105,109,117,122 | RSI 文档 |
+| 评测五轴、P1/P2、MDE、confirmation/sealed、Gate 顺序 | [评测](../research/2026-11-03-evaluation-benchmark-design.md):94-132,146-176,186-190,202-220,254 | RSI 文档 |
+| Skill/Experience 双对象、AssetAdmission、EffectClaim、M3/M4 边界 | [技能/经验](../research/2026-11-03-skill-experience-lifecycle.md):36-51,79-103,126-127,137-160,185-187 | RSI 文档 |
+| Incident 是投影、M3 不含完整 IR、单用户降级 | [事故响应](../research/2026-11-03-incident-response-audit.md):39,52,56,114,147-165,181-183,216-224 | RSI 文档 |
+| ApprovalRequest/Decision/Grant、principal、Grant 字段 | [控制面](../research/2026-11-02-control-plane-surfaces.md):101-105；[安全](../research/2026-11-03-security-governance.md):105-115,127 | RSI 文档 |
+| ReplayContract/R0/R2、first divergence | [记录与重放](../research/2026-11-02-recording-replay-determinism.md):101-117 | RSI 文档 |
+| 跨领域 commit intent/fence/step digest/逐级恢复 | [跨领域](../research/2026-11-03-cross-domain-mechanism-transfer.md):39,57,105,128 | RSI 文档 |
 | RSIHub driver/contract/gate | RSIHub `src/evolve/driver.py:310-313,418-441`、`evaluation/contract.py:71-124`、`library/gate/hillclimb.py:14-35` | reference-code-confirmed |
 | Life-Harness screen/full confirm/batch rollback | Life-Harness `evolution/life_loop.py:15-17,575-610,731-771,847-850` | reference-code-confirmed |
 | ModularRSI confirm/promotion/online_evo | ModularRSI `self_evo/confirm.py:1-20,63-102`、`promotion.py:1-55`、`online_evo.py:1639-1674` | reference-code-confirmed |
@@ -308,10 +308,10 @@ M3.0 开始前必须冻结 M2 implementation spec：TaskCard、EvalContract、Ev
 
 ## 14. 适用边界
 
-- 本文基于 ORSI 源码与 M1/M2 草案、既有研究与参考实现静态阅读；未运行 RSIHub/Life-Harness/ModularRSI/SkillOpt/RSI-Anything/Harness²/EvoAgentBench，未做真实闭环、评测、审批或回滚实验。
+- 本文基于 RSI 源码与 M1/M2 草案、既有研究与参考实现静态阅读；未运行 RSIHub/Life-Harness/ModularRSI/SkillOpt/RSI-Anything/Harness²/EvoAgentBench，未做真实闭环、评测、审批或回滚实验。
 - M0 只有四实体；M1/M2 未实现；M3 对象、事件、状态与阈值都是候选，不是已落地能力。
 - M3a 是 plumbing，M3b 才可能产生证据；没有 M2 的 10 条池、EvalContract/EvalReport 与 ApprovalGrant 签发，或没有 M2x 的 Grant 消费、四 PEP 与 Verified sandbox 时，只能停 probation，不得写 adopted/EffectClaim。
 - 10-30 条任务只方向性；P2 30-60 条或独立 confirmation 才允许统计声明；不承诺跨宿主、团队审批、完整 IR、成本账本或法律合规。
 - 单用户只能 self_attested；Gate/Apply 两次独立人类动作；无 daemon 不承诺 armed watch/dead-man/24x7；不可逆动作人确认。
 - 文中 FailureCase、Diagnosis、ProposalHypothesis、EvalContract/EvalReport、Attribution、GateDecision、AssetRevision、AssetAdmission、ApplyRecord、ExperienceRecord/State、EffectClaim、RetrievalExposure、SelectionLedger、MonitorPlan 均为候选；v1 仍是 draft，落地前需 ADR、术语表与 M2 规格冻结。
-- 参考项目与第三方资料许可证见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 参考项目与第三方资料许可证见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

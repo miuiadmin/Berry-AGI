@@ -8,13 +8,13 @@ Updated: 2026-12-19
 
 ## 0. 范围、方法与边界
 
-**审计对象。** 当前未提交工作树上的机械加固批次：[机械加固 note](../notes/implemented/architecture/2026-11-16-res1-mechanical-hardening.md) 记载的五项改动——`claim_id`/`change.case_id` 与 `parent_claim_id` 的 ECMA-262 `\S` 非空白口径、`anchor.non_inferiority.prereg.frozen_at` 的日期序 `E_DATE_ORDER`、重复 `split_id` 的解析层 typed error、N1 删除 anchor 规避路径的 caveat/README 披露与回归 pin、C2 fixture 的显式 gate provenance——对应实现见 [res1_check.rs](../../packages/orsi-eval-demo/src/res1_check.rs) 与 [tests/res1_check.rs](../../packages/orsi-eval-demo/tests/res1_check.rs)，契约见[评测器 README](../../packages/orsi-eval-demo/README.md) 与 [checker note](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)。
+**审计对象。** 当前未提交工作树上的机械加固批次：[机械加固 note](../notes/implemented/architecture/2026-11-16-res1-mechanical-hardening.md) 记载的五项改动——`claim_id`/`change.case_id` 与 `parent_claim_id` 的 ECMA-262 `\S` 非空白口径、`anchor.non_inferiority.prereg.frozen_at` 的日期序 `E_DATE_ORDER`、重复 `split_id` 的解析层 typed error、N1 删除 anchor 规避路径的 caveat/README 披露与回归 pin、C2 fixture 的显式 gate provenance——对应实现见 [res1_check.rs](../../crates/rsi-eval-demo/src/res1_check.rs) 与 [tests/res1_check.rs](../../crates/rsi-eval-demo/tests/res1_check.rs)，契约见[评测器 README](../../crates/rsi-eval-demo/README.md) 与 [checker note](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)。
 
-**方法。** 三路只读结果分别覆盖后实施变异、文档与计数、实现 diff：变异面共 198 次 CLI 运行（`run.py` 84、`run2.py` 25、ECMA 字符矩阵 44、parent/minLength 16、追加 29），全部用当前 `target/debug/orsi-eval-demo --res1-check <path> --json`，临时 claim 位于 `/tmp/res1-audit2/cases`；文档面用 `cargo test --workspace --offline -- --list`、`node .agents/tools/check-docs.mjs --strict`、`rg` 静态计数与逐文件阅读；diff 面逐段重开 `res1_check.rs` 的 `is_ecma_whitespace`/`is_blank_identity`/`field_non_blank_string`、`check_dates`、`check_lineage`、`parse_claim`、`check_anchor`、`cap_findings`、规范化与 caveat 代码，并实跑 `cargo test -p orsi-eval-demo --offline` 与 `cargo fmt --check`。综合阶段重跑基线 fixture、空白 `split_id`、prereg 日期序及其删除 anchor 版本，并核对 schema 与实现行号。
+**方法。** 三路只读结果分别覆盖后实施变异、文档与计数、实现 diff：变异面共 198 次 CLI 运行（`run.py` 84、`run2.py` 25、ECMA 字符矩阵 44、parent/minLength 16、追加 29），全部用当前 `target/debug/rsi-eval-demo --res1-check <path> --json`，临时 claim 位于 `/tmp/res1-audit2/cases`；文档面用 `cargo test --workspace --offline -- --list`、`node .agents/tools/check-docs.mjs --strict`、`rg` 静态计数与逐文件阅读；diff 面逐段重开 `res1_check.rs` 的 `is_ecma_whitespace`/`is_blank_identity`/`field_non_blank_string`、`check_dates`、`check_lineage`、`parse_claim`、`check_anchor`、`cap_findings`、规范化与 caveat 代码，并实跑 `cargo test -p rsi-eval-demo --offline` 与 `cargo fmt --check`。综合阶段重跑基线 fixture、空白 `split_id`、prereg 日期序及其删除 anchor 版本，并核对 schema 与实现行号。
 
 **基线。** C2 fixture `res1_claim_c2_anchor_v0.json` 输出 exit 0、`valid=true`、`effective_grade=C2`、`findings=[]`、`request_digest=92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`、`caveats.len()==10`、`anchor.status=ok`、`anchor.count=29`、caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`；gate split 显式 `provenance_class=real_task` 与缺省、`null` 三者同 digest。
 
-**计数基线。** `tests/res1_check.rs` 165 项、`tests/res1_schema.rs` 29 项、`tests/res1_golden.rs` 8 个测试函数/166 条 vector、`tests/res1_anchor_manifest.rs` 44 项；包内 `cargo test -p orsi-eval-demo --offline -- --list` 885 项，workspace 1,046 项；默认文档面 123 篇/0 告警（含本报告；不含本报告为 122 篇，§1/§3 同口径）；`cargo clippy --workspace --all-targets --offline -- -D warnings` 与 `cargo fmt --check` 均 exit 0。
+**计数基线。** `tests/res1_check.rs` 165 项、`tests/res1_schema.rs` 29 项、`tests/res1_golden.rs` 8 个测试函数/166 条 vector、`tests/res1_anchor_manifest.rs` 44 项；包内 `cargo test -p rsi-eval-demo --offline -- --list` 885 项，workspace 1,046 项；默认文档面 123 篇/0 告警（含本报告；不含本报告为 122 篇，§1/§3 同口径）；`cargo clippy --workspace --all-targets --offline -- -D warnings` 与 `cargo fmt --check` 均 exit 0。
 
 **边界。** 初版审计只读并只新增本文件，不改代码、不改现有文档；同批后审计修复随后改动了 `res1_check.rs`、`tests/res1_check.rs`、`tests/res1_schema.rs`、评测器 README、设计 §11.1、全面复盘、覆盖加固与两篇 note（见 §2.1 状态与 §5），因此「不改代码、不改现有文档」只描述初版审计阶段。`valid=true` 与 `effective_grade=C2` 只表示机械规则没有 error finding 且未被更严 cap 降级，不证明证据真实、统计有效或 grade 应得。fixture 是合成测试数据；变异只证明机械接受/拒绝面，不做外部 anchor 池、真实 sealed 平台、模型调用或 suite 重跑。所有 CLI 结论只对当前工作树的调试二进制成立；schema 本身没有 JSON Schema validator，`pattern` 口径以 ECMA-262 为准。
 
@@ -34,7 +34,7 @@ Updated: 2026-12-19
 
 **C2 fixture provenance。** `gate-1` 显式 `provenance_class=real_task`；checker 只遍历 anchor split 的 provenance，非 anchor provenance 不读、不施加 cap；规范化把 `real_task` 视为默认值省略，digest pin 仍为 `92a1891b…`。fixture 的 `claim_id` 含 fixture、gate split 不带 `measured_n`/`task_count`，`res1_schema` 的 29 项测试固定这些声明与报告输出。
 
-**计数与工具。** 静态 `#[test]` 计数 165/29/8/44 与 `--list` 一致；golden 8 个函数内的 166 条 vector 分项为 17 negative、12 boundary、15 positive、24 profile、74 re-grade、17 S2 anchor、7 judge；包内 885、workspace 1,046；后审计修复批次复跑 `cargo test -p orsi-eval-demo --offline` 与 `cargo test --workspace --offline` 均 exit 0；package clippy `--all-targets -D warnings` 与 `cargo fmt` 干净；`node .agents/tools/check-docs.mjs --strict` 为 123 篇/0 告警（含本报告；不含本报告 122 篇）；`res1_claim_v0.json` 与 `res1_claim_system_v0.json` 复跑仍 `valid=true`/C1/digest `a1e0a3fc8fb3…`/caveats 10，canonical loop fixture 仍按设计不是 `--res1-check` 输入（schema-only）。
+**计数与工具。** 静态 `#[test]` 计数 165/29/8/44 与 `--list` 一致；golden 8 个函数内的 166 条 vector 分项为 17 negative、12 boundary、15 positive、24 profile、74 re-grade、17 S2 anchor、7 judge；包内 885、workspace 1,046；后审计修复批次复跑 `cargo test -p rsi-eval-demo --offline` 与 `cargo test --workspace --offline` 均 exit 0；package clippy `--all-targets -D warnings` 与 `cargo fmt` 干净；`node .agents/tools/check-docs.mjs --strict` 为 123 篇/0 告警（含本报告；不含本报告 122 篇）；`res1_claim_v0.json` 与 `res1_claim_system_v0.json` 复跑仍 `valid=true`/C1/digest `a1e0a3fc8fb3…`/caveats 10，canonical loop fixture 仍按设计不是 `--res1-check` 输入（schema-only）。
 
 ## 2. 后实施变异矩阵
 
@@ -76,7 +76,7 @@ gate provenance `synthetic`/`public_benchmark_proxy`/absent/null 均 C2；transf
 
 **计数一致。** 静态 `#[test]` 与文件内断言均为 `res1_check` 165、`res1_schema` 29、`res1_golden` 8 个函数/166 条 vector、`res1_anchor_manifest` 44；包内 885、workspace 1,046 与 `--list` 一致；`cargo test --workspace --offline` 实跑 exit 0；`check-docs --strict` 为 123 篇/0 告警（含本报告；不含本报告 122 篇）；`git diff --check` 干净。
 
-**README 与笔记。** 根 [README](../../README.md) 已改 1,046 项测试，`--res1-check` 概述把「畸形身份、空白或重复 `split_id`」列为 parse 层 typed error，与当前实现一致；[评测器 README](../../packages/orsi-eval-demo/README.md) 的输入契约、N1 已知限制（:328）、C2 fixture 免责（:775）与测试清单（:769）已同批更新：:318 改为「非空白且唯一」并补 schema pattern 说明，测试清单与计数改为 165。`res1-check-validator` note 与[机械加固 note](../notes/implemented/architecture/2026-11-16-res1-mechanical-hardening.md) 已记录后审计修复、165/885/1,046 计数与 `split_id`/`anchor.status`/日期序行为，链接均可解析。
+**README 与笔记。** 根 [README](../../README.md) 已改 1,046 项测试，`--res1-check` 概述把「畸形身份、空白或重复 `split_id`」列为 parse 层 typed error，与当前实现一致；[评测器 README](../../crates/rsi-eval-demo/README.md) 的输入契约、N1 已知限制（:328）、C2 fixture 免责（:775）与测试清单（:769）已同批更新：:318 改为「非空白且唯一」并补 schema pattern 说明，测试清单与计数改为 165。`res1-check-validator` note 与[机械加固 note](../notes/implemented/architecture/2026-11-16-res1-mechanical-hardening.md) 已记录后审计修复、165/885/1,046 计数与 `split_id`/`anchor.status`/日期序行为，链接均可解析。
 
 **文档漂移（大部分已修，仍有遗留）。** 修复前，全面复盘 §1:51 以现在时保留 fail-closed 前的旧行为句（缺 anchor 只 warning、exact 不要求零事件、provenance 缺省不 cap），§6.3:293/:297/:305 同样按现在时描述加固前行为；覆盖加固 §0:11 以「当前工作树」说仓库没有独立 C2 fixture，而同一报告已新增该 fixture。§1:51 与 §6.3:297/:305、覆盖加固 §0:11 已按当前行为改写或标 `9a4e2b9`/覆盖加固前快照；§6.3:293 仍把 `anchor_exact_events_above_coverage_is_error` 写成 11/10/1 三种事件数都断言 `anchor.status=rejected`，而测试只在 11 分支断言 status（10 与 1 只断言 invalid、`E_ANCHOR_EVENTS` 与 `anchor.method` C1），该句留作 open doc fix（见 §7.3 文档准确性项），本清单保留为修复前证据。
 
@@ -115,7 +115,7 @@ gate provenance `synthetic`/`public_benchmark_proxy`/absent/null 均 C2；transf
 
 ## 6. 覆盖限制
 
-本审计的变异只证明机械接受/拒绝面，不证明证据真实、统计有效、anchor 覆盖合格或 grade 应得；fixture 是合成数据，`production` 只为避开 `mechanism_demo` 的 C1 cap。198 次运行只对当前工作树的 `target/debug/orsi-eval-demo` 与当前 schema/测试成立；未引入 JSON Schema validator，`pattern` 的 ECMA-262 口径只在 checker 内实现。未做外部 anchor 池、数据许可、真实 sealed 平台、模型调用或 suite 重跑；未做 owner 签署；`valid=true` 不是批准、采纳或证书。跨版本 digest 可比性仍无 `canonicalization_version` 保障。初版审计只新增本文件；同批后审计修复改动了代码与文档，设计 §11.1 已为 24 份；默认文档面仍 123 篇（本批未新增文档，不含本报告 122 篇，与 §0/§1/§3 同口径）。
+本审计的变异只证明机械接受/拒绝面，不证明证据真实、统计有效、anchor 覆盖合格或 grade 应得；fixture 是合成数据，`production` 只为避开 `mechanism_demo` 的 C1 cap。198 次运行只对当前工作树的 `target/debug/rsi-eval-demo` 与当前 schema/测试成立；未引入 JSON Schema validator，`pattern` 的 ECMA-262 口径只在 checker 内实现。未做外部 anchor 池、数据许可、真实 sealed 平台、模型调用或 suite 重跑；未做 owner 签署；`valid=true` 不是批准、采纳或证书。跨版本 digest 可比性仍无 `canonicalization_version` 保障。初版审计只新增本文件；同批后审计修复改动了代码与文档，设计 §11.1 已为 24 份；默认文档面仍 123 篇（本批未新增文档，不含本报告 122 篇，与 §0/§1/§3 同口径）。
 
 ## 7. Post-fix recheck（2026-11-16；含 2026-11-17 收尾子段）
 
@@ -123,7 +123,7 @@ gate provenance `synthetic`/`public_benchmark_proxy`/absent/null 均 C2；transf
 
 **7.1 三项修复与 parent 的实际状态**
 
-**`split_id` 非空白（已闭合）。** split 解析使用 `field_non_blank_string`（[res1_check.rs](../../packages/orsi-eval-demo/src/res1_check.rs) 的 `parse_claim`），与 `claim_id`、`change.case_id` 共用 `is_blank_identity` 的 ECMA-262 `\s` 口径。实测 16 个 ECMA-262 `\s` 代表字符与 U+2001/U+2003/U+2009 都是 typed error（exit 1、stdout 空、pointer 为 `/splits/{i}/split_id`）；NEL、ZWSP、WJ、ZWNJ、ZWJ、LRI 被接受；带前后空格的 ` gate-1 ` 合法且不 trim，digest 与 `gate-1` 不同；重复非空白 `split_id` 仍是 typed error，pointer 指向后出现项并回指首次使用；两个视觉空白（ECMA `\s`）split 不能共存，第一个已先被空白断言拒绝。残余是 NEL/ZWSP 等非 ECMA 空白 ID 仍可作两个 anchor split 并合计覆盖，见 §7.3。
+**`split_id` 非空白（已闭合）。** split 解析使用 `field_non_blank_string`（[res1_check.rs](../../crates/rsi-eval-demo/src/res1_check.rs) 的 `parse_claim`），与 `claim_id`、`change.case_id` 共用 `is_blank_identity` 的 ECMA-262 `\s` 口径。实测 16 个 ECMA-262 `\s` 代表字符与 U+2001/U+2003/U+2009 都是 typed error（exit 1、stdout 空、pointer 为 `/splits/{i}/split_id`）；NEL、ZWSP、WJ、ZWNJ、ZWJ、LRI 被接受；带前后空格的 ` gate-1 ` 合法且不 trim，digest 与 `gate-1` 不同；重复非空白 `split_id` 仍是 typed error，pointer 指向后出现项并回指首次使用；两个视觉空白（ECMA `\s`）split 不能共存，第一个已先被空白断言拒绝。残余是 NEL/ZWSP 等非 ECMA 空白 ID 仍可作两个 anchor split 并合计覆盖，见 §7.3。
 
 **`E_DATE_ORDER` 删除 anchor（已披露 + 回归 pin，行为未改）。** future prereg 复核（`frozen_at=2026-12-01`、`measured_at=2026-11-16`）带顶层 `anchor`：exit 1、`valid=false`、唯一 error 是 `/anchor/non_inferiority/prereg/frozen_at` 的 `E_DATE_ORDER`、`effective_grade=C2`、`anchor.status=rejected`、`anchor.caps=[]`、digest `6e285dd43d1a…`。删除 `anchor` 或置 `null` 后：exit 0、`valid=true`、C1、`W_ANCHOR_NOT_MODELED` 与 `anchor.not_modeled` C1、digest `afbc4539ac89…` 与干净删除相同，`E_DATE_ORDER` 消失。caveat 第 9 条 `anchor_checks_opt_in` 与评测器 README:326/:328 已写明该路径；回归 pin `anchor_prereg_date_order_deleted_anchor_is_valid_c1_with_clean_digest` 覆盖报告事实、CLI exit 1/0、删除后 C1 与 digest 相等。缺 anchor 的 C1 政策与 NOT_RUN receipt 仍是 R1-3 的 owner 决策（R1-3 同时持有 `min_anchor_n`、T-03 与 margin）；把日期序 error 改成 typed error 属 checker 输入契约选择，不是 R1-3 的阈值/政策项（与 §2.1、§5 一致）；披露不是行为修复。
 
@@ -133,7 +133,7 @@ gate provenance `synthetic`/`public_benchmark_proxy`/absent/null 均 C2；transf
 
 **7.2 计数、基线与工具**
 
-复核时（2026-11-16）：`cargo test -p orsi-eval-demo --offline -- --list` 885 项；`cargo test --workspace --offline -- --list` 1,046 项；四个 RES-1 suite 实跑 `res1_check` 165、`res1_schema` 29、`res1_golden` 8 个函数（166 条 vector）、`res1_anchor_manifest` 44，全部 0 failed；`node .agents/tools/check-docs.mjs --strict` 为 123 篇/0 告警（含本报告；不含本报告 122 篇）。2026-11-17 机械项收尾新增 3 项后：`res1_check` 168、包内 888、workspace 1,049；本轮再补 `judge_calibration_shape_is_typed` 后为 `res1_check` 169、包内 889、workspace 1,050，`res1_schema` 29、`res1_golden` 8/166、`res1_anchor_manifest` 44 不变，文档面仍 123 篇/0 告警。文档路复核实跑 `cargo test --workspace --offline` exit 0；本综合步骤重跑 `--list` 计数与四个 RES-1 suite，未再重跑 workspace 全量。§0:17、§1:37、§3:77 的 165/885/1,046 是 2026-11-16 复核快照。
+复核时（2026-11-16）：`cargo test -p rsi-eval-demo --offline -- --list` 885 项；`cargo test --workspace --offline -- --list` 1,046 项；四个 RES-1 suite 实跑 `res1_check` 165、`res1_schema` 29、`res1_golden` 8 个函数（166 条 vector）、`res1_anchor_manifest` 44，全部 0 failed；`node .agents/tools/check-docs.mjs --strict` 为 123 篇/0 告警（含本报告；不含本报告 122 篇）。2026-11-17 机械项收尾新增 3 项后：`res1_check` 168、包内 888、workspace 1,049；本轮再补 `judge_calibration_shape_is_typed` 后为 `res1_check` 169、包内 889、workspace 1,050，`res1_schema` 29、`res1_golden` 8/166、`res1_anchor_manifest` 44 不变，文档面仍 123 篇/0 告警。文档路复核实跑 `cargo test --workspace --offline` exit 0；本综合步骤重跑 `--list` 计数与四个 RES-1 suite，未再重跑 workspace 全量。§0:17、§1:37、§3:77 的 165/885/1,046 是 2026-11-16 复核快照。
 
 C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findings=[]`、`request_digest=92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`、`caveats.len()==10`、`anchor.status=ok`、`anchor.count=29`、`anchor.caps=[]`；全局 caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`。gate split 的 `provenance_class=real_task` 显式、缺省与 `null` 三者同 digest `92a1891b…`。
 
@@ -172,13 +172,13 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **7.5 本轮未覆盖**
 
-本综合步骤未重跑 workspace 全量测试（文档路复核已重跑 `cargo test --workspace --offline`，exit 0；见 §7.2）；未引入 JSON Schema validator；未做外部 anchor 池、真实 sealed/M2x receipt、模型调用或 suite 重跑；digest 结论只对当前 canonicalization 成立，跨版本可比性仍无 `canonicalization_version` 保障。CLI 结论只对当前 `target/debug/orsi-eval-demo` 与当前工作树成立。
+本综合步骤未重跑 workspace 全量测试（文档路复核已重跑 `cargo test --workspace --offline`，exit 0；见 §7.2）；未引入 JSON Schema validator；未做外部 anchor 池、真实 sealed/M2x receipt、模型调用或 suite 重跑；digest 结论只对当前 canonicalization 成立，跨版本可比性仍无 `canonicalization_version` 保障。CLI 结论只对当前 `target/debug/rsi-eval-demo` 与当前工作树成立。
 
 ## 8. Nested unknown hardening recheck（2026-11-17）
 
 **范围与结论。** 本节是三路只读复核（变异、文档与计数、实现 diff）在当前未提交工作树上的汇总，对象是 2026-11-17 嵌套未知键收尾批次：`verifier.judge`/`judge.calibration` 两级未知键与形状闭合、`parent_claim_id` 逐字符矩阵、`disjoint_from` 零重叠只读 pin 与同批计数更新。本节只追加自身，不改 §0-§7、代码、schema、README 或其它文档。结论：judge/calibration 两级未知键与非对象形状是 parse 层 typed error；`calibration:null`、缺省、空、成员 null 与全声明对象仍合法且 digest 中性；parent 16 字符矩阵与 disjoint 零重叠 pin 与测试一致；计数 169/29/889/1,050/123 与 C2 digest 不变。外层容器未知键、`status=revoked`、`bundle_members`、`anchor.split_refs` 空白与重复 `disjoint_from` 仍未闭合；零重叠 pin 是已知缺口的固定，不是修复。
 
-**方法。** 用当前 `target/debug/orsi-eval-demo` 对 C2 fixture 生成 59 份变体（`/tmp/res1sec8/cases`），逐份记录 exit code、stdout 长度、stderr、`valid`/`effective_grade`、`request_digest`、findings、caps 与 `anchor.status`；读 [res1_check.rs](../../packages/orsi-eval-demo/src/res1_check.rs) 的 `parse_judge`、`reject_unknown_keys`、`escape_pointer_token`、`parse_anchor`、`parse_disjoint_from`、`parse_freeze_receipt`、`check_anchor` 与规范化函数，对照 active schema 与测试；实跑四个 RES-1 suite、`cargo test --workspace --offline` 与 `node .agents/tools/check-docs.mjs --strict`。
+**方法。** 用当前 `target/debug/rsi-eval-demo` 对 C2 fixture 生成 59 份变体（`/tmp/res1sec8/cases`），逐份记录 exit code、stdout 长度、stderr、`valid`/`effective_grade`、`request_digest`、findings、caps 与 `anchor.status`；读 [res1_check.rs](../../crates/rsi-eval-demo/src/res1_check.rs) 的 `parse_judge`、`reject_unknown_keys`、`escape_pointer_token`、`parse_anchor`、`parse_disjoint_from`、`parse_freeze_receipt`、`check_anchor` 与规范化函数，对照 active schema 与测试；实跑四个 RES-1 suite、`cargo test --workspace --offline` 与 `node .agents/tools/check-docs.mjs --strict`。
 
 ### 8.1 judge 与 calibration 的实际状态
 
@@ -224,7 +224,7 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **与 §7 的关系。** §7.3 已把 judge/calibration 闭合、parent 矩阵与零重叠 pin 列为 2026-11-17 收尾已做项，本节补实测矩阵、null/形状边界、计数复跑与残余归属，不改写 §7 的历史结论；§7.3 对外层未知键、`bundle_members`、`status`、`split_refs`、零重叠与重复 disjoint 的定性全部仍成立，其中零重叠的「只读 pin、行为未改、已知缺口」定性在本节保持不变。
 
-**覆盖限制。** 结论只对当前工作树与 `target/debug/orsi-eval-demo` 成立；未引入 JSON Schema validator，未做外部 anchor 池、真实 sealed/M2x receipt、模型调用或 suite 重跑；`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。本轮全量 `cargo test --workspace --offline` 通过；早前一次高负载复跑在 `report::out_with_isolated_writes_single_report` 上出现与本批无关的 C3/C1 flake，该测试单独与 report 测试二进制均通过，不影响本节计数结论。
+**覆盖限制。** 结论只对当前工作树与 `target/debug/rsi-eval-demo` 成立；未引入 JSON Schema validator，未做外部 anchor 池、真实 sealed/M2x receipt、模型调用或 suite 重跑；`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。本轮全量 `cargo test --workspace --offline` 通过；早前一次高负载复跑在 `report::out_with_isolated_writes_single_report` 上出现与本批无关的 C3/C1 flake，该测试单独与 report 测试二进制均通过，不影响本节计数结论。
 
 ## 9. Post-push recheck（2026-11-17）
 
@@ -234,7 +234,7 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **推送与工作树。** `git rev-parse HEAD` 与 `git rev-parse origin/main` 都是 `dfc06d7f7c51e171058eaf9aaf44288d4be21aa9`，`git log --oneline origin/main..HEAD` 为空；提交含 25 个路径（根 README、评测器 README、设计、十三份 research、三份 note、`res1_check.rs`、C2 fixture 与四个测试文件），没有 workflow 脚本，根目录没有临时目录或临时 claim。`git status --short` 在审计时有 `?? .agents/tools/res1-post-push-recheck-workflow.js`，另有本报告 §9 的未提交追加；该脚本已在审计后删除，当前 `.agents/tools/` 只剩 `check-docs.mjs`，`git status` 只剩本报告的 ` M` 追加。
 
-**计数与工具。** `cargo test -p orsi-eval-demo --offline -- --list` 得 `res1_check` 169、`res1_schema` 29、`res1_golden` 8 个测试函数/166 条 vector（negative 17、boundary 12、positive 15、profile 24、regrade 49+25、S2 anchor 17、judge 7）、`res1_anchor_manifest` 44、包内 889；`cargo test --workspace --offline -- --list` 为 1,050。文档路已实跑 `cargo test --workspace --offline`（1,050 passed / 0 failed）与 `cargo fmt --all --check`（退出 0）；本综合步骤复核 `--list`、`res1_golden` suite 与 `node .agents/tools/check-docs.mjs --strict`（123 篇/0 告警，含本报告）。设计 §11.1 的 24 个 research 链接目标全部存在。
+**计数与工具。** `cargo test -p rsi-eval-demo --offline -- --list` 得 `res1_check` 169、`res1_schema` 29、`res1_golden` 8 个测试函数/166 条 vector（negative 17、boundary 12、positive 15、profile 24、regrade 49+25、S2 anchor 17、judge 7）、`res1_anchor_manifest` 44、包内 889；`cargo test --workspace --offline -- --list` 为 1,050。文档路已实跑 `cargo test --workspace --offline`（1,050 passed / 0 failed）与 `cargo fmt --all --check`（退出 0）；本综合步骤复核 `--list`、`res1_golden` suite 与 `node .agents/tools/check-docs.mjs --strict`（123 篇/0 告警，含本报告）。设计 §11.1 的 24 个 research 链接目标全部存在。
 
 **基线。** C2 fixture `res1_claim_c2_anchor_v0.json` 仍 exit 0、valid=true、effective_grade=C2、findings=[]、`request_digest=92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`、caveats=10、`anchor.status=ok`、`anchor.count=29`，caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`；gate-1 已含显式 `provenance_class=real_task`（fixture:28），显式、缺省与 `null` 三者同 digest。
 
@@ -278,7 +278,7 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **必须由 owner/schema 决策。** 外层容器未知键闭合与 digest 归属（R1-13/R1-17）、`status=revoked` 生命周期语义、`bundle_members` 的必填形状与 grade 契约（M2）、重复 `disjoint_from` 的拒绝方式、零重叠目标的解析顺序、`anchor.split_refs`/`disjoint_from[].split_id`/`checked_digest`/`freeze_receipt.kind`/`digest` 与 §2.2:57 既有 minLength-only 字段的 `\S` 收紧，以及 N2/C3/budget/contamination/gate 主效应/canonicalization/J-09；签署前不得把这些项的实现或 pin 读成已签行为。
 
-**覆盖限制。** 结论只对当前 `dfc06d7` 工作树与 `target/debug/orsi-eval-demo` 成立；未引入 JSON Schema validator，未做外部 anchor 池、真实 sealed/M2x receipt、模型调用、跨版本 digest canonicalization 或 owner 签署。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
+**覆盖限制。** 结论只对当前 `dfc06d7` 工作树与 `target/debug/rsi-eval-demo` 成立；未引入 JSON Schema validator，未做外部 anchor 池、真实 sealed/M2x receipt、模型调用、跨版本 digest canonicalization 或 owner 签署。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
 
 ## 10. Convergence audit（2026-11-17）
 
@@ -330,7 +330,7 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 ### 10.5 覆盖限制
 
-**边界。** 结论只对当前 `dfc06d7` 工作树与 `target/debug/orsi-eval-demo` 成立；未跑 workspace 全量测试（只用 `--list` 与调试二进制），未引入 JSON Schema validator，未做外部 anchor 池、真实 sealed/M2x receipt、模型调用或跨版本 digest canonicalization；新 gap 的变异文件全部在 `/tmp`。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
+**边界。** 结论只对当前 `dfc06d7` 工作树与 `target/debug/rsi-eval-demo` 成立；未跑 workspace 全量测试（只用 `--list` 与调试二进制），未引入 JSON Schema validator，未做外部 anchor 池、真实 sealed/M2x receipt、模型调用或跨版本 digest canonicalization；新 gap 的变异文件全部在 `/tmp`。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
 
 ## 11. Convergence fixes（2026-11-17）
 
@@ -358,7 +358,7 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 ### 11.3 计数与基线（2026-11-17 实跑）
 
-**测试。** `cargo test -p orsi-eval-demo --offline -- --list`：`res1_check` 174（169→172→174；收敛修复批次新增 `jvr_shape_is_typed`、`visibility_receipt_digest_shape_is_typed`、`supersedes_shape_is_typed` 三项，`caveats[5]` 断言并入既有测试函数；重复键批次新增 `duplicate_object_keys_are_typed` 与 `duplicate_key_scan_does_not_preempt_serde_errors` 两项 CLI 测试，`src/res1_check.rs` 的 lib 单元测试 55→57，新增两个 scanner 测试）、`res1_schema` 29、`res1_golden` 8 个测试函数/166 条 vector（17/12/15/24/74/17/7，不变）、`res1_anchor_manifest` 44、`res1_anchor_sim` 76、`res1_plan` 68；package 896（889→892→896）、workspace 1,057（1,050→1,053→1,057）。`cargo test --workspace --offline` exit 0，`cargo fmt --all --check` exit 0。
+**测试。** `cargo test -p rsi-eval-demo --offline -- --list`：`res1_check` 174（169→172→174；收敛修复批次新增 `jvr_shape_is_typed`、`visibility_receipt_digest_shape_is_typed`、`supersedes_shape_is_typed` 三项，`caveats[5]` 断言并入既有测试函数；重复键批次新增 `duplicate_object_keys_are_typed` 与 `duplicate_key_scan_does_not_preempt_serde_errors` 两项 CLI 测试，`src/res1_check.rs` 的 lib 单元测试 55→57，新增两个 scanner 测试）、`res1_schema` 29、`res1_golden` 8 个测试函数/166 条 vector（17/12/15/24/74/17/7，不变）、`res1_anchor_manifest` 44、`res1_anchor_sim` 76、`res1_plan` 68；package 896（889→892→896）、workspace 1,057（1,050→1,053→1,057）。`cargo test --workspace --offline` exit 0，`cargo fmt --all --check` exit 0。
 
 **基线与工具。** `claim()` 的 `0cf90557…`、C2 fixture 的 `92a1891b…`（含 `caveats.len()==10`、`anchor.status=ok` 与 caps `[profile:C3, verifier.vi_level:C2]`）、v0/system fixture 的 `a1e0a3fc…` 与身份硬 pin `53327f12…` 全部保持；CLI 对三个新形状违规均 exit 1、stdout 为空、stderr 为 typed message、不产出报告。`node .agents/tools/check-docs.mjs --strict` 为 123 篇/0 告警（含本节），`git diff --check` 干净。
 
@@ -370,7 +370,7 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 ## 12. Duplicate-key scanner audit（2026-11-17）
 
-**范围与结论。** 本节综合三路只读结果（scanner 对抗测试、计数与文档复核、收敛 gap 复核），只追加本节，保留 §0-§11 的审计时点，不改代码、schema、README 或 §11.3。scanner 对工作树构建的 `--res1-check`（`CARGO_TARGET_DIR=/tmp/orsi-audit-target`，仓库未写入）共约 2,336 次调用：169 个定向用例（97 duplicate、51 serde-invalid、21 clean）、1,300 个合法随机文档（650 含单一重复、650 无重复）、840 个变异/非法字节输入、26 个边界/集成用例，另加 1 次 `--res1-plan` 交叉探针。**未发现 scanner 差异**：无任何可复现的 false positive、false negative、pointer 错误或抢占 serde 错误。
+**范围与结论。** 本节综合三路只读结果（scanner 对抗测试、计数与文档复核、收敛 gap 复核），只追加本节，保留 §0-§11 的审计时点，不改代码、schema、README 或 §11.3。scanner 对工作树构建的 `--res1-check`（`CARGO_TARGET_DIR=/tmp/rsi-audit-target`，仓库未写入）共约 2,336 次调用：169 个定向用例（97 duplicate、51 serde-invalid、21 clean）、1,300 个合法随机文档（650 含单一重复、650 无重复）、840 个变异/非法字节输入、26 个边界/集成用例，另加 1 次 `--res1-plan` 交叉探针。**未发现 scanner 差异**：无任何可复现的 false positive、false negative、pointer 错误或抢占 serde 错误。
 
 ### 12.1 对抗测试覆盖
 
@@ -414,33 +414,33 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **已知项复述（非新 gap）。** mutation audit 已记录、§2-§11 尚未承接的三项是已知覆盖缺口而非新代码回归：整项删除 `splits[1].disjoint_from` 仍 C2（`04f07920…`，A34/Y06）；`method=exact_zero_event_upper` 带正 `regression_events` 被 cap，改 `method=tost` 后同一组数值 C2（`9318c196…`，A15/A16）；anchor `measured_n` 自报即得 `anchor.count`（`a19c6052…`）。
 
-**覆盖限制。** 结论只对当前工作树（含未提交的重复键批次）与 `target/debug/orsi-eval-demo` 成立；未验证跨版本 digest canonicalization、真实 external anchor 或 d1 外部锚的存在性；fuzz/变异文件全部在 `/tmp/orsi-dup-audit`。
+**覆盖限制。** 结论只对当前工作树（含未提交的重复键批次）与 `target/debug/rsi-eval-demo` 成立；未验证跨版本 digest canonicalization、真实 external anchor 或 d1 外部锚的存在性；fuzz/变异文件全部在 `/tmp/rsi-dup-audit`。
 
 ## 13. Entry-point parser parity audit（2026-11-17）
 
 **范围与结论。** 本节综合三路只读结果（入口实测、文档与计数复核、剩余 gap 与 owner/schema 复核），只追加本节，保留 §0-§12 的审计时点，不改代码、schema、README 或 §0-§12。结论：任意对象深度、以 typed duplicate-key error 拒绝的只有 `--res1-check`/`check_path`（`Catalog::cli` 与 `--predictions`/`--bfcl-data` 的 struct 反序列化只对重复已知字段报 `duplicate field`，`--verify-datasets` 降级为 `manifest_warning`，其余 value-based 入口 last-wins）；`--res1-plan`、`--res1-anchor-manifest`、`--res1-anchor-sim`、`--audit-report`、`--stats` 与 `--history`/`--compare` 的 ledger JSONL 仍全部 last-wins，且已实测可翻转判定与退出码（`--res1-plan` 的 `anchor_n` 29→5 把 `max_claim_grade` 从 C2 翻到 C1；`--audit-report` 的 `claim_grade` C3→C1 把 exit 1/violation 翻成 exit 0/clean）。BOM、尾随逗号与多根在所有单文档入口一致以 typed parse error exit 1 拒绝；`--verify-datasets` 按其文档把 MANIFEST 解析错误降级为 `manifest_warning`/exit 0。未知键在所有 value-based 入口被静默丢弃，`--res1-check` 只在 verifier、approval_grant、grant_ref、verifier.judge 与 judge.calibration 五个闭合对象拒绝。894 次对抗/fuzz 调用无 panic、无 exit 101。计数 174/29/8/166/44、package 896、workspace 1,057、docs 123/0 与 C2 基线 `92a1891b…`、caveats=10 复核成立；设计 §11.1 的 24 个 research 链接全部可解析。
 
-**方法。** 入口实测一路对全部读取本地 JSON 的 CLI 入口逐项注入重复键、BOM、尾随逗号、多根、未知键、`null` 与错类型：`--res1-check`、`--res1-plan`、`--res1-anchor-manifest`、`--res1-anchor-sim`、`--audit-report`、`--stats`、`--history`/`--compare`、经 `ORSI_EVAL_DATASET_CATALOG_PATH` 的 `--list-datasets`/`--fetch-*` 与 `--verify-datasets` 的 MANIFEST，以及 `orsi-adapter-fixture` 的 JSON-RPC；每份记录 exit code、stdout、stderr 与报告字段。文档路用 `cargo test --list`、`node .agents/tools/check-docs.mjs --strict`、`rg` 与逐文件阅读复核计数、C2 基线、README/note 口径与设计 §11.1；gap 路用当前调试二进制复测 §10.2/§12.3 与 owner/schema 项，并在 §2-§12 之外补测日期序、grant 语义与 digest 矩阵。
+**方法。** 入口实测一路对全部读取本地 JSON 的 CLI 入口逐项注入重复键、BOM、尾随逗号、多根、未知键、`null` 与错类型：`--res1-check`、`--res1-plan`、`--res1-anchor-manifest`、`--res1-anchor-sim`、`--audit-report`、`--stats`、`--history`/`--compare`、经 `RSI_EVAL_DATASET_CATALOG_PATH` 的 `--list-datasets`/`--fetch-*` 与 `--verify-datasets` 的 MANIFEST，以及 `rsi-adapter-fixture` 的 JSON-RPC；每份记录 exit code、stdout、stderr 与报告字段。文档路用 `cargo test --list`、`node .agents/tools/check-docs.mjs --strict`、`rg` 与逐文件阅读复核计数、C2 基线、README/note 口径与设计 §11.1；gap 路用当前调试二进制复测 §10.2/§12.3 与 owner/schema 项，并在 §2-§12 之外补测日期序、grant 语义与 digest 矩阵。
 
 ### 13.1 解析行为矩阵
 
 | 入口（解析点） | 重复键 | BOM、尾随逗号、多根 | 未知键 | `null` 或类型 |
 |---|---|---|---|---|
-| `--res1-check`（`check_path`，[res1_check.rs](../../packages/orsi-eval-demo/src/res1_check.rs):1261） | 任意对象深度 typed error，pointer 指后出现项，让位于 serde 语法/数字/深度错误 | typed parse error，exit 1 | root/change/splits/anchor/non_inferiority/prereg/budget 静默忽略且 digest 不变；verifier、approval_grant、grant_ref、verifier.judge、judge.calibration 五个闭合对象拒绝，exit 1 | 必填字段 typed error，exit 1 |
-| `--res1-plan`（`plan_path`，[res1_plan.rs](../../packages/orsi-eval-demo/src/res1_plan.rs):577） | last-wins；`anchor_n` 29→5 得 C1、5→29 得 C2，exit 0；嵌套 `audit.sample_n` 10→20 输出 20；重复键先出现的 null 被后值覆盖 | typed parse error，exit 1 | root 与嵌套 audit 静默忽略（README:233 声明「未知字段允许但忽略」） | 必填 `schema_version` 缺失或 null 是 typed error（`plan request has no string schema_version`）；可选字段 null 等同缺省 |
-| `--res1-anchor-manifest`（`manifest_path`，[res1_anchor_manifest.rs](../../packages/orsi-eval-demo/src/res1_anchor_manifest.rs):301） | last-wins；`frame_id` 与嵌套 `tasks[].task_id` 取后值，digest 与选集改变，exit 0 | typed parse error，exit 1 | 静默忽略（模块文档声明 `Unknown fields are ignored`） | 必填字段 null/类型错误 typed error；可选字段 null 等同缺省（如 `other_splits:null` 退出 0） |
-| `--res1-anchor-sim`（`sim_path`，[res1_anchor_sim.rs](../../packages/orsi-eval-demo/src/res1_anchor_sim.rs):421） | last-wins；`seed` 与嵌套 `models[].id` 取后值，`request_digest` 改变，exit 0 | typed parse error，exit 1 | 静默忽略（模块文档声明） | 必填字段 null/类型错误 typed error；可选字段 null 等同缺省（如 `min_anchor_n:null` 退出 0） |
-| `--audit-report`（`audit_path`，[claim_audit.rs](../../packages/orsi-eval-demo/src/claim_audit.rs):169） | last-wins；`claim_grade` C3→C1 把 exit 1/violation 翻成 exit 0/clean | typed parse error，exit 1 | root 与嵌套静默忽略（未声明） | `claim_grade`/`decision` 为 `null` 或数字成 `claim_grade="<missing>"`、violation、exit 1 |
-| `--stats`（`stats_path`，[stats.rs](../../packages/orsi-eval-demo/src/stats.rs):205） | last-wins；`candidate_id` 与 `results[].passed` 取后值，判定依后值 | typed parse error，exit 1 | 静默忽略（未声明） | `claim_grade`/`decision` 的 `null` 或错类型被完全忽略，exit 0 |
-| `--history`/`--compare`（`ledger::read_records`，[ledger.rs](../../packages/orsi-eval-demo/src/ledger.rs):594） | 先 `Value` 再 `from_value`，重复键已折叠，last-wins；重复键先出现的 null 被后值覆盖 | typed parse error，exit 1 | 静默忽略（README:133 声明 `--history --json` 重新序列化时丢弃未知字段） | `schema_version` 缺失或 null 记为 `<missing>` 并按 unsupported schema exit 1；可选字段按 struct 缺省处理 |
-| `--list-datasets`/`--fetch-*`（`Catalog::cli`，[dataset_catalog.rs](../../packages/orsi-eval-demo/src/dataset_catalog.rs):259） | 直接 struct 反序列化，重复已知字段报 `duplicate field`，exit 1 | BOM、尾随逗号 typed parse error，exit 1（多根未单列） | 静默忽略 | 类型错误 typed parse error |
+| `--res1-check`（`check_path`，[res1_check.rs](../../crates/rsi-eval-demo/src/res1_check.rs):1261） | 任意对象深度 typed error，pointer 指后出现项，让位于 serde 语法/数字/深度错误 | typed parse error，exit 1 | root/change/splits/anchor/non_inferiority/prereg/budget 静默忽略且 digest 不变；verifier、approval_grant、grant_ref、verifier.judge、judge.calibration 五个闭合对象拒绝，exit 1 | 必填字段 typed error，exit 1 |
+| `--res1-plan`（`plan_path`，[res1_plan.rs](../../crates/rsi-eval-demo/src/res1_plan.rs):577） | last-wins；`anchor_n` 29→5 得 C1、5→29 得 C2，exit 0；嵌套 `audit.sample_n` 10→20 输出 20；重复键先出现的 null 被后值覆盖 | typed parse error，exit 1 | root 与嵌套 audit 静默忽略（README:233 声明「未知字段允许但忽略」） | 必填 `schema_version` 缺失或 null 是 typed error（`plan request has no string schema_version`）；可选字段 null 等同缺省 |
+| `--res1-anchor-manifest`（`manifest_path`，[res1_anchor_manifest.rs](../../crates/rsi-eval-demo/src/res1_anchor_manifest.rs):301） | last-wins；`frame_id` 与嵌套 `tasks[].task_id` 取后值，digest 与选集改变，exit 0 | typed parse error，exit 1 | 静默忽略（模块文档声明 `Unknown fields are ignored`） | 必填字段 null/类型错误 typed error；可选字段 null 等同缺省（如 `other_splits:null` 退出 0） |
+| `--res1-anchor-sim`（`sim_path`，[res1_anchor_sim.rs](../../crates/rsi-eval-demo/src/res1_anchor_sim.rs):421） | last-wins；`seed` 与嵌套 `models[].id` 取后值，`request_digest` 改变，exit 0 | typed parse error，exit 1 | 静默忽略（模块文档声明） | 必填字段 null/类型错误 typed error；可选字段 null 等同缺省（如 `min_anchor_n:null` 退出 0） |
+| `--audit-report`（`audit_path`，[claim_audit.rs](../../crates/rsi-eval-demo/src/claim_audit.rs):169） | last-wins；`claim_grade` C3→C1 把 exit 1/violation 翻成 exit 0/clean | typed parse error，exit 1 | root 与嵌套静默忽略（未声明） | `claim_grade`/`decision` 为 `null` 或数字成 `claim_grade="<missing>"`、violation、exit 1 |
+| `--stats`（`stats_path`，[stats.rs](../../crates/rsi-eval-demo/src/stats.rs):205） | last-wins；`candidate_id` 与 `results[].passed` 取后值，判定依后值 | typed parse error，exit 1 | 静默忽略（未声明） | `claim_grade`/`decision` 的 `null` 或错类型被完全忽略，exit 0 |
+| `--history`/`--compare`（`ledger::read_records`，[ledger.rs](../../crates/rsi-eval-demo/src/ledger.rs):594） | 先 `Value` 再 `from_value`，重复键已折叠，last-wins；重复键先出现的 null 被后值覆盖 | typed parse error，exit 1 | 静默忽略（README:133 声明 `--history --json` 重新序列化时丢弃未知字段） | `schema_version` 缺失或 null 记为 `<missing>` 并按 unsupported schema exit 1；可选字段按 struct 缺省处理 |
+| `--list-datasets`/`--fetch-*`（`Catalog::cli`，[dataset_catalog.rs](../../crates/rsi-eval-demo/src/dataset_catalog.rs):259） | 直接 struct 反序列化，重复已知字段报 `duplicate field`，exit 1 | BOM、尾随逗号 typed parse error，exit 1（多根未单列） | 静默忽略 | 类型错误 typed parse error |
 | `--verify-datasets` 的 MANIFEST | `duplicate field` 产生 `manifest_warning`，byte status 不变，exit 0（文档声明） | 重复键、BOM、尾随逗号同为 `manifest_warning`，exit 0 | 静默忽略 | `manifest_warning` |
-| `orsi-adapter-fixture` | JSON-RPC `id` last-wins，回显后值 | BOM、尾随逗号回 code `-32700` parse error，继续循环，进程 exit 0（协议声明） | 静默忽略 | 按 JSON-RPC 错误 |
-| `--predictions`/`--bfcl-data`（[tool_suite.rs](../../packages/orsi-eval-demo/src/tool_suite.rs):2540，仅代码核对） | 直接 typed `from_str`，拒绝重复已知字段 | typed parse error | 静默忽略 | typed error |
+| `rsi-adapter-fixture` | JSON-RPC `id` last-wins，回显后值 | BOM、尾随逗号回 code `-32700` parse error，继续循环，进程 exit 0（协议声明） | 静默忽略 | 按 JSON-RPC 错误 |
+| `--predictions`/`--bfcl-data`（[tool_suite.rs](../../crates/rsi-eval-demo/src/tool_suite.rs):2540，仅代码核对） | 直接 typed `from_str`，拒绝重复已知字段 | typed parse error | 静默忽略 | typed error |
 
 ### 13.2 文档声明差异与未声明不一致
 
-**文档已声明的差异。** `--res1-anchor-manifest` 与 `--res1-anchor-sim` 的模块文档写明未知字段被忽略；`--verify-datasets` 的 MANIFEST 解析错误按文档降级为 `manifest_warning` 且 exit 0；`orsi-adapter-fixture` 的 JSON-RPC 循环按协议对 parse error 回 `-32700` 并继续；`--res1-check` 的重复键保证明确限定在 `check_path`/CLI，`check_value` 接收已解析 `Value` 不提供该保证（运行时代码无 `check_value` 调用）。README 与 checker note 未把该保证外推到其它入口：评测器 README 的重复键段落在 `## --res1-check` 节内（:314–336），根 README 的句子位于 `--res1-check` 特性从句内（:29），checker note 点名 `check_path`（:37/:49）。
+**文档已声明的差异。** `--res1-anchor-manifest` 与 `--res1-anchor-sim` 的模块文档写明未知字段被忽略；`--verify-datasets` 的 MANIFEST 解析错误按文档降级为 `manifest_warning` 且 exit 0；`rsi-adapter-fixture` 的 JSON-RPC 循环按协议对 parse error 回 `-32700` 并继续；`--res1-check` 的重复键保证明确限定在 `check_path`/CLI，`check_value` 接收已解析 `Value` 不提供该保证（运行时代码无 `check_value` 调用）。README 与 checker note 未把该保证外推到其它入口：评测器 README 的重复键段落在 `## --res1-check` 节内（:314–336），根 README 的句子位于 `--res1-check` 特性从句内（:29），checker note 点名 `check_path`（:37/:49）。
 
 **未声明的不一致。** 第一，重复键保证只在 `--res1-check`，其余 value-based 入口全部 last-wins，其中 plan/audit/manifest/sim/stats/ledger 的模块文档均未声明重复键策略。第二，同一 workspace 的 JSON 读取者对重复已知字段判定相反：ledger 先折叠为 `Value` 再反序列化（last-wins），`Catalog::cli` 直接 struct 反序列化报 `duplicate field`，`--verify-datasets` 再按文档降级为 warning。第三，未知键容忍在 manifest/sim 的模块文档、plan（README:233「未知字段允许但忽略」）与 ledger（README:133 声明 `--history --json` 重新序列化时丢弃未知字段）都有声明，只有 audit/stats 未声明。第四，`--audit-report` 与 `--stats` 对同一报告字段的 `null`/错类型行为相反：audit 把 `claim_grade`/`decision` 当 `<missing>` 并 exit 1，stats 直接忽略并 exit 0；`--res1-check`/`--res1-plan`/`--res1-anchor-manifest`/`--res1-anchor-sim` 对必填字段的 `null`/类型错误统一 typed error。第五，`--res1-check` 对 root/change/splits/anchor/non_inferiority/prereg/budget 的未知键静默忽略（`verifier`、`approval_grant`、`grant_ref`、`verifier.judge` 与 `judge.calibration` 五个闭合对象除外），而这些容器的 schema 已声明 `unevaluatedProperties: false`；这是 §9.4 已记录的 owner/schema 项（R1-13/R1-17），不是本节新增。
 
@@ -450,7 +450,7 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 ### 13.3 计数、C2 基线与设计 §11.1
 
-**计数。** `cargo test -p orsi-eval-demo --offline -- --list` 为 `res1_check` 174、`res1_schema` 29、`res1_golden` 8 个测试函数/166 条 vector（17/12/15/24/74/17/7）、`res1_anchor_manifest` 44、`res1_anchor_sim` 76、`res1_plan` 68、lib 单元测试 57、package 896；`cargo test --workspace --offline -- --list` 为 1,057。`node .agents/tools/check-docs.mjs --strict` 为 123 篇/0 告警（含本节），`git diff --check` 与 `cargo fmt --all --check` exit 0。
+**计数。** `cargo test -p rsi-eval-demo --offline -- --list` 为 `res1_check` 174、`res1_schema` 29、`res1_golden` 8 个测试函数/166 条 vector（17/12/15/24/74/17/7）、`res1_anchor_manifest` 44、`res1_anchor_sim` 76、`res1_plan` 68、lib 单元测试 57、package 896；`cargo test --workspace --offline -- --list` 为 1,057。`node .agents/tools/check-docs.mjs --strict` 为 123 篇/0 告警（含本节），`git diff --check` 与 `cargo fmt --all --check` exit 0。
 
 **C2 基线。** C2 fixture `res1_claim_c2_anchor_v0.json` 仍 exit 0、valid=true、effective_grade=C2、findings=[]、`request_digest=92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`、caveats=10、`anchor.status=ok`、`anchor.count=29`，caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`。
 
@@ -474,7 +474,7 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 ### 13.6 覆盖限制
 
-**边界。** 结论只对当前工作树与 `target/debug/orsi-eval-demo` 成立；未引入 JSON Schema validator，未做外部 anchor 池与许可、真实 sealed/M2x receipt、模型调用、跨版本 digest canonicalization 或 owner 签署；`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。入口变异文件全部在 `/tmp/orsi-parity13`，重复键 fuzz 与扫描证据在 `/tmp/orsi-dup-audit`；`--predictions`/`--bfcl-data` 的 JSONL 行为来自代码核对，未实跑。§12.1/§12.2 的 scanner 结论经抽样复核仍成立；除 `--res1-check` 外，value-based 入口仍 last-wins（`Catalog::cli` 与 `--predictions`/`--bfcl-data` 只拒绝重复已知字段，`--verify-datasets` 降级 warning），因此同一份输入可被不同读取者读出不同判定，这是当前状态而非已修项。
+**边界。** 结论只对当前工作树与 `target/debug/rsi-eval-demo` 成立；未引入 JSON Schema validator，未做外部 anchor 池与许可、真实 sealed/M2x receipt、模型调用、跨版本 digest canonicalization 或 owner 签署；`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。入口变异文件全部在 `/tmp/rsi-parity13`，重复键 fuzz 与扫描证据在 `/tmp/rsi-dup-audit`；`--predictions`/`--bfcl-data` 的 JSONL 行为来自代码核对，未实跑。§12.1/§12.2 的 scanner 结论经抽样复核仍成立；除 `--res1-check` 外，value-based 入口仍 last-wins（`Catalog::cli` 与 `--predictions`/`--bfcl-data` 只拒绝重复已知字段，`--verify-datasets` 降级 warning），因此同一份输入可被不同读取者读出不同判定，这是当前状态而非已修项。
 
 ## 14. 2026-12-19 复验与 schema 闭合第三批
 
@@ -492,7 +492,7 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **测试。** `tests/res1_check.rs` 174→180（新增 `defeater_unknown_keys_are_typed`、`re_grade_unknown_keys_are_typed`、`re_assessment_unknown_keys_are_typed`、`transfer_edges_shape_is_typed`、`evidence_refs_shape_is_typed`、`plan_ref_shape_is_typed`）；`res1_schema` 29、`res1_golden` 8 函数/166 vector、`res1_anchor_manifest` 44、`res1_anchor_sim` 76、`res1_plan` 68、lib 57 不变；package 896→902、workspace 1,057→1,063，`cargo test --workspace --offline` exit 0，`cargo fmt --all --check` exit 0（cargo/rustc 1.100.0）。
 
-**CLI 与基线。** 变异探针（`/tmp/orsi-batch3`）：C2 fixture 注入 `transfer_edges=5` 与 `re_grade` 未知键 `extra` 均 exit 1、stdout 为空、stderr 为 typed message（pointer 分别 `/transfer_edges` 与 `/re_grade/extra`）。合法 claim 的 digest 不变：`claim()` `0cf90557…`、C2 fixture `92a1891b…`（valid=true、C2、findings=[]、caveats=10）复验保持；三个根字段的合法形状（空数组/空对象/null/任意内容）caps/findings/digest 与缺省相同，由新测试逐项断言。
+**CLI 与基线。** 变异探针（`/tmp/rsi-batch3`）：C2 fixture 注入 `transfer_edges=5` 与 `re_grade` 未知键 `extra` 均 exit 1、stdout 为空、stderr 为 typed message（pointer 分别 `/transfer_edges` 与 `/re_grade/extra`）。合法 claim 的 digest 不变：`claim()` `0cf90557…`、C2 fixture `92a1891b…`（valid=true、C2、findings=[]、caveats=10）复验保持；三个根字段的合法形状（空数组/空对象/null/任意内容）caps/findings/digest 与缺省相同，由新测试逐项断言。
 
 **文档面。** 评测器 README 的 `--res1-check` 契约段、退出码段与测试清单同步第三批（`res1_check` 180）；根 README 同步 workspace 1,063、工具链 1.100.0 与第三批特性从句，并把 Curia 版本引用从 2.5/2.5.0 改为 2.7/2.7.1（与 CLAUDE.md 和 `.agents/README.md` 对齐，属 Curia 升级遗留的文档准确性修复）；checker note 追加 2026-12-19 状态条。`node .agents/tools/check-docs.mjs --strict` 123 篇/0 告警（含本节与新 note），`git diff --check` 干净。
 
@@ -500,7 +500,7 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **仍开放（归属不变）。** §10.2 四个代码 gap（非 anchor `exposure_status`/`disjoint_from`、anchor 自引用 disjoint、跨 role digest 复用矩阵）的 cap 维度归 owner；§13.5 的日期序扩展、one-shot grant 语义、跨入口重复键 parity（§13 矩阵）、`supersedes` 自引用/digest 投影、外层容器未知键闭合（R1-13/R1-17）、N2/C3/sealed/budget/contamination/gate 主效应/J-09 与 d1 外部锚自报（R1-10）均未动。schema 的 `transfer_edges`/`jvr` 描述「does not read it」按先例解释为内容与语义不读，形状自本批起校验；schema 文本本身未改。
 
-**边界。** 结论只对当前工作树与 `target/debug/orsi-eval-demo` 成立；未引入 JSON Schema validator，未做模型调用、真实 sealed/M2x receipt、跨版本 digest canonicalization 或 owner 签署；变异探针在 `/tmp/orsi-batch3`。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
+**边界。** 结论只对当前工作树与 `target/debug/rsi-eval-demo` 成立；未引入 JSON Schema validator，未做模型调用、真实 sealed/M2x receipt、跨版本 digest canonicalization 或 owner 签署；变异探针在 `/tmp/rsi-batch3`。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
 
 ## 15. 2026-12-19 根字段形状门补全批次
 
@@ -514,9 +514,9 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 ### 15.2 测试、计数与基线（2026-12-19 实跑）
 
-**测试。** `tests/res1_check.rs` 180→191（每字段一个 `<field>_shape_is_typed`：坏顶层类型/坏 items 的 pointer 与 message、合法形状含空对象/空数组/空串/任意内容的 valid+caps+findings+digest 与 base 全等、null 与缺省同 digest；特例合法面 `contamination: {}`、非 enum 串、纯空白 `prereg_id`、`caveats: [""]`；另含旧门优先级、新门声明序逐项推进、`evidence_grade` 对象不替代缺失 `/declared_grade`、报告 caveats 恒 10 条的断言）。`res1_schema` 29、`res1_golden` 8 函数/166 vector、`res1_anchor_manifest` 44、`res1_anchor_sim` 76、`res1_plan` 68、lib 57 不变；package 902→913、workspace 1,063→1,074。`cargo test -p orsi-eval-demo --offline --test res1_check --test res1_schema --test res1_golden` 与 `cargo test --workspace --offline` 均 exit 0；`cargo fmt --all --check` exit 0；package `cargo clippy --all-targets --offline -- -D warnings` exit 0（cargo/rustc 1.100.0）。既有断言零破坏：`res1_schema` 的扩展 fixture（standard/status/population/contamination/caveats 合法形状）、`nested_evidence_grade_without_top_level_grade_is_rejected` 与 pending 字段中立测试全部原样通过，成为新门的回归守卫。
+**测试。** `tests/res1_check.rs` 180→191（每字段一个 `<field>_shape_is_typed`：坏顶层类型/坏 items 的 pointer 与 message、合法形状含空对象/空数组/空串/任意内容的 valid+caps+findings+digest 与 base 全等、null 与缺省同 digest；特例合法面 `contamination: {}`、非 enum 串、纯空白 `prereg_id`、`caveats: [""]`；另含旧门优先级、新门声明序逐项推进、`evidence_grade` 对象不替代缺失 `/declared_grade`、报告 caveats 恒 10 条的断言）。`res1_schema` 29、`res1_golden` 8 函数/166 vector、`res1_anchor_manifest` 44、`res1_anchor_sim` 76、`res1_plan` 68、lib 57 不变；package 902→913、workspace 1,063→1,074。`cargo test -p rsi-eval-demo --offline --test res1_check --test res1_schema --test res1_golden` 与 `cargo test --workspace --offline` 均 exit 0；`cargo fmt --all --check` exit 0；package `cargo clippy --all-targets --offline -- -D warnings` exit 0（cargo/rustc 1.100.0）。既有断言零破坏：`res1_schema` 的扩展 fixture（standard/status/population/contamination/caveats 合法形状）、`nested_evidence_grade_without_top_level_grade_is_rejected` 与 pending 字段中立测试全部原样通过，成为新门的回归守卫。
 
-**CLI 与四个硬 pin。** 变异探针在 `/tmp/orsi-root-gate-recon`（`probe.py` + 40 个 claim，只写 /tmp）。改码前用既有二进制复现全部 pin，改码后用重建二进制逐项复验：`claim()` `0cf90557ad4d60fb2f82328b35773315a46214821f6db7ba9b739a859c01b0a8`、C2 fixture `92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`（exit 0、valid=true、C2、findings=[]、caveats=10、caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`）、v0 与 system fixture `a1e0a3fc8fb3b6637bbb11e72ab5181c515542bc3dba4ce546dabe08b0fa9e80`、四身份字段 `53327f12156ee913f9ff39e113b3b535b08dfc7486e1ceab830fce5ac2d2c24c`，全部逐字节不变。
+**CLI 与四个硬 pin。** 变异探针在 `/tmp/rsi-root-gate-recon`（`probe.py` + 40 个 claim，只写 /tmp）。改码前用既有二进制复现全部 pin，改码后用重建二进制逐项复验：`claim()` `0cf90557ad4d60fb2f82328b35773315a46214821f6db7ba9b739a859c01b0a8`、C2 fixture `92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`（exit 0、valid=true、C2、findings=[]、caveats=10、caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`）、v0 与 system fixture `a1e0a3fc8fb3b6637bbb11e72ab5181c515542bc3dba4ce546dabe08b0fa9e80`、四身份字段 `53327f12156ee913f9ff39e113b3b535b08dfc7486e1ceab830fce5ac2d2c24c`，全部逐字节不变。
 
 **接受面变化（按批次记录）。** 11 字段注入 `=5` 从改前的 exit 0/valid/C2/digest 不变（fail-open 实锤）变为 exit 1、stdout 为空、stderr 带 `/<field>:` typed message；`caveats` 混入 `1`/`null`/`{}` 在 `/caveats/1` typed；`prereg_id=""` 从 valid 变为 `/prereg_id` non-empty typed。旧 ledger 中这类输入的 digest 不可复现。合法面保持：11 字段的合法形状（空对象、`contamination: {}` 缺 required、非 enum 串、空串 standard、纯空白 prereg_id、`caveats: [""]`、任意 evidence_grade 对象）与 null 注入全部 exit 0、valid/C2/findings=[]/caveats=10、digest `92a1891b…` 逐字节不变。无 anchor 报告的 13 键 shape 复验不变。
 
@@ -524,9 +524,9 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **文档面。** 模块文档「shape-checked only」段扩列 11 字段、放宽边界与固定门序；评测器 README 的 `--res1-check` 契约段、退出码段与测试清单同步本批（`res1_check` 191）；根 README 同步 workspace 1,074 与本批特性从句；checker note 追加 2026-12-19 根字段补全状态条并把快照链延至 191。`node .agents/tools/check-docs.mjs --strict` 125 篇/0 告警（含本节与新 note；改前基线 124 篇）。
 
-**仍开放（归属不变）。** §10.2 四个代码 gap 的 cap 维度归 owner；日期序扩展、one-shot grant 语义、跨入口重复键 parity（§13 矩阵）、`supersedes` 自引用/digest 投影、根未知键闭合与 `x-orsi-*` 扩展（R1-13/R1-17）、N2/C3/sealed/budget/J-09 与 `horizon.g_min`（R1-10）均未动。`contamination` 自此只有顶层形状被校验，其 required/enum/probes/provenance_digest 语义仍归 owner N2 面；`standard`/`status` 的 enum/default/生命周期仍 `pending_owner_signature`，checker 接受面刻意宽于草案 enum。§13 的闭合对象计数（八个）不受本批影响：本批只加类型门，未新增未知键闭合。
+**仍开放（归属不变）。** §10.2 四个代码 gap 的 cap 维度归 owner；日期序扩展、one-shot grant 语义、跨入口重复键 parity（§13 矩阵）、`supersedes` 自引用/digest 投影、根未知键闭合与 `x-rsi-*` 扩展（R1-13/R1-17）、N2/C3/sealed/budget/J-09 与 `horizon.g_min`（R1-10）均未动。`contamination` 自此只有顶层形状被校验，其 required/enum/probes/provenance_digest 语义仍归 owner N2 面；`standard`/`status` 的 enum/default/生命周期仍 `pending_owner_signature`，checker 接受面刻意宽于草案 enum。§13 的闭合对象计数（八个）不受本批影响：本批只加类型门，未新增未知键闭合。
 
-**边界。** 结论只对当前工作树与重建后的 `target/debug/orsi-eval-demo` 成立；未引入 JSON Schema validator，未做模型调用、真实 sealed/M2x receipt、跨版本 digest canonicalization 或 owner 签署。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
+**边界。** 结论只对当前工作树与重建后的 `target/debug/rsi-eval-demo` 成立；未引入 JSON Schema validator，未做模型调用、真实 sealed/M2x receipt、跨版本 digest canonicalization 或 owner 签署。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
 
 ## 16. 2026-12-19 跨入口重复键 parity 批次
 
@@ -542,13 +542,13 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **catalog/tool_suite 的两种 message 形态（拒绝面 parity，非 message parity）。** serde 仍拒绝重复**已知**字段并保持 `duplicate field` message（无 pointer）；扫描器补拒 serde 会跳过的重复**未知**键（带 pointer）。两类都 exit 1。tool_suite 复用 `BadJsonLine`，重复键错误共享 `invalid JSONL` 前缀，测试断言 pointer 子串而非仅前缀。
 
-**文档化例外（保持原口径）。** `--verify-datasets` 的 `MANIFEST.json`：`manifest_warnings` 在 serde 解析成功后检查缓存 scan，重复未知键返回同前缀 `manifest_warning: cannot parse MANIFEST.json: {pointer}: {message}`（此前静默忽略），重复已知字段保持 serde `duplicate field` warning 文本不变；exit 0、byte-derived status 不变。`previous_fetched_at` 在 `from_str().ok()?` 后对重复键返回 `None`（与解析失败同回退）。`orsi-adapter-fixture` JSON-RPC 不动（协议 parse error 回 `-32700` 继续循环，重复 id last-wins 回显是协议行为）。value-based `*_value` 入口（check_value/plan_value/manifest_value/sim_value/audit_value/stats_value）不提供保证，模块文档已声明 path/CLI-only。
+**文档化例外（保持原口径）。** `--verify-datasets` 的 `MANIFEST.json`：`manifest_warnings` 在 serde 解析成功后检查缓存 scan，重复未知键返回同前缀 `manifest_warning: cannot parse MANIFEST.json: {pointer}: {message}`（此前静默忽略），重复已知字段保持 serde `duplicate field` warning 文本不变；exit 0、byte-derived status 不变。`previous_fetched_at` 在 `from_str().ok()?` 后对重复键返回 `None`（与解析失败同回退）。`rsi-adapter-fixture` JSON-RPC 不动（协议 parse error 回 `-32700` 继续循环，重复 id last-wins 回显是协议行为）。value-based `*_value` 入口（check_value/plan_value/manifest_value/sim_value/audit_value/stats_value）不提供保证，模块文档已声明 path/CLI-only。
 
 ### 16.2 测试、计数与基线（2026-12-19 实跑）
 
 **测试增量（按文件）。** lib 57→58（2 个 scanner 测试从 res1_check 迁至 json_dup_keys，净 0；+1 message pin）；`tests/res1_plan.rs` 68→70、`tests/res1_anchor_manifest.rs` 44→46、`tests/res1_anchor_sim.rs` 76→78、`tests/claim_audit.rs` 69→71、`tests/stats.rs` 44→46（各 +2：`duplicate_object_keys_are_typed` + `duplicate_key_scan_does_not_preempt_serde_errors`）；`tests/ledger.rs` 27→32（+5：行号+pointer、顺序 pin、trailing 优先、serde 优先、clean round-trip）；`tests/dataset_catalog.rs` 64→69（+5：from_json_str 未知/已知键、CLI override、MANIFEST 未知键降级、MANIFEST 已知键 warning 不变、fetch 重置 fetched_at）；`tests/tool_call.rs` 95→97（+2：load_predictions 未知/嵌套/已知键、CLI questions/answers/predictions）。`tests/res1_check.rs` 191 不变（提取零破坏）。每入口测试覆盖 root 已知键、嵌套对象键、数组内对象键、转义拼写、未知键 `/`/`~` 的 RFC 6901 pointer、serde 优先（尾随逗号/`1e999`/BOM/200 层嵌套）与合法输入 digest/输出不变。
 
-**计数。** package 913→936（+23），workspace 1,074→1,097（+23）；`cargo test -p orsi-eval-demo --offline` 与 `cargo test --workspace --offline` 均 exit 0，`cargo fmt --all --check` exit 0（cargo/rustc 1.100.0）。`res1_schema` 29、`res1_golden` 8 函数/166 vector 不变。
+**计数。** package 913→936（+23），workspace 1,074→1,097（+23）；`cargo test -p rsi-eval-demo --offline` 与 `cargo test --workspace --offline` 均 exit 0，`cargo fmt --all --check` exit 0（cargo/rustc 1.100.0）。`res1_schema` 29、`res1_golden` 8 函数/166 vector 不变。
 
 **四个硬 pin 复验。** `claim()` `0cf90557ad4d60fb2f82328b35773315a46214821f6db7ba9b739a859c01b0a8`、C2 fixture `92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`（CLI exit 0、valid=true、effective_grade=C2、findings=[]、caveats=10、caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`）、v0/system `a1e0a3fc8fb3b6637bbb11e72ab5181c515542bc3dba4ce546dabe08b0fa9e80`、四身份字段 `53327f12156ee913f9ff39e113b3b535b08dfc7486e1ceab830fce5ac2d2c24c`，全部逐字节不变；`--res1-check` 13 键 shape 与 10 条 caveats 不变。
 
@@ -558,9 +558,9 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **文档面。** 新增 `src/json_dup_keys.rs` 模块文档（共享保证、path/CLI-only、MANIFEST/adapter 例外）；plan/manifest/sim/audit/stats/ledger/catalog/tool_suite 模块文档补重复键策略句；评测器 README 新增「重复 JSON 对象键：跨入口 parse 层保证」节（各入口 typed error 形态、例外、value-based 不保证、四 pin 不变），`--res1-check` 段加跨入口指针，`--verify-datasets`/catalog override 段补降级/拒绝口径，测试清单同步各文件增量与 lib 58；根 README 同步 workspace 1,097 与跨入口保证从句。`node .agents/tools/check-docs.mjs --strict` 通过（含本节与新 note）。
 
-**仍开放（归属不变）。** §10.2 四个代码 gap 的 cap 维度归 owner；日期序扩展、one-shot grant 语义、`supersedes` 自引用/digest 投影、根未知键闭合与 `x-orsi-*` 扩展（R1-13/R1-17）、N2/C3/sealed/budget/J-09 与 `horizon.g_min`（R1-10）均未动。`MAX_SCAN_DEPTH=127` 与 serde 默认 remaining-depth 128 耦合（§12.3 已登记）：serde 升级改该默认会经 `Unscannable` 静默少报，提取后常量集中在单一模块。含反引号/换行/NUL 的 key 使 message 边界歧义（pointer 仍正确），本批不新增 escaping 政策，共享 `duplicate_key_message` 保持措辞统一。
+**仍开放（归属不变）。** §10.2 四个代码 gap 的 cap 维度归 owner；日期序扩展、one-shot grant 语义、`supersedes` 自引用/digest 投影、根未知键闭合与 `x-rsi-*` 扩展（R1-13/R1-17）、N2/C3/sealed/budget/J-09 与 `horizon.g_min`（R1-10）均未动。`MAX_SCAN_DEPTH=127` 与 serde 默认 remaining-depth 128 耦合（§12.3 已登记）：serde 升级改该默认会经 `Unscannable` 静默少报，提取后常量集中在单一模块。含反引号/换行/NUL 的 key 使 message 边界歧义（pointer 仍正确），本批不新增 escaping 政策，共享 `duplicate_key_message` 保持措辞统一。
 
-**边界。** 结论只对当前工作树与重建后的 `target/debug/orsi-eval-demo` 成立；变异探针在 `/tmp/orsi-dup-parity`；未引入 JSON Schema validator，未做模型调用、真实 sealed/M2x receipt、跨版本 digest canonicalization 或 owner 签署。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
+**边界。** 结论只对当前工作树与重建后的 `target/debug/rsi-eval-demo` 成立；变异探针在 `/tmp/rsi-dup-parity`；未引入 JSON Schema validator，未做模型调用、真实 sealed/M2x receipt、跨版本 digest canonicalization 或 owner 签署。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
 
 ## 17. 2026-12-19 彻底实施批次收尾：对抗验证、生命周期处置与计数单点
 
@@ -568,21 +568,21 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 ### 17.1 对抗验证结论（两路独立只读验证）
 
-**形状门验证（254 探针，pass-with-notes）。** `/tmp/orsi-verify-shapes` 用重建的 `target/debug/orsi-eval-demo` 跑 254 次只读变异探针，全部通过、零实现缺陷：11 个 present-only 门按 schema 声明序固定，错类型 typed error（exit 1、stdout 空、pointer/message 与既有门对齐），null 与缺省同 digest，合法面（空对象/空数组/空串、`contamination: {}` 缺 required、非 enum 串、`caveats: [""]`、任意 `evidence_grade` 对象）caps/findings/digest 逐字节稳定，四个硬 pin 不变，旧门优先级与新门声明序确定性成立，重复键扫描正交（pre-parse 先赢、任意深度含门内对象），同名被消费嵌套字段不受影响，schema parity 无过度拒绝（每个被拒形状都违反声明的 type/items/minLength）。三条 note 均为治理/记账项而非代码缺陷：(1) 实施报告计数（package 913/workspace 1,074）是 root-gate 批次时点快照，合并树为 936/1,097（§17.2）；(2) contamination 批次归属张力（§15.1，owner 知悉项）；(3) 「大数不改 digest」边界对 JSON 可解析数成立——`10**400` 在任何字段（含未知根键）都被 serde 拒绝，是字段无关的既有 parse 限制，不是门回归。
+**形状门验证（254 探针，pass-with-notes）。** `/tmp/rsi-verify-shapes` 用重建的 `target/debug/rsi-eval-demo` 跑 254 次只读变异探针，全部通过、零实现缺陷：11 个 present-only 门按 schema 声明序固定，错类型 typed error（exit 1、stdout 空、pointer/message 与既有门对齐），null 与缺省同 digest，合法面（空对象/空数组/空串、`contamination: {}` 缺 required、非 enum 串、`caveats: [""]`、任意 `evidence_grade` 对象）caps/findings/digest 逐字节稳定，四个硬 pin 不变，旧门优先级与新门声明序确定性成立，重复键扫描正交（pre-parse 先赢、任意深度含门内对象），同名被消费嵌套字段不受影响，schema parity 无过度拒绝（每个被拒形状都违反声明的 type/items/minLength）。三条 note 均为治理/记账项而非代码缺陷：(1) 实施报告计数（package 913/workspace 1,074）是 root-gate 批次时点快照，合并树为 936/1,097（§17.2）；(2) contamination 批次归属张力（§15.1，owner 知悉项）；(3) 「大数不改 digest」边界对 JSON 可解析数成立——`10**400` 在任何字段（含未知根键）都被 serde 拒绝，是字段无关的既有 parse 限制，不是门回归。
 
-**parity + 回归验证（118 探针，pass）。** `/tmp/orsi-verify-parity` 的 118 条独立探针断言全部通过、零实现缺陷：扫描器提取是逐字迁移（233 行代码，仅归一 pub 可见性后 0 diff），`duplicate_key_message` 尾巴与旧内联 `format!` 逐字节相同，res1_check 191 项与四个硬 pin 不变；深度扫描（120-132 层嵌套容器）确认 `MAX_SCAN_DEPTH=127` 与 serde 接受限精确对齐——serde 接受至 127 层容器、扫描器扫至 127 层，任何 serde 可接受深度都没有静默 last-wins 缺口，128 层由 serde 递归错误先赢；含反引号/换行/NUL/斜杠/波浪号的 key 仍被拒绝且 RFC 6901 pointer 正确（message 边界歧义是已披露的措辞问题，不是正确性缺陷）；audit「双向 verdict flip 闭合」属实——重复键检查先于 `audit_value`，含重复键的报告从不进入 verdict 计算（clean 与 violation 两个方向的基线都实测确认）。初始 7 个探针失败全部是探针自身伪影（MANIFEST fixture 路径不匹配、把可选 anchor 键计入 13 键基线、数嵌套深度时漏掉外层 request 对象），修正后全绿。
+**parity + 回归验证（118 探针，pass）。** `/tmp/rsi-verify-parity` 的 118 条独立探针断言全部通过、零实现缺陷：扫描器提取是逐字迁移（233 行代码，仅归一 pub 可见性后 0 diff），`duplicate_key_message` 尾巴与旧内联 `format!` 逐字节相同，res1_check 191 项与四个硬 pin 不变；深度扫描（120-132 层嵌套容器）确认 `MAX_SCAN_DEPTH=127` 与 serde 接受限精确对齐——serde 接受至 127 层容器、扫描器扫至 127 层，任何 serde 可接受深度都没有静默 last-wins 缺口，128 层由 serde 递归错误先赢；含反引号/换行/NUL/斜杠/波浪号的 key 仍被拒绝且 RFC 6901 pointer 正确（message 边界歧义是已披露的措辞问题，不是正确性缺陷）；audit「双向 verdict flip 闭合」属实——重复键检查先于 `audit_value`，含重复键的报告从不进入 verdict 计算（clean 与 violation 两个方向的基线都实测确认）。初始 7 个探针失败全部是探针自身伪影（MANIFEST fixture 路径不匹配、把可选 anchor 键计入 13 键基线、数嵌套深度时漏掉外层 request 对象），修正后全绿。
 
 ### 17.2 合并树实测计数（单点，2026-12-19 收尾复跑）
 
-**全量回归。** `cargo test --workspace --offline` exit 0：workspace 1,097 项 = package orsi-eval-demo 936 + 其余 crate 161（orsi-core 136、orsi-cli 21、orsi-adapter-fixture 4）。逐二进制：lib 58、res1_check 191、res1_plan 70、res1_anchor_manifest 46、res1_anchor_sim 78、claim_audit 71、stats 46、ledger 32、dataset_catalog 69、tool_call 97、res1_schema 29、res1_golden 8 个测试函数/166 条 vector、demo 58、compare 38、report 13、provenance 6、bfcl_fetch 21、run_all_tool 5。
+**全量回归。** `cargo test --workspace --offline` exit 0：workspace 1,097 项 = package rsi-eval-demo 936 + 其余 crate 161（rsi-core 136、rsi-cli 21、rsi-adapter-fixture 4）。逐二进制：lib 58、res1_check 191、res1_plan 70、res1_anchor_manifest 46、res1_anchor_sim 78、claim_audit 71、stats 46、ledger 32、dataset_catalog 69、tool_call 97、res1_schema 29、res1_golden 8 个测试函数/166 条 vector、demo 58、compare 38、report 13、provenance 6、bfcl_fetch 21、run_all_tool 5。
 
 **批次增量与快照口径。** root-gate 批次 package 902→913、workspace 1,063→1,074（§15.2）；parity 批次 package 913→936、workspace 1,074→1,097（§16.2）。§14.2 的「902/1,063」与 root-gate 实施报告的「913/1,074」都是批次时点快照；合并树以本节为准。其他文档的既有计数句已就地更新（根 README 1,097、评测器 README res1_check 191/lib 58/manifest 46/sim 78），新增计数只在本节与 §15.2/§16.2 单点记录。
 
-**工具链与门禁。** cargo/rustc 1.100.0；`cargo fmt --all --check` exit 0；`cargo clippy -p orsi-eval-demo --all-targets --offline -- -D warnings` exit 0（仅既有的 workspace `rust-version` manifest 警告，与本批无关）；`node .agents/tools/check-docs.mjs --strict` 126 篇/0 告警、`--health` exit 0；`git diff --check` 干净；schema 文件 `res1-claim-1.schema.json` diff 0 行。四个硬 pin 中 C2 fixture `92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`（exit 0、valid=true、C2、findings=[]、caveats=10、caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`）与 v0 fixture `a1e0a3fc8fb3b6637bbb11e72ab5181c515542bc3dba4ce546dabe08b0fa9e80`（13 键 shape、无 anchor 段）由收尾侧 CLI 直接复验；`claim()` `0cf90557…` 与四身份字段 `53327f12…` 由测试钉住并随 1,097 项通过，验证侧另有 CLI 复验。13 键指无 anchor 的基线 shape，带 anchor 对象时另加可选 `anchor` 键（C2 fixture 为 14 键）。
+**工具链与门禁。** cargo/rustc 1.100.0；`cargo fmt --all --check` exit 0；`cargo clippy -p rsi-eval-demo --all-targets --offline -- -D warnings` exit 0（仅既有的 workspace `rust-version` manifest 警告，与本批无关）；`node .agents/tools/check-docs.mjs --strict` 126 篇/0 告警、`--health` exit 0；`git diff --check` 干净；schema 文件 `res1-claim-1.schema.json` diff 0 行。四个硬 pin 中 C2 fixture `92a1891bfcb070f2b29492061174e987260782f8770d8c4f3c4a104643b55137`（exit 0、valid=true、C2、findings=[]、caveats=10、caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`）与 v0 fixture `a1e0a3fc8fb3b6637bbb11e72ab5181c515542bc3dba4ce546dabe08b0fa9e80`（13 键 shape、无 anchor 段）由收尾侧 CLI 直接复验；`claim()` `0cf90557…` 与四身份字段 `53327f12…` 由测试钉住并随 1,097 项通过，验证侧另有 CLI 复验。13 键指无 anchor 的基线 shape，带 anchor 对象时另加可选 `anchor` 键（C2 fixture 为 14 键）。
 
 ### 17.3 生命周期处置（0 翻态）
 
-**审查范围与结论。** 只读治理审查覆盖 13 篇（12 篇 plan + 1 篇 proposed note），全部 no-action、0 翻态：draft/active/proposed 状态均由文档自述、代码事实与链接图三方证实。收尾抽查复验：`orsi-core/src/schema.rs` 仍 `SCHEMA_VERSION=1`、workspace 4 成员无 orsi-runtime（M1/M2/M3 规格未实施，draft 成立）；全树仅 2 篇 superseded（2026-10-31-orsi-proposal→charter active、2026-10-31-orsi-architecture→architecture-v1 draft，链终点均合法），`--strict` 组 3 0 告警，无现行 plan 指向 superseded。
+**审查范围与结论。** 只读治理审查覆盖 13 篇（12 篇 plan + 1 篇 proposed note），全部 no-action、0 翻态：draft/active/proposed 状态均由文档自述、代码事实与链接图三方证实。收尾抽查复验：`rsi-core/src/schema.rs` 仍 `SCHEMA_VERSION=1`、workspace 4 成员无 rsi-runtime（M1/M2/M3 规格未实施，draft 成立）；全树仅 2 篇 superseded（2026-10-31-rsi-proposal→charter active、2026-10-31-rsi-architecture→architecture-v1 draft，链终点均合法），`--strict` 组 3 0 告警，无现行 plan 指向 superseded。
 
 **owner 签署面不变。** m1-adr-package 五份 ADR 全待签（文档自带「全签后才改 active」规则）；RES-0 仍是唯一评测标准 draft，res0-v0.1-decisions 五项全未签，res1-design R1-1..R1-17 全未签——已落地的只是 res1-claim-1 机械子集，valid=true/C2 是机械结论不是签署，不构成翻态依据；四篇模块 design（core/cli/adapter-fixture/charter）是已落地模块的 active 活规格；m2-foundation note 的 proposed 成立（决策已在规格层吸收，但无 implemented 笔记覆盖、ADR-M2-1 正式签署与实现验证未发生）。
 
@@ -592,9 +592,9 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 ### 17.4 剩余 owner 项（归属不变）与覆盖限制
 
-**仍开放。** §10.2 四个代码 gap 的 cap 维度归 owner；日期序扩展、one-shot grant 语义、`supersedes` 自引用/digest 投影、根未知键闭合与 `x-orsi-*` 扩展（R1-13/R1-17）、N2/C3/sealed/budget/contamination 语义、J-09 与 `horizon.g_min`（R1-10）均未动；`MAX_SCAN_DEPTH=127` 与 serde 默认 remaining-depth 128 的耦合（§12.3）与 message 边界 escaping 政策不变。治理项：contamination 批次归属张力已由 owner 2026-12-19 裁定保留顶层门而闭合（§15.1；N2 语义仍归 owner，移除路径仍自包含——一个 match 块加对应测试）、RES-0/R1 owner 签署、M2.0 ADR 签署。
+**仍开放。** §10.2 四个代码 gap 的 cap 维度归 owner；日期序扩展、one-shot grant 语义、`supersedes` 自引用/digest 投影、根未知键闭合与 `x-rsi-*` 扩展（R1-13/R1-17）、N2/C3/sealed/budget/contamination 语义、J-09 与 `horizon.g_min`（R1-10）均未动；`MAX_SCAN_DEPTH=127` 与 serde 默认 remaining-depth 128 的耦合（§12.3）与 message 边界 escaping 政策不变。治理项：contamination 批次归属张力已由 owner 2026-12-19 裁定保留顶层门而闭合（§15.1；N2 语义仍归 owner，移除路径仍自包含——一个 match 块加对应测试）、RES-0/R1 owner 签署、M2.0 ADR 签署。
 
-**覆盖限制。** 结论只对当前工作树与 `target/debug/orsi-eval-demo` 成立；变异探针在 `/tmp/orsi-verify-shapes`、`/tmp/orsi-verify-parity`、`/tmp/orsi-root-gate-recon`、`/tmp/orsi-dup-parity`（只读验证不改仓内文件）；未引入 JSON Schema validator，未做模型调用、真实 sealed/M2x receipt、跨版本 digest canonicalization 或 owner 签署。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
+**覆盖限制。** 结论只对当前工作树与 `target/debug/rsi-eval-demo` 成立；变异探针在 `/tmp/rsi-verify-shapes`、`/tmp/rsi-verify-parity`、`/tmp/rsi-root-gate-recon`、`/tmp/rsi-dup-parity`（只读验证不改仓内文件）；未引入 JSON Schema validator，未做模型调用、真实 sealed/M2x receipt、跨版本 digest canonicalization 或 owner 签署。`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
 
 **文档面。** 两篇 implemented note（根字段形状门补全、跨入口重复键 parity）随实施批次落盘，收尾补互链与机械加固 note 链接；checker note 已含两条 2026-12-19 状态条与 191 快照链；评测器 README 的 `--res1-check` 契约/退出码段、跨入口重复键节、各受影响入口的重复键策略声明与测试清单（含补上的 `tests/dataset_catalog.rs` 条目）同步；根 README 特性从句与 1,097 计数句同步。本节是合并树计数的单点。
 
@@ -604,15 +604,15 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 ### 18.1 机械项落地
 
-**深度对齐回归 pin（纯测试）。** [json_dup_keys.rs](../../packages/orsi-eval-demo/src/json_dup_keys.rs) 的 `tests` 新增 `serde_default_depth_boundary_matches_max_scan_depth`，把 serde_json 1.0.154（Cargo.lock 实测版本）默认接受边界与 `MAX_SCAN_DEPTH=127` 双向钉住：127 层数组/对象/混合嵌套（63 数组 + 64 对象）parse 成功且 scan Clean，128 层 serde 报 Syntax 类「recursion limit exceeded」且 scan Unscannable；边界处（126 层数组 + 重复键对象，共 127 容器）parse 成功且 scan 报精确 RFC 6901 pointer（`/0`×126+`/a`），128 容器 serde 递归错误先赢，无静默 last-wins 缺口。所有文档从 `MAX_SCAN_DEPTH` 常量构造、不写死深度：serde 升级改默认或单边改常量都会红。这是提案包 SCANNER-BOUNDARY 选项 (a)（实施前置条件无、纯测试），给 §12.3 登记的耦合风险一个仓内机械守卫；不改接受面/digest/shape/caveats。
+**深度对齐回归 pin（纯测试）。** [json_dup_keys.rs](../../crates/rsi-eval-demo/src/json_dup_keys.rs) 的 `tests` 新增 `serde_default_depth_boundary_matches_max_scan_depth`，把 serde_json 1.0.154（Cargo.lock 实测版本）默认接受边界与 `MAX_SCAN_DEPTH=127` 双向钉住：127 层数组/对象/混合嵌套（63 数组 + 64 对象）parse 成功且 scan Clean，128 层 serde 报 Syntax 类「recursion limit exceeded」且 scan Unscannable；边界处（126 层数组 + 重复键对象，共 127 容器）parse 成功且 scan 报精确 RFC 6901 pointer（`/0`×126+`/a`），128 容器 serde 递归错误先赢，无静默 last-wins 缺口。所有文档从 `MAX_SCAN_DEPTH` 常量构造、不写死深度：serde 升级改默认或单边改常量都会红。这是提案包 SCANNER-BOUNDARY 选项 (a)（实施前置条件无、纯测试），给 §12.3 登记的耦合风险一个仓内机械守卫；不改接受面/digest/shape/caveats。
 
-**m1-readiness 过期事实刷新（纯文档）。** [M1 实施就绪报告](../plans/2026-11-06-m1-implementation-readiness.md) 就地更正：M0 代码自 60c7b23（2026-11-08）起 tracked（`git ls-files packages` 92 文件、`git tag` 为空，本轮复核）、workspace 4 成员、R0 行现状/T0/S1/R-01/§10.3/§12 措辞同步，Updated 2026-11-06→2026-12-19。门禁保持开放：T0/S1 不标完成，tag/run-manifest/golden 仍缺，R-01 仍 high，「T0 未完成前不能把 golden/迁移/性能结论当可复现证据」保留；M0 内部事实（14 模块、161 分母、依赖清单与 Cargo.lock 排除项）不动。
+**m1-readiness 过期事实刷新（纯文档）。** [M1 实施就绪报告](../plans/2026-11-06-m1-implementation-readiness.md) 就地更正：M0 代码自 60c7b23（2026-11-08）起 tracked（`git ls-files crates` 92 文件、`git tag` 为空，本轮复核）、workspace 4 成员、R0 行现状/T0/S1/R-01/§10.3/§12 措辞同步，Updated 2026-11-06→2026-12-19。门禁保持开放：T0/S1 不标完成，tag/run-manifest/golden 仍缺，R-01 仍 high，「T0 未完成前不能把 golden/迁移/性能结论当可复现证据」保留；M0 内部事实（14 模块、161 分母、依赖清单与 Cargo.lock 排除项）不动。
 
 ### 18.2 合并树实测计数（单点，2026-12-19 机械收尾复跑）
 
-**全量回归。** `cargo test --workspace --offline` exit 0：workspace 1,098 项 = package orsi-eval-demo 937 + 其余 crate 161（orsi-core 136、orsi-cli 21、orsi-adapter-fixture 4）。相对 §17.2 基线（workspace 1,097 / package 936 / lib 58）唯一增量是 lib 58→59（+1 即 18.1 深度对齐测试，回归日志确认 `serde_default_depth_boundary_matches_max_scan_depth ... ok`）；其余逐文件计数与 §17.2 一致（res1_check 191、res1_schema 29、res1_golden 8 函数/166 vector、res1_plan 70、manifest 46、sim 78、claim_audit 71、stats 46、ledger 32、dataset_catalog 69、tool_call 97、demo 58、compare 38、report 13、provenance 6、bfcl_fetch 21、run_all_tool 5）。复跑日志在 `/tmp/orsi-closeout-regression.log`。
+**全量回归。** `cargo test --workspace --offline` exit 0：workspace 1,098 项 = package rsi-eval-demo 937 + 其余 crate 161（rsi-core 136、rsi-cli 21、rsi-adapter-fixture 4）。相对 §17.2 基线（workspace 1,097 / package 936 / lib 58）唯一增量是 lib 58→59（+1 即 18.1 深度对齐测试，回归日志确认 `serde_default_depth_boundary_matches_max_scan_depth ... ok`）；其余逐文件计数与 §17.2 一致（res1_check 191、res1_schema 29、res1_golden 8 函数/166 vector、res1_plan 70、manifest 46、sim 78、claim_audit 71、stats 46、ledger 32、dataset_catalog 69、tool_call 97、demo 58、compare 38、report 13、provenance 6、bfcl_fetch 21、run_all_tool 5）。复跑日志在 `/tmp/rsi-closeout-regression.log`。
 
-**工具链与门禁。** cargo/rustc 1.100.0；`cargo fmt --all --check` exit 0；`cargo clippy -p orsi-eval-demo --all-targets --offline -- -D warnings` exit 0（仅既有 workspace `rust-version` manifest 警告，与本批无关）；`node .agents/tools/check-docs.mjs --strict` 128 篇/0 告警（基线 127 + 机械收尾 note 1）、`--health` exit 0；`git diff --check` 干净；schema 文件 diff 0 行。四个硬 pin 逐字节不变，由测试钉住并随 1,098 项通过（断言单点：tests/res1_check.rs `legacy_pins_unchanged` :5296 覆盖 claim()/v0+system/身份三组，tests/res1_schema.rs `c2_anchor_fixture_matches_active_root_and_checker` :1914/:2072 覆盖 C2 fixture pin 捆绑）；验证侧另有 CLI 逐字节复验（§18.3）。13 键 shape 与 10 条 caveats 不变。
+**工具链与门禁。** cargo/rustc 1.100.0；`cargo fmt --all --check` exit 0；`cargo clippy -p rsi-eval-demo --all-targets --offline -- -D warnings` exit 0（仅既有 workspace `rust-version` manifest 警告，与本批无关）；`node .agents/tools/check-docs.mjs --strict` 128 篇/0 告警（基线 127 + 机械收尾 note 1）、`--health` exit 0；`git diff --check` 干净；schema 文件 diff 0 行。四个硬 pin 逐字节不变，由测试钉住并随 1,098 项通过（断言单点：tests/res1_check.rs `legacy_pins_unchanged` :5296 覆盖 claim()/v0+system/身份三组，tests/res1_schema.rs `c2_anchor_fixture_matches_active_root_and_checker` :1914/:2072 覆盖 C2 fixture pin 捆绑）；验证侧另有 CLI 逐字节复验（§18.3）。13 键 shape 与 10 条 caveats 不变。
 
 **文档面。** 新增机械收尾 note 与本节；评测器 README 测试清单补 lib 深度对齐测试句（lib 58→59）、跨入口重复键节补耦合 pin 句、标准节补提案包指针；根 README workspace 总数句就地更新（1098）并补提案包条目；checker note 追加 2026-12-19 机械收尾状态条（res1_check 191 快照链不变）。提案包两处精度同步：pin 单点指针补 tests/res1_schema.rs 的 C2 bundle 断言位置（§18.3 minor 修复），§4 候选 2 与 SCANNER-BOUNDARY 选项 (a) 标已落地（提案包撰写与机械实施并行，原文「本轮未实施」对候选 2 已过期）。新增计数只在本节单点记录。
 
@@ -620,17 +620,17 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 
 **提案包。** [RES-1 owner 决策提案包](../plans/2026-12-19-res1-owner-decision-dossier.md)（plan/draft）：41 项待 owner 裁定 = §2 标准级 R1-1..R1-17 共 17 项 + §3 代码级 24 项（含 §10.2 四个代码 gap CG-1..CG-4，gap 与决策按同一项计不重复计数）；每项含实施影响、pin 风险、依赖与保守推荐、签署位（签/退/改）。breaksDigestPin=true 共 6 项（R1-13/R1-15/R1-17/ROOT-1/VBUDGET/CANONVER），三个实测陷阱（根闭合/canonical 根切换、verification_budget 缺失惩罚、canon 版本落点）与 DATE-2 次级陷阱见提案包 §1。§17.4 所列剩余 owner 项全部转入提案包 §2/§3 待签；warning-only 披露与 `\S` 收紧在提案包 §4 列为候选，待 owner 确认，本轮未实施。提案包不是签署、不是现行规则；签署前 checker 只跑已落地机械子集，`valid=true`/C2 仍是机械结论。
 
-**独立验证（pass-with-notes，43 探针）。** `/tmp/orsi-verify-closeout` 的 43 条独立只读 CLI 探针全部通过：深度边界 CLI 级对齐（根对象占 serde 128 预算中的 1 层，126 层嵌套 parse + digest 不变、127 层 serde 递归错误；127 总容器重复键报精确 pointer、128 serde 先赢）、反引号/换行/NUL/斜杠/波浪号重复键拒绝且合法单现保持 digest `92a1891b…`、22 条政策中立探针确认 CG-1..CG-4/N2/VBUDGET/CONTAM/REVOKED/ROOT-1/J09/GMIN/DATE-1/DATE-2/GRANT-1/SUPERSEDES/WHITESPACE 保持 fail-open/未签原状。全量回归 1,098 通过、四 pin CLI 逐字节复验（C2 fixture exit 0/valid/C2/findings=[]/caveats=10/caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`）、fmt/clippy/check-docs 干净。初始 2 个探针失败均为探针侧伪影（脚本签名 bug；`splits[].split_id` 自 2026-11-16 批次已非空白门，提案包 WHITESPACE 清单正确排除它），修正后全绿。
+**独立验证（pass-with-notes，43 探针）。** `/tmp/rsi-verify-closeout` 的 43 条独立只读 CLI 探针全部通过：深度边界 CLI 级对齐（根对象占 serde 128 预算中的 1 层，126 层嵌套 parse + digest 不变、127 层 serde 递归错误；127 总容器重复键报精确 pointer、128 serde 先赢）、反引号/换行/NUL/斜杠/波浪号重复键拒绝且合法单现保持 digest `92a1891b…`、22 条政策中立探针确认 CG-1..CG-4/N2/VBUDGET/CONTAM/REVOKED/ROOT-1/J09/GMIN/DATE-1/DATE-2/GRANT-1/SUPERSEDES/WHITESPACE 保持 fail-open/未签原状。全量回归 1,098 通过、四 pin CLI 逐字节复验（C2 fixture exit 0/valid/C2/findings=[]/caveats=10/caps 恰为 `profile:C3` 与 `verifier.vi_level:C2`）、fmt/clippy/check-docs 干净。初始 2 个探针失败均为探针侧伪影（脚本签名 bug；`splits[].split_id` 自 2026-11-16 批次已非空白门，提案包 WHITESPACE 清单正确排除它），修正后全绿。
 
 **验证记账项（非缺陷）。** (1) minor：提案包 §0/§6 pin 单点指针原只指 `legacy_pins_unchanged`（3/4 pin），漏 tests/res1_schema.rs 的 C2 bundle 断言——本轮已修（§18.2 文档面）。(2) 提案包引用的 §17.2 计数相对收尾后树过期——已知同步项，由本节承接。(3) C3-SEALED 决策数据行号（res1_plan.rs:1148/:1600-1614）是 2026-11-16 二轮快照，当前位置 :1184-1186/:1650，实质准确、决策数据已标转引、提案包正文用符号名。(4) GATEMAIN/CONTAM 标 breaksDigestPin=false 在提案包「自然实现」口径下成立，但强制缺失→insufficient/缺省→unknown 路径会破 C2 pin，提案包 prose 已标明，owner 须读 pin 风险文本而非只看布尔。
 
 ### 18.4 新登记 owner 项与覆盖限制
 
-**新发现（本轮机械摸底，code-confirmed）：orsi-core AdapterManifest 重复键 last-wins。** [adapter.rs](../../packages/orsi-core/src/adapter.rs) 的 `AdapterManifest::load`（:66-70）对本地 manifest 文件 `fs::read_to_string` 后裸 `serde_json::from_str`，无重复键扫描；运行时被 `orsi-cli adapter list`（cli.rs `collect_adapters` :612）与 `adapter check`（经 core `conformance` :459-460）使用，重复 manifest 键静默 last-wins。该读取者不在 §13.1 入口矩阵（矩阵只覆盖 eval-demo 入口 + adapter-fixture JSON-RPC），也未登记于 RES-1 加固 lineage。共享扫描器在 orsi-eval-demo（core 不依赖它；eval-demo→core 依赖会把 rusqlite 拉进独立 demo crate），hook 它须 owner 裁决扫描器 crate 落点（移入 core/复制/新建共享 crate）、文档化保证范围扩到另一 crate 的 CLI 面、typed-error/message 形态（`OrsiError::InvalidManifest` 还是新变体）——跨 crate 架构+范围+措辞政策，本轮不实施；不在提案包 41 项（RES-1 范围）内，登记于此待 owner 裁定或后续提案包修订。adapter stdout JSON-RPC 通道与 isolated_suite `parse_worker_output` 属进程通道（类比已文档化的 fixture 例外），是另一范围问题，非本地文件读取者。
+**新发现（本轮机械摸底，code-confirmed）：rsi-core AdapterManifest 重复键 last-wins。** [adapter.rs](../../crates/rsi-core/src/adapter.rs) 的 `AdapterManifest::load`（:66-70）对本地 manifest 文件 `fs::read_to_string` 后裸 `serde_json::from_str`，无重复键扫描；运行时被 `rsi-cli adapter list`（cli.rs `collect_adapters` :612）与 `adapter check`（经 core `conformance` :459-460）使用，重复 manifest 键静默 last-wins。该读取者不在 §13.1 入口矩阵（矩阵只覆盖 eval-demo 入口 + adapter-fixture JSON-RPC），也未登记于 RES-1 加固 lineage。共享扫描器在 rsi-eval-demo（core 不依赖它；eval-demo→core 依赖会把 rusqlite 拉进独立 demo crate），hook 它须 owner 裁决扫描器 crate 落点（移入 core/复制/新建共享 crate）、文档化保证范围扩到另一 crate 的 CLI 面、typed-error/message 形态（`RsiError::InvalidManifest` 还是新变体）——跨 crate 架构+范围+措辞政策，本轮不实施；不在提案包 41 项（RES-1 范围）内，登记于此待 owner 裁定或后续提案包修订。adapter stdout JSON-RPC 通道与 isolated_suite `parse_worker_output` 属进程通道（类比已文档化的 fixture 例外），是另一范围问题，非本地文件读取者。
 
 **治理项（归属不变）。** m2-foundation note 的 Proposal/Status 张力仍留 owner 在 M2.0 澄清（§17.3，不能机械翻 implemented：无签署/验证）；RES-0/R1 owner 签署、M2.0 ADR 签署不变。
 
-**覆盖限制。** 结论只对当前工作树与重建后的 `target/debug/orsi-eval-demo` 成立；验证探针在 `/tmp/orsi-verify-closeout`、收尾复跑日志在 `/tmp/orsi-closeout-regression.log`（只读验证不改仓内文件）；未引入 JSON Schema validator，未做模型调用、真实 sealed/M2x receipt、跨版本 digest canonicalization 或 owner 签署。提案包 41 项全部未签，本文不代签；`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
+**覆盖限制。** 结论只对当前工作树与重建后的 `target/debug/rsi-eval-demo` 成立；验证探针在 `/tmp/rsi-verify-closeout`、收尾复跑日志在 `/tmp/rsi-closeout-regression.log`（只读验证不改仓内文件）；未引入 JSON Schema validator，未做模型调用、真实 sealed/M2x receipt、跨版本 digest canonicalization 或 owner 签署。提案包 41 项全部未签，本文不代签；`valid=true`/C2 只表示机械规则未报 error 且未被更强 cap 降级，不是生产 C2 证据、批准或 owner 签署。
 
 ## 相关
 
@@ -645,5 +645,5 @@ C2 fixture 基线不变：exit 0、`valid=true`、`effective_grade=C2`、`findin
 - [RES-1 设计草案](../plans/2026-11-13-res1-design.md)
 - [RES-1 claim envelope 检查器](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)
 - [M1 实施就绪报告](../plans/2026-11-06-m1-implementation-readiness.md)
-- [评测器 README](../../packages/orsi-eval-demo/README.md)
-- [C2 anchor fixture](../../packages/orsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json)
+- [评测器 README](../../crates/rsi-eval-demo/README.md)
+- [C2 anchor fixture](../../crates/rsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json)

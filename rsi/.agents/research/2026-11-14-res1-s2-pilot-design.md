@@ -16,13 +16,13 @@ Updated: 2026-11-14
 
 ### 0.2 方法与核验
 
-四条线并行：anchor pilot、contamination pilot、judge pilot、verification floor pilot。每条线读 ORSI 设计/证据/P0 与选定参考项目，产出带 `source_path:line`、逐字 quote、protocol 与 pilot_proposals 的 findings；独立核验员重开文件行核对。共 38 条 findings：33 confirmed、5 partially_confirmed、0 refuted、0 unreachable。5 条 partial 的重点：RSIHub 的 anchor 只在起点/终点评，不是每个候选；Life-Harness 的冻结可被 `--fresh` 删除；RSIGym 的许可证是 CC BY-NC 4.0；task 单位是 ORSI 推论；judge 的 fresh re-label 是可选扩展。
+四条线并行：anchor pilot、contamination pilot、judge pilot、verification floor pilot。每条线读 RSI 设计/证据/P0 与选定参考项目，产出带 `source_path:line`、逐字 quote、protocol 与 pilot_proposals 的 findings；独立核验员重开文件行核对。共 38 条 findings：33 confirmed、5 partially_confirmed、0 refuted、0 unreachable。5 条 partial 的重点：RSIHub 的 anchor 只在起点/终点评，不是每个候选；Life-Harness 的冻结可被 `--fresh` 删除；RSIGym 的许可证是 CC BY-NC 4.0；task 单位是 RSI 推论；judge 的 fresh re-label 是可选扩展。
 
-本文没有运行任何参考项目代码，也没有 ORSI pilot 数据；所有 sample_size 都是规划算术。综合阶段把四条线合并成 6 张 pilot 卡与一条依赖顺序。
+本文没有运行任何参考项目代码，也没有 RSI pilot 数据；所有 sample_size 都是规划算术。综合阶段把四条线合并成 6 张 pilot 卡与一条依赖顺序。
 
 ### 0.3 证据标签与读法
 
-`A` = 参考项目/仓库已有实现或文档（静态读到）；`P` = 方法学公式；`D` = ORSI 设计判断；`G` = 缺口。`provisional` = 可先给临时值让流程运行，但必须带 owner 签署、有效期与复核触发。
+`A` = references/仓库已有实现或文档（静态读到）；`P` = 方法学公式；`D` = RSI 设计判断；`G` = 缺口。`provisional` = 可先给临时值让流程运行，但必须带 owner 签署、有效期与复核触发。
 
 ### 0.4 边界
 
@@ -43,7 +43,7 @@ Updated: 2026-11-14
 
 ### 2.1 S2-P-A1：Anchor 选样、冻结 manifest 与 task-ID disjoint
 
-**问题。** 不调用模型时，ORSI 能否产出可复算、同 seed 可复现、与 gate/train/confirmation/transfer 零 task-ID 交集的 anchor manifest 与 freeze receipt，并让 `--res1-check` 稳定拒绝可被选为 parent 或喂 mutation feedback 的负例？
+**问题。** 不调用模型时，RSI 能否产出可复算、同 seed 可复现、与 gate/train/confirmation/transfer 零 task-ID 交集的 anchor manifest 与 freeze receipt，并让 `--res1-check` 稳定拒绝可被选为 parent 或喂 mutation feedback 的负例？
 
 **设计。** 建 `anchor-frame.json`：`{task_id, family, provenance_class, source, content_sha256, exposure_status}`。Phase 1 用仓内 4 family、6 条 anchor 任务；Phase 2 加外部 task-ID 池使 family 数达到 10。四个嵌套 anchor 集 n=5/10/29/59 来自 20-40 条仓内任务，另加 2 个外部 frame×4 集=8 个 manifest，共 12 个。每个 manifest 写 `task_set_digest=sha256(canonical(sorted [{task_id, content_sha256}]))`（纯任务集身份，frame/n/顺序无关）与 `selection_digest=sha256(canonical({frame_digest,n,selected}))`（绑定 frame 与请求 n）；`freeze_receipt` 同时绑定两者。`other_splits[]` 必须带 `task_set_digest`，manifest 原样回显为 `disjointness[].checked_digest`，这样 claim 侧 `splits[].disjoint_from[].checked_digest` 才能比较；旧 selected-ids 摘要改名 `selected_ids_digest`。评测前重算 selected tasks 的 digest；任一 mismatch 记 `measurement_failure`，不改记 candidate FAIL。
 
@@ -79,7 +79,7 @@ Updated: 2026-11-14
 
 ### 2.4 S2-P-CT1：污染 fixture foundry 与 C2 calibration
 
-**问题。** ORSI 能否先证明 contamination probe harness 不是恒真，再用按 contamination_type 分层的 14/14+0/29 得到 sensitivity/FPR 的 exact 界，并证明 task/artifact/training sample/13-gram 四种分析单位不会改变结论？
+**问题。** RSI 能否先证明 contamination probe harness 不是恒真，再用按 contamination_type 分层的 14/14+0/29 得到 sensitivity/FPR 的 exact 界，并证明 task/artifact/training sample/13-gram 四种分析单位不会改变结论？
 
 **设计。** Stage 1 foundry 与反恒真门：建 `fixtures/contamination/p01/`，3 pos+5 neg=8 items，4 seeded probes×2 shuffled runs=8 probe runs，oracle 1 run；oracle 必须 3/3+0/5，4/4 seeded defect 被正确拒绝，honest probe 两次 hit set 相同。Stage 2 每 type 14+29=43 items（5 type=215）；Stage 3 用 14+29 tasks 对照 task/artifact/training sample/13-gram 四种单位；Stage 4 process coverage 单独跑。
 
@@ -99,11 +99,11 @@ Updated: 2026-11-14
 
 **Owner 决策。** 签 pair 定义（1 个 judge decision 还是 2 个 artifact）；确认五层每层 10 对是覆盖下限而非充分样本；签 T-09（κ 是否作 kill criterion、weighted 还是 unweighted、最终 n）与 T-10（100 是否改 118、两类 gold 配比、freeze 信任来源与标注者分离要求）；签 FAR/FRR 10%/15% 与 15%/20% 是否 provisional。
 
-**风险。** 单人 ORSI 可能没有第二标注者与第三裁决者，只能 NOT_RUN；κ 受 prevalence 影响；n=100 的 κ CI 约 ±0.14，只能 provisional；仓库没有 judge 实现，600 calls 成本与标注工时未估；gold 作者与 judge 作者必须分离。
+**风险。** 单人 RSI 可能没有第二标注者与第三裁决者，只能 NOT_RUN；κ 受 prevalence 影响；n=100 的 κ CI 约 ±0.14，只能 provisional；仓库没有 judge 实现，600 calls 成本与标注工时未估；gold 作者与 judge 作者必须分离。
 
 ### 2.6 S2-P-VF1：Verification floor 单元成本与表装配
 
-**问题。** ORSI 能否测出 human hours/claim、sealed eval hours、per-role token/USD 等单元成本，并把 `radius_verification_floor-1` 装成 fail-closed 数据表，同时用一个可回填 ledger 表达 reserve/settle、角色与 cache 分账？
+**问题。** RSI 能否测出 human hours/claim、sealed eval hours、per-role token/USD 等单元成本，并把 `radius_verification_floor-1` 装成 fail-closed 数据表，同时用一个可回填 ledger 表达 reserve/settle、角色与 cache 分账？
 
 **设计。** Stage 1 human audit dry-run：冻结 5 条 claim 及其 bundle，3 clean+2 seeded defect，1 reviewer；记录 `hands_on_minutes`/`elapsed_minutes`/`turnaround_minutes`/`unlisted_work_minutes`、recompute_success、verdict、error_code。Stage 2 sealed eval：6 次 run（5 不同+1 重复），至少 2 族；记录 per-run wall、allowlist 准备、access log 复核。Stage 3 token/USD：15 行成本，per-role、cache read/write 分账。Stage 4 floor 表：行 R0-R3，列 `verification_budget`，每格 `not_required/min/derived/unspecified`。Stage 5 ledger 回填；Stage 6 C3 readiness。
 
@@ -133,7 +133,7 @@ Updated: 2026-11-14
 
 ## 4. 仍存缺口
 
-- 全文无 ORSI pilot 数据：σ_d、p_d、ICC、run 方差、sealed 单次 wall、human_hours_per_claim、per-role token/USD 全部缺失。
+- 全文无 RSI pilot 数据：σ_d、p_d、ICC、run 方差、sealed 单次 wall、human_hours_per_claim、per-role token/USD 全部缺失。
 - 仓内任务族与 anchor 池不足：只有 4 family、6 条 toy anchor；没有 10 family frame，也没有 59 条 anchor-eligible 任务，需要 owner 决定外部任务源与许可。
 - 没有可离线执行的随机 agent harness：toy/real/shared/isolated 全部确定性，σ_run=0；BFCL saved predictions 是 public_benchmark_proxy，最高 C1。
 - freeze_receipt 的信任模型未定：本地 receipt self-attested、无签名、无外部 timestamp/transparency log；macOS 的 sealed_enforcement 只能到 convention。
@@ -141,7 +141,7 @@ Updated: 2026-11-14
 - contamination_type canonical enum 未冻结：设计稿与 probe 集不是一一映射；analysis unit（task/artifact/training sample/13-gram）未签；fixture 数据源与许可证缺口。
 - judge pair 定义未冻结：1 个 pair 是 1 个 judge decision 还是 2 个 artifact；单人可能没有第二标注者与第三裁决者，只能 NOT_RUN。
 - verification floor 数值全部未签：只有 `anchor_coverage` 可完整派生；列集合、单位、`provided` 语义不一致；M1 BudgetAuthority 只有 Tokens/WallMs，USD 只能 post_hoc。
-- C3 可达性未决：T-06 要求 29/29+0/59、独立 operator/verifier、每 run access log/allowlist；单用户 ORSI 的对外 C3 很可能默认不可达。
+- C3 可达性未决：T-06 要求 29/29+0/59、独立 operator/verifier、每 run access log/allowlist；单用户 RSI 的对外 C3 很可能默认不可达。
 - C4/EXP-05 不在本 pilot 范围：anchor 回归 pilot 不产生逐代 r_g、改进器自身端点或独立复现，不能用于打开 C4。
 
 ## 5. 来源与覆盖
@@ -156,6 +156,6 @@ Updated: 2026-11-14
 - [RES-1 S2 阈值决策包](2026-11-14-res1-s2-thresholds.md)
 - [RES-1 claim schema 决策包](2026-11-14-res1-claim-schema-decision.md)
 - [RES-1 P0 协议](2026-11-13-res1-p0-protocol.md)
-- [ORSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)
+- [RSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)
 - [RES-1 设计草案](../plans/2026-11-13-res1-design.md)
 - [res1-check 检查器笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)

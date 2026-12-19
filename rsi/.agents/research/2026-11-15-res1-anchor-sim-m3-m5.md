@@ -16,9 +16,9 @@ S2 pilot 的 C1 网格把 M1-M5 定义为同一组注入假设里的五个退化
 
 ### 0.2 方法与证据
 
-本文合并三路读者对代码与文档的 findings：模型与方法学、代码扩展、统计与测量层；综合时重开了 `packages/orsi-eval-demo/src/res1_anchor_sim.rs`、评测器 README、anchor manifest 笔记、S2 阈值包、S2 pilot 设计、离线 pilot 构造与设计草案的相关节。没有执行任何参考项目代码，没有下载数据，没有运行 `--res1-anchor-sim`，也没有生成任何 MC 比例。
+本文合并三路读者对代码与文档的 findings：模型与方法学、代码扩展、统计与测量层；综合时重开了 `crates/rsi-eval-demo/src/res1_anchor_sim.rs`、评测器 README、anchor manifest 笔记、S2 阈值包、S2 pilot 设计、离线 pilot 构造与设计草案的相关节。没有执行任何参考项目代码，没有下载数据，没有运行 `--res1-anchor-sim`，也没有生成任何 MC 比例。
 
-证据标签沿用既有语料：`A` 表示仓内已有实现或明确文档，`P` 表示方法学公式，`D` 表示 ORSI 设计判断，`G` 表示缺口。M3/M4/M5 的生成过程、参数名、kind 字符串与默认范围都是 `D` 级提案；公式部分有标准二项、超几何、随机效应与 design effect 支撑，具体数值代入仍是算术示例，不是阈值。
+证据标签沿用既有语料：`A` 表示仓内已有实现或明确文档，`P` 表示方法学公式，`D` 表示 RSI 设计判断，`G` 表示缺口。M3/M4/M5 的生成过程、参数名、kind 字符串与默认范围都是 `D` 级提案；公式部分有标准二项、超几何、随机效应与 design effect 支撑，具体数值代入仍是算术示例，不是阈值。
 
 ### 0.3 边界
 
@@ -133,11 +133,11 @@ CRN 不是跨结构不同模型的方差保证；没有显式单调耦合时，�
 
 ### 2.3 旧 request 兼容
 
-`REQUEST_SCHEMA` 保持 `res1-anchor-sim-request-1`，`SCHEMA_VERSION` 保持 `res1-anchor-sim-1`。不升 request-2 的理由是具体的：现有测试把 `res1-anchor-sim-request-2` 钉成 unsupported（`packages/orsi-eval-demo/tests/res1_anchor_sim.rs:668`），双接受会直接破测试，而单接受会让旧 request 全部失效且没有迁移路径；新增可选字段与 kind 本身是向后兼容的增量。
+`REQUEST_SCHEMA` 保持 `res1-anchor-sim-request-1`，`SCHEMA_VERSION` 保持 `res1-anchor-sim-1`。不升 request-2 的理由是具体的：现有测试把 `res1-anchor-sim-request-2` 钉成 unsupported（`crates/rsi-eval-demo/tests/res1_anchor_sim.rs:668`），双接受会直接破测试，而单接受会让旧 request 全部失效且没有迁移路径；新增可选字段与 kind 本身是向后兼容的增量。
 
 兼容硬约束有五条。其一，新 request 字段只在 `Some` 时插入 canonical JSON，沿用 `min_anchor_n` 的条件插入模式（`res1_anchor_sim.rs:932`），绝不插入 null 键。其二，`request_digest` 的 model 对象按 kind 只序列化该 kind 自己的字段（`res1_anchor_sim.rs:909`），不序列化整个 `Model`，也不给 `Model` 加 `Serialize`。其三，`SimCell` 与 `SimReport` 不加任何无条件字段；`SimCell` 无 skip 属性，多一个字段就改所有旧 cell 的 JSON。其四，legacy `independent` 仍按任务顺序抽恰好 n 个 uniform，`fixed_k` 仍不抽 PRNG；四个嵌套循环与逐 cell 的 `point_sum`/`upper_sum` 累加顺序不变。其五，未知字段继续忽略，不加 `deny_unknown_fields`；新校验只对已知新字段与不一致组合生效。
 
-README 已冻结的 legacy 报告与 digest `969df6c7...` 必须逐字节保持不变（`packages/orsi-eval-demo/README.md:469`）；现有 CLI shape 测试只查键存在、不查多余键，因此兼容性不能只靠它，必须新增精确键集或整段字节 golden。
+README 已冻结的 legacy 报告与 digest `969df6c7...` 必须逐字节保持不变（`crates/rsi-eval-demo/README.md:469`）；现有 CLI shape 测试只查键存在、不查多余键，因此兼容性不能只靠它，必须新增精确键集或整段字节 golden。
 
 ### 2.4 digest 规则
 
@@ -243,7 +243,7 @@ legacy 六条 caveat 的文本与顺序保持原样。仅当 request 含新 kind
 
 ### 3.7 验收门槛
 
-现有 34 项集成测试与 5 项模块内测试不改断言即通过；新增测试全部通过；legacy digest `969df6c7...` 与 README 8 行输出逐字节复现；全部解析恒等 golden 在 `replicates = 10_000` 下满足 3 SE 或解析容差；`SimCell`/`SimReport` 键集无变化；`cargo fmt --all -- --check`、`cargo clippy -p orsi-eval-demo --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 与 `node .agents/tools/check-docs.mjs --strict` 全过。现有 unknown-kind 测试只断言 `unknown kind` 子串，更新 expected 列表不破它；但若改错误文本的该子串本身，必须同批改测试并说明理由。
+现有 34 项集成测试与 5 项模块内测试不改断言即通过；新增测试全部通过；legacy digest `969df6c7...` 与 README 8 行输出逐字节复现；全部解析恒等 golden 在 `replicates = 10_000` 下满足 3 SE 或解析容差；`SimCell`/`SimReport` 键集无变化；`cargo fmt --all -- --check`、`cargo clippy -p rsi-eval-demo --all-targets --offline -- -D warnings`、`cargo test --workspace --offline` 与 `node .agents/tools/check-docs.mjs --strict` 全过。现有 unknown-kind 测试只断言 `unknown kind` 子串，更新 expected 列表不破它；但若改错误文本的该子串本身，必须同批改测试并说明理由。
 
 ## 4. owner 决策
 
@@ -301,15 +301,15 @@ T-03 的 `point_only_rejects` 与 `point_or_upper_rejects` 是两套 REJECT 语�
 
 ### 6.1 文件级改动
 
-`packages/orsi-eval-demo/src/res1_anchor_sim.rs`：新增 `ModelKind` 三个变体与 `as_str`；`Model` 增加新参数的可选字段；`SimRequest` 增加 `universe_n`、`family_count`、`anchor_selection`、`selection_seed`、`anchor_order`；`parse_request` 解析新字段；`parse_model` 增加三个 kind 分支与各自必填/范围错误，并更新 unknown-kind 的 expected 列表；新增 `validate_models` 做 §2.6 的组合校验；新增 `family_of(index, family_count)`、`anchor_indices(...)`、`universe_uniform(...)`、`family_uniform(...)`、`disaster_uniform(...)`、`run_uniform(...)`、`trial_uniform(...)`；把内层循环抽成 `replicate_degraded(model, request, n, replicate, &anchor) -> usize`，legacy 两个分支保持现有抽签次数与顺序；`request_digest` 增加三个 per-kind 分支与 request 字段条件插入；`caveats` 改为接受 `has_new_kind`/`has_mixed`，legacy 六条原样保留；`deterministic` 保持只按 `FixedK`。
+`crates/rsi-eval-demo/src/res1_anchor_sim.rs`：新增 `ModelKind` 三个变体与 `as_str`；`Model` 增加新参数的可选字段；`SimRequest` 增加 `universe_n`、`family_count`、`anchor_selection`、`selection_seed`、`anchor_order`；`parse_request` 解析新字段；`parse_model` 增加三个 kind 分支与各自必填/范围错误，并更新 unknown-kind 的 expected 列表；新增 `validate_models` 做 §2.6 的组合校验；新增 `family_of(index, family_count)`、`anchor_indices(...)`、`universe_uniform(...)`、`family_uniform(...)`、`disaster_uniform(...)`、`run_uniform(...)`、`trial_uniform(...)`；把内层循环抽成 `replicate_degraded(model, request, n, replicate, &anchor) -> usize`，legacy 两个分支保持现有抽签次数与顺序；`request_digest` 增加三个 per-kind 分支与 request 字段条件插入；`caveats` 改为接受 `has_new_kind`/`has_mixed`，legacy 六条原样保留；`deterministic` 保持只按 `FixedK`。
 
-`packages/orsi-eval-demo/tests/res1_anchor_sim.rs`：新增 §3 的测试；不改现有 34 项的断言。
+`crates/rsi-eval-demo/tests/res1_anchor_sim.rs`：新增 §3 的测试；不改现有 34 项的断言。
 
-`packages/orsi-eval-demo/README.md`：补新字段、kind、digest 形状、caveat 与新示例；示例的 digest 与输出行要作为新 golden 冻结。
+`crates/rsi-eval-demo/README.md`：补新字段、kind、digest 形状、caveat 与新示例；示例的 digest 与输出行要作为新 golden 冻结。
 
 `.agents/notes/implemented/architecture/2026-11-15-res1-anchor-sim.md`：在现有 anchor-sim 笔记追加 M3/M4/M5 状态、取舍与否决项，并互相链接本文；本轮没有新建第二份 note。
 
-`packages/orsi-eval-demo/src/main.rs`：预计不改；flag、退出码与人类输出形状沿用现有 `--res1-anchor-sim` 入口，只有新增字段进入 report 时才需要动，而本设计要求 report 形状不变。
+`crates/rsi-eval-demo/src/main.rs`：预计不改；flag、退出码与人类输出形状沿用现有 `--res1-anchor-sim` 入口，只有新增字段进入 report 时才需要动，而本设计要求 report 形状不变。
 
 ### 6.2 实施顺序
 
@@ -319,7 +319,7 @@ T-03 的 `point_only_rejects` 与 `point_or_upper_rejects` 是两套 REJECT 语�
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy -p orsi-eval-demo --all-targets --offline -- -D warnings
+cargo clippy -p rsi-eval-demo --all-targets --offline -- -D warnings
 cargo test --workspace --offline
 node .agents/tools/check-docs.mjs --strict
 ```
@@ -334,6 +334,6 @@ node .agents/tools/check-docs.mjs --strict
 - [RES-1 设计草案](../plans/2026-11-13-res1-design.md)
 - [RES-1 anchor-sim 笔记](../notes/implemented/architecture/2026-11-15-res1-anchor-sim.md)
 - [RES-1 anchor manifest 笔记](../notes/implemented/architecture/2026-11-14-res1-anchor-manifest.md)
-- [评测器 README（`--res1-anchor-sim`）](../../packages/orsi-eval-demo/README.md)
-- [res1_anchor_sim 实现](../../packages/orsi-eval-demo/src/res1_anchor_sim.rs)
-- [res1_anchor_sim 测试](../../packages/orsi-eval-demo/tests/res1_anchor_sim.rs)
+- [评测器 README（`--res1-anchor-sim`）](../../crates/rsi-eval-demo/README.md)
+- [res1_anchor_sim 实现](../../crates/rsi-eval-demo/src/res1_anchor_sim.rs)
+- [res1_anchor_sim 测试](../../crates/rsi-eval-demo/tests/res1_anchor_sim.rs)

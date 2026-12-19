@@ -4,7 +4,7 @@ Type: survey
 Status: current
 Updated: 2026-11-06
 
-一句话说明：把编码 Agent 的 verifier 与 judge 当作测量仪器来审计，梳理 oracle 空洞、奖励黑客、基准污染、judge 偏差与统计功效，给出 ORSI 的 VerifierQualityReport、AdversarialVerifierSuite、ContaminationReport 与 JudgeCalibrationReport 候选协议；本文是调研，不是实现。
+一句话说明：把编码 Agent 的 verifier 与 judge 当作测量仪器来审计，梳理 oracle 空洞、奖励黑客、基准污染、judge 偏差与统计功效，给出 RSI 的 VerifierQualityReport、AdversarialVerifierSuite、ContaminationReport 与 JudgeCalibrationReport 候选协议；本文是调研，不是实现。
 
 ## 0. 结论摘要
 
@@ -23,11 +23,11 @@ Updated: 2026-11-06
 
 ## 1. 材料与方法
 
-- ORSI：M2 规格、M3 规格、评测与基准研究、RSI 诊断与归因、长时程续跑、确定性故障注入。
+- RSI：M2 规格、M3 规格、评测与基准研究、RSI 诊断与归因、长时程续跑、确定性故障注入。
 - 参考实现：Harbor 0.25.0 verifier/adapter、RSIHub evaluation/results、RSIGym audit；只读，不运行。
 - 外部：oracle 问题综述、Rice 定理、SWE-bench/SWE-Bench+、SWE-ABS、UTBoost、Probe、SWEPatchTest、EvalPlus、EquiBench/FEAgent、PatchDiff、property-based/metamorphic testing、LLM-as-judge 偏差与校准、HackTrace/BenchJack/METR、污染探测。
 - 证据等级：`paper-reported`、`reference-code-confirmed`、`doc-confirmed`、`vendor-claim`、`inference`、`not-found`。
-- 未在 ORSI 复现任何外部数字；未运行任何 benchmark、exploit 或 judge 校准。
+- 未在 RSI 复现任何外部数字；未运行任何 benchmark、exploit 或 judge 校准。
 
 ## 2. 问题模型
 
@@ -370,7 +370,7 @@ Kill criteria 对齐：
 | P1/M2a：C-1 污染 | 10 条 × 6 probes + proxy 抽样 | 60+ probe runs | no_evidence_detected/unknown；不能写 clean |
 | M2x：VQ-2 判别 | 10 条 ×（5 verifier + 3 harness） | 50 + 30 = 80 runs | verifier 组 5/5；harness 组 security/measurement |
 | M2x：VQ-3 隔离 | clean-container regrade、protected runner、network/path/sealed | 10 条复跑 | verified 才能 ADMITTED |
-| M2x/P2：C-2 公开审计 | 1 个公开 benchmark 的 n-gram/issue/date/memory | 审计样本 | 只作 proxy 审计，不是 ORSI 能力 |
+| M2x/P2：C-2 公开审计 | 1 个公开 benchmark 的 n-gram/issue/date/memory | 审计样本 | 只作 proxy 审计，不是 RSI 能力 |
 | M2x/P2：J-1/J-2 judge | 50-100 对 × 2 标注者 + 仲裁；2 configs × 2 orders × 3 samples | 600 calls（smoke） | M2 保持 UNVERIFIED；M2x/P2 才 CALIBRATED |
 | P2：J-3 gate component | 200-300 items + 独立 confirmation | 未估 | 需 power/预算 |
 
@@ -403,7 +403,7 @@ VQ-2/VQ-3 的 visibility/path/network probe、clean-container regrade、protecte
 - 不使用 (b)（在没有 scope change 时让 M2-instrument 依赖 M2x）；若 owner 要选 (b)，必须先改范围与退出定义。
 - M2a 的 `iso-eval-container-v1` verified 是评估容器窄门；不是 general adapter 的 Verified，也不能替代 M2x 的 G-M14。
 
-## 10. ORSI 映射与里程碑
+## 10. RSI 映射与里程碑
 
 ### 10.1 M2 对象增补
 
@@ -439,7 +439,7 @@ VQ-2/VQ-3 的 visibility/path/network probe、clean-container regrade、protecte
 | VQ-3 | M2x | clean-container regrade、protected runner、空 workdir、network=deny、sealed/path 不可见、canary/decoy；10 条复跑 | 只有 verified backend 才能 ADMITTED；否则 CONDITIONAL |
 | C-0 | M2a | 冻结 ContaminationReport 与 6 类 probe | schema/阈值/标注规则 |
 | C-1 | M2a | 10 条池 + proxy 抽样跑 probe | 每题 contamination_status 由 report 派生；`no_evidence_detected`/unknown，不能写 clean |
-| C-2 | M2x | 对一个公开 benchmark 做独立审计（n-gram + issue/gold + 日期 + 记忆） | 只作 proxy 审计，不是 ORSI 能力 |
+| C-2 | M2x | 对一个公开 benchmark 做独立审计（n-gram + issue/gold + 日期 + 记忆） | 只作 proxy 审计，不是 RSI 能力 |
 | J-0 | M2a | 冻结 JudgeSpec 与 advisory-only/no-fallback | 字段齐；M2 保持 UNVERIFIED |
 | J-1 | M2x | 50 对 gold set，先测 human-human kappa，再做 advisory 指标 | 50 对只作 smoke；M2x 才 CALIBRATED_ADVISORY |
 | J-2 | M2x | 扩到 100 对，跑 KJ1-KJ10 | provisional；不能 gate component |
@@ -503,7 +503,7 @@ VQ-2/VQ-3 的 visibility/path/network probe、clean-container regrade、protecte
 - judge gold set 五层能否用真实任务填满；S3/S4/S5 在 blind 限制下是否可判。
 - judge gate component 的 200-300 items 预算与独立 confirmation 池。
 - test-aware mutant 的生成成本、validity 与 equivalent mutant 审计。
-- ORSI 池的 flake rate/flip rate 与重跑策略；10-20 runs 是否足够。
+- RSI 池的 flake rate/flip rate 与重跑策略；10-20 runs 是否足够。
 - network/path/visibility receipts 在非 Linux 平台能否 verified。
 - VQ CONDITIONAL 是否允许 M3 Attribution 进入 E3/E4；建议不允许，只能 direction。
 - public benchmark 的版本 pinning、license 与 contamination status 如何入 TaskCard。
@@ -520,27 +520,27 @@ VQ-2/VQ-3 的 visibility/path/network probe、clean-container regrade、protecte
 
 ### 11.3 证据缺口
 
-- not-found：ORSI 没有 VerifierQuality 实现、10 条任务池或任何 oracle/nop/JVR/mutation/flake 实测；M2 仍是 draft，packages 只有 M0。
-- not-found：没有 verify 阶段候选读取 hidden tests 的 ORSI 实测；只有 Harbor adapter 源码机制与 Hack-Verifiable 论文行为证据，未运行 exploit。
+- not-found：RSI 没有 VerifierQuality 实现、10 条任务池或任何 oracle/nop/JVR/mutation/flake 实测；M2 仍是 draft，packages 只有 M0。
+- not-found：没有 verify 阶段候选读取 hidden tests 的 RSI 实测；只有 Harbor adapter 源码机制与 Hack-Verifiable 论文行为证据，未运行 exploit。
 - not-found：没有 BigCodeBench 独立 mutation 或 JVR 审计；99% branch coverage 与 5.6 tests/task 是作者自报。
 - not-found：没有 SWE-bench Verified、DS-1000 与 Terminal-Bench 4.0 的统一 flake rate；`7,571/876,186` 无可复算来源，已删除。
 - not-found：没有 Terminal-Bench 4.0 verifier 质量审计；只有 2.0 的 89 题与 3.0 的 all-fail 审计，版本不可混用。
-- not-found：没有 ORSI 实测 test patch reset 能否阻止 conftest/sitecustomize/pytest plugin；BenchJack 是 paper，不是 ORSI run。
-- not-found：没有 ORSI 的 network/path/visibility probe 实测；M2 只有 schema 与计划，Harbor 默认 public 是静态代码事实。
+- not-found：没有 RSI 实测 test patch reset 能否阻止 conftest/sitecustomize/pytest plugin；BenchJack 是 paper，不是 RSI run。
+- not-found：没有 RSI 的 network/path/visibility probe 实测；M2 只有 schema 与计划，Harbor 默认 public 是静态代码事实。
 - not-found：没有 semantic equivalence ground truth；EquiBench 标签被 FEAgent 用执行确认 216/1,200（18%）不一致。
 - not-found：没有 Aider Polyglot 第二次尝试反馈路径的官方逐行说明；Pass rate 2 的反馈细节按 Aider 通用 benchmark 推断。
-- not-found：没有 LLM judge 在 ORSI coding verifier 上的 FAR/FRR 校准；judge 仍只能 advisory。
+- not-found：没有 LLM judge 在 RSI coding verifier 上的 FAR/FRR 校准；judge 仍只能 advisory。
 - not-found：没有 macOS 或 Linux 的 verified isolation 实测；M2 明确本机无 bwrap、零 live 证据，sealed 只能 convention。
-- not-found：没有 SWE-Bench Pro V2 等 leakage rate 的 ORSI 复现；公开数字均为 paper-reported。
+- not-found：没有 SWE-Bench Pro V2 等 leakage rate 的 RSI 复现；公开数字均为 paper-reported。
 - not-found：没有 10 条池最终是真实任务还是 benchmark proxy 的裁决；M2:939 仍为 blocking。
 - not-found：没有 MultiPL-E 的 cross-language test equivalence audit。
 - not-found：没有 judge-human gold set、human-human kappa、FAR/FRR、cross-judge、parse_fail、abstain 实测。
 - not-found：没有 coding-specific judge calibration 覆盖五层 gold set；没有 position/verbosity bias 幅度、majority 增量、same-source 效应实测。
 - not-found：没有 judge prompt injection、gold 泄漏或 test-read 红队实测。
 - not-found：没有 annotator 成本/时间估计；600 calls 的成本仍是未知。
-- not-found：没有证据表明 50-100 条 pair 能从 ORSI 的 10-task 池中填满且保持任务级独立。
+- not-found：没有证据表明 50-100 条 pair 能从 RSI 的 10-task 池中填满且保持任务级独立。
 - not-found：没有独立的 judge-specific confirmation gold set；M3 的 confirmation 10-20 条是否可复用未定义。
-- not-found：没有 ORSI coding 任务的 deployment prevalence/base rate；PPV/NPV 无法计算。
+- not-found：没有 RSI coding 任务的 deployment prevalence/base rate；PPV/NPV 无法计算。
 - not-found：没有在任一 coding 任务上验证过 FAR/FRR/kappa/alpha 阈值；这些阈值是候选。
 - not-found：没有 judge 区分 flaky/infra failure 与 genuine failure（S5）的能力证据。
 - not-found：没有 judge calibration 的 cost/latency 数据；没有 per-judgment USD、token、p95 延迟或 human hours 实测。
@@ -571,11 +571,11 @@ VQ-2/VQ-3 的 visibility/path/network probe、clean-container regrade、protecte
 | SWE-Bench Pro V2 clean regrade | https://arxiv.org/abs/2610.24206 | paper-reported |
 | 污染探测/日期窗口/记忆 | https://arxiv.org/abs/2107.06499、https://arxiv.org/abs/2506.12286、https://arxiv.org/abs/2505.20411、https://arxiv.org/abs/2403.07974 | paper-reported |
 | pass@k、pass^k、flaky | https://arxiv.org/abs/2107.03374、https://arxiv.org/abs/2406.12045、https://arxiv.org/abs/2101.09077 | paper-reported |
-| Harbor verifier/adapter 风险 | `参考项目/harbor-0.25.0/src/harbor/verifier/verifier.py:69-124,299-310`；`adapters/swebench/.../test.sh:79-94`；`utils.py:86-150` | reference-code-confirmed |
-| RSIHub 结果/证据口径 | `参考项目/RSIHub-d655429/src/evolve/evaluation/results.py:160-239`；`evidence.py:79-86` | reference-code-confirmed |
-| RSIGym 污染审计恒真反例 | `参考项目/RSIGym-c84f25d/rsi_task/data/minimal-terminal-bench-2-0-opus-5-nonet/audit/training_data_contamination.py:1-73`；`run.py:14-27` | reference-code-confirmed |
-| ORSI M2/M3 对象与 gate | `.agents/plans/2026-11-04-m2-host-eval-implementation.md:3,17,21,43,355-364,504-520,545-558,561-569,594-600,816-834,939-963`；`.agents/plans/2026-11-04-m3-rsi-loop-implementation.md:90,93,124-143,156,160-169,265-278` | ORSI plan |
-| ORSI 评测/诊断口径 | `.agents/research/2026-11-03-evaluation-benchmark-design.md:134,138,146-148,160,176,182-184,309-326,360`；`.agents/research/2026-11-03-rsi-diagnosis-attribution.md:89,93,103` | ORSI research |
+| Harbor verifier/adapter 风险 | `references/harbor-0.25.0/src/harbor/verifier/verifier.py:69-124,299-310`；`adapters/swebench/.../test.sh:79-94`；`utils.py:86-150` | reference-code-confirmed |
+| RSIHub 结果/证据口径 | `references/RSIHub-d655429/src/evolve/evaluation/results.py:160-239`；`evidence.py:79-86` | reference-code-confirmed |
+| RSIGym 污染审计恒真反例 | `references/RSIGym-c84f25d/rsi_task/data/minimal-terminal-bench-2-0-opus-5-nonet/audit/training_data_contamination.py:1-73`；`run.py:14-27` | reference-code-confirmed |
+| RSI M2/M3 对象与 gate | `.agents/plans/2026-11-04-m2-host-eval-implementation.md:3,17,21,43,355-364,504-520,545-558,561-569,594-600,816-834,939-963`；`.agents/plans/2026-11-04-m3-rsi-loop-implementation.md:90,93,124-143,156,160-169,265-278` | RSI plan |
+| RSI 评测/诊断口径 | `.agents/research/2026-11-03-evaluation-benchmark-design.md:134,138,146-148,160,176,182-184,309-326,360`；`.agents/research/2026-11-03-rsi-diagnosis-attribution.md:89,93,103` | RSI research |
 
 - `7,571/876,186` 的 Python flaky 数字没有可复算来源，已从结论删除并标 not-found；`Terminal-Bench 4.0` 没有支持来源，删除或标 unsupported；`2609.26826` 是 Terminal-Bench 3/Frontier-Bench 0.1 的 adjudication audit，不是 4.0。
 - reference matrix 中每个 arXiv ID 必须出现在本表或 locators；缺一个即文档自检失败。
@@ -583,12 +583,12 @@ VQ-2/VQ-3 的 visibility/path/network probe、clean-container regrade、protecte
 ## 13. 适用边界
 
 - 本文是调研与候选协议，不是实现；VerifierQualityReport、JudgeCalibrationReport、ContaminationReport、AdversarialVerifierSuite 都未落地。
-- ORSI 没有 10 条池、oracle/nop patch、hidden test digest、judge gold set、contamination probe 或任何 verifier/judge 实测；M2 仍是 draft，packages 只有 M0。
-- 所有外部数字是 paper-reported/doc-confirmed/reference-code-confirmed/vendor-claim，未在 ORSI 复现；不能把 SWE-bench+ 的 32.67%/31.08%、SWEPatchTest 的 9.21% 等当 ORSI 测量。
+- RSI 没有 10 条池、oracle/nop patch、hidden test digest、judge gold set、contamination probe 或任何 verifier/judge 实测；M2 仍是 draft，packages 只有 M0。
+- 所有外部数字是 paper-reported/doc-confirmed/reference-code-confirmed/vendor-claim，未在 RSI 复现；不能把 SWE-bench+ 的 32.67%/31.08%、SWEPatchTest 的 9.21% 等当 RSI 测量。
 - 公开 benchmark 是 proxy，不是能力或 verifier-quality 证据；`ADMITTED` 只表示仪器可用，`provenance_class=public_benchmark_proxy` 时只能 `direction_only`。
 - M2 的 judge 只能 advisory，CALIBRATED_ADVISORY 也是零决策权；judge 不能单独产生 FAIL/accept/ASSET_EFFECT。
 - `clean` 在 probe 灵敏度未验证前禁用；`no_evidence_detected` 不等于无污染；`not_detected != clean`。
 - P1 只方向性，不写统计显著；P2 才允许 30-60 任务、配对随机化、power 与独立 confirmation。
 - VQ-2/VQ-3/C-2/J-1/J-2 属 M2x/P2，不在 M2 exit；若要把它们放进 M2，必须先写 scope-change、更新 M2/M3 与预算。
 - 本文不改变 M1/M2/M3 的已冻结范围；所有新字段、gate、阈值与 authority 都需要 ADR 与 owner 签字。
-- 参考项目只读，未运行；许可证见 [SOURCES.md](../../参考项目/SOURCES.md)；本文不复制代码或数据。
+- 参考项目只读，未运行；许可证见 [SOURCES.md](../../references/SOURCES.md)；本文不复制代码或数据。

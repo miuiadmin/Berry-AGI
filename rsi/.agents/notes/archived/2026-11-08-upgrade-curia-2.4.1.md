@@ -25,7 +25,7 @@ Archived: 2026-11-12 — 已由 Curia 2.5.0 取代
 ## Consequences
 
 - 全仓 `node .agents/tools/check-docs.mjs --strict` 通过：69 篇 / 0 告警。
-- 官方 `init --diff` 复核：24 件载荷中 21 件已一致、3 件上游已变；其中检查器是本次采纳，`AGENTS.md` 与 `.agents/GLOSSARY.md` 是保留的 ORSI 定制。
+- 官方 `init --diff` 复核：24 件载荷中 21 件已一致、3 件上游已变；其中检查器是本次采纳，`AGENTS.md` 与 `.agents/GLOSSARY.md` 是保留的 RSI 定制。
 - 取代链判据恢复一致：`proposal` 的 `draft` 可作为终点；`done` proposal 作为终点会报「不是现行态」。已用临时命题链验证：draft 终点退出 0，done 终点退出 1 并给出正确告警。
 - 2.4.0 笔记中「`CURRENT.proposal` 只含 active」的上游待修记录仍是历史事实；2.4.1 已修复，后续以本篇与检查器为准。
 

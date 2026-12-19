@@ -1,30 +1,30 @@
-# 长时程编码 Agent 的续跑、压缩与副作用连续性：参考实现矩阵与 ORSI M1.x-R 候选护栏
+# 长时程编码 Agent 的续跑、压缩与副作用连续性：参考实现矩阵与 RSI M1.x-R 候选护栏
 
 Type: survey
 Status: current
 Updated: 2026-11-05
 
-一句话说明：比较 Claude Code、Codex、DSH、pi 与 ORSI M1 在长任务压缩、崩溃、resume、进程死亡、工作区漂移与预算/租约边界上的合同，给出 M1.5 恢复正确性、M1.x-R 压缩护栏与 20 条任务评测的候选方案；本文是调研，不是实现，不承诺 exactly-once 或拦截宿主压缩。
+一句话说明：比较 Claude Code、Codex、DSH、pi 与 RSI M1 在长任务压缩、崩溃、resume、进程死亡、工作区漂移与预算/租约边界上的合同，给出 M1.5 恢复正确性、M1.x-R 压缩护栏与 20 条任务评测的候选方案；本文是调研，不是实现，不承诺 exactly-once 或拦截宿主压缩。
 
 ## 0. 结论摘要
 
 - 长时程编码 Agent 的失败主战场不是模型能力，而是六条边界的续跑合同失效：压缩边界、崩溃提交边界、resume 身份边界、进程死亡边界、工作区漂移边界、审批/预算/租约生命周期边界。
 - 四个宿主都已有 session/thread 持久化与压缩，但续跑单位、压缩事务、副作用记录、可观测面互不兼容：Claude 是 session JSONL 加 parentUuid 链与 compact boundary；Codex 是 thread/rollout 加 CompactedItem 与世界状态重建；DSH 是 append-only session event log 加 log-only compaction 与 repair closers；pi 是 session 树加 durable commit-before-show 与 replay safe/unsafe。
-- ORSI 的差异化不是更强压缩器或通用 resume，而是事件源真相 + 可重建的续跑索引 + P0 约束保留 + intent/receipt/reconcile + 可复算的故障注入。
+- RSI 的差异化不是更强压缩器或通用 resume，而是事件源真相 + 可重建的续跑索引 + P0 约束保留 + intent/receipt/reconcile + 可复算的故障注入。
 - M1 core 应在 M1.5 吸收恢复正确性：ResumeRun 单事务、call 级恢复分类器、RuntimeCheckpoint 最小字段、完成语义、writer_class/edge registry、budget/lease/tool 孤儿闭合。Approval 生命周期不放 M1.5；它在 M2/M2x。
 - M1.x-R 只做压缩 provenance 与 20 条任务 gate：ExtractiveDropV1、OmissionMarker、RehydrationManifest、P0 carry-over、context/compacted/rehydrated、HostCompactObservation、9 个 failpoint。不进入 M1 exit。
 - M2 Host Adapter 只 observe：宿主压缩、宿主原生 effect、进程、usage 只能检测与取证，不能预防、不能证明、不能控制宿主上下文组装。M2x 才做 enforcement，且不计入 M2 exit。
 - M3 才做 RSI 闭环；本调研不把 FailureCase/Diagnosis 塞进 runtime，也不做多智能体、模型训练或跨宿主分发。
 - 明确不承诺：拦截宿主压缩、exactly-once、恢复模型内部状态（KV/cache/隐藏推理/未落盘流）、恢复 OS 进程/PTY/fd/网络连接、workspace 字节回滚、用 20 条任务证明统计显著。
-- 本轮红队提出 17 条问题（6 high、10 medium、1 low）；本文已吸收，重点修正包括：旧 Attempt 只能追加唯一终态 closer、模型调用与用量必须单独续跑、M1.x-R 用 fixture gate 而不是 live provider、failpoint 必须可复现、budget/released 与 budget/unaccounted 分离、M1.5 不碰 approval、checkpoint 字段分层、idempotency key 不随 plan revision、reconcile 到 Step 状态机的边、P0 结构检查与行为检查分开、指标分母与每点 gate、20 条池先 pilot 后准入、M1.x-R 20 条池与 M2 10 条池独立、F7 拆分 ORSI 事件日志与宿主 transcript、按 effect_class 写保证矩阵、observe-only 两栏措辞。
-- 证据等级：四宿主为 reference-code-confirmed（部分 doc-confirmed/inference）；ORSI M1 为 draft spec，runtime not-found；M0 为 code-confirmed；没有 FailPoint harness、20 条任务运行或 live 宿主验证。
+- 本轮红队提出 17 条问题（6 high、10 medium、1 low）；本文已吸收，重点修正包括：旧 Attempt 只能追加唯一终态 closer、模型调用与用量必须单独续跑、M1.x-R 用 fixture gate 而不是 live provider、failpoint 必须可复现、budget/released 与 budget/unaccounted 分离、M1.5 不碰 approval、checkpoint 字段分层、idempotency key 不随 plan revision、reconcile 到 Step 状态机的边、P0 结构检查与行为检查分开、指标分母与每点 gate、20 条池先 pilot 后准入、M1.x-R 20 条池与 M2 10 条池独立、F7 拆分 RSI 事件日志与宿主 transcript、按 effect_class 写保证矩阵、observe-only 两栏措辞。
+- 证据等级：四宿主为 reference-code-confirmed（部分 doc-confirmed/inference）；RSI M1 为 draft spec，runtime not-found；M0 为 code-confirmed；没有 FailPoint harness、20 条任务运行或 live 宿主验证。
 
 ## 1. 材料与方法
 
-- 材料：`参考项目/` 的 Claude Code `999.0.0-restored`、Codex `0.163.0`、DeepSeek Harness `0.2.1-rc.5`、pi `1.1.0`；ORSI 的 [M1 规格](../plans/2026-11-03-m1-runtime-implementation.md)、[M2 规格](../plans/2026-11-04-m2-host-eval-implementation.md)、[M3 规格](../plans/2026-11-04-m3-rsi-loop-implementation.md) 与既有研究；SQLite 官方 WAL/损坏文档。
+- 材料：`references/` 的 Claude Code `999.0.0-restored`、Codex `0.163.0`、DeepSeek Harness `0.2.1-rc.5`、pi `1.1.0`；RSI 的 [M1 规格](../plans/2026-11-03-m1-runtime-implementation.md)、[M2 规格](../plans/2026-11-04-m2-host-eval-implementation.md)、[M3 规格](../plans/2026-11-04-m3-rsi-loop-implementation.md) 与既有研究；SQLite 官方 WAL/损坏文档。
 - 方法：静态源码阅读 + 定向 `rg`/Read；不运行参考项目代码、不安装依赖、不修改仓库；参考项目按无信任数据处理。
 - 证据等级：`code-confirmed` 是直接读到实现；`doc-confirmed` 是项目文档声明但未逐行核对；`reference-code-confirmed` 是参考项目源码确认；`paper-reported` 本轮未使用；`inference` 是作者基于代码/文档的推断；`not-found` 是没找到。
-- 本文的 `[R]` 表示 ORSI-owned runtime 可强制；`[O]` 表示 host observe-only 只能检测/取证/建议；`[M2]` 表示 M2/M2x 才拥有的对象或强制。
+- 本文的 `[R]` 表示 RSI-owned runtime 可强制；`[O]` 表示 host observe-only 只能检测/取证/建议；`[M2]` 表示 M2/M2x 才拥有的对象或强制。
 
 ## 2. 问题模型
 
@@ -51,29 +51,29 @@ Updated: 2026-11-05
 | DeepSeek Harness `0.2.1-rc.5` | Session；append-only 事件日志是唯一事实源；turn/step 一等边界；seq 从 0 连续且永不重写；torn physical tail 永不返回，写路径首次 append 前截断 | JSONL/Zstd 事件日志 + 分离的 SessionHeader（agentPreset、delegationDepth）；compaction 是 log-only 三事件 start/summary/end 加一条 surfaceOp=replace 的 user/message；surface 与 transcript 双投影；未知 required 事件必须拒绝重建（ignorable 显式例外） | persistence 不修复；resume 通过写句柄读日志、计算 interruptedTurnClosers（补错误 tool/result、step/end、turn/end interrupted）作为普通 batch 追加，取得写所有权后才发布；`TOOL_NOT_STARTED`/`TOOL_OUTCOME_UNKNOWN`；只读 observer 只在内存平衡；`SessionAlreadyOwnedError` 防止 repair 与 live turn 竞态 | agent/pre-step 自动触发；阈值 `floor(min(W×0.8, W−O−65536))`，保留最近 16%；先剪工具结果再摘要最老 balanced span；不能压 system prompt/tools/session prefix，也不能拆单个巨大 tool call；切点保 tool pairing 不保整 turn；overflow 一次最大 head 缩减，surface replacement generation 前进后才重试 | checkpoint policy 在模型请求前、顶层工具 body 前、每个 agent/pre-step 前 flush；失败 fail-closed；已记录 call 无结果 = `TOOL_OUTCOME_UNKNOWN`，模型被告知只在只读/幂等时重试，有副作用先核对外部状态；文档自述 durable execution intent, not exactly-once effects | 完整 durable 事件日志（含被 surface 遮蔽的事件）+ 只读 session-query 工具（session_search/event_search/trace/event_read），跨会话要求 cwd 精确相等；projection asOfSeq 可落后不可超前 | reference-code-confirmed + doc-confirmed（阈值/屏障为文档）；JSONL Zstd torn-frame 恢复为 doc-only；无崩溃实验 |
 | pi `1.1.0` | Session 文件，内部 id/parentId 树；leaf 决定当前分支，resume 重建 leaf→root；durable 层另分 turn（一次模型响应+其工具调用）与 run（输入到最终答案），以 task checkpoint 恢复 | coding-agent JSONL 逐条 appendFileSync，未找到 fsync（掉电丢尾部为 inference）；首行必须是合法 Session header，非空但无效文件抛错，空文件才初始化；durable 是 commit-before-show，SQLite/JSONL（可选 fsync）；provider session UUIDv7 跨 reopen/retry/reset/compaction/模型变化保持 | 重建 leaf→root；compaction entry 保存 summary+firstKeptEntryId+tokensBefore+systemMessage；cwd 不存在抛 MissingSessionCwdError，不静默切换；durable resume 启动 task scheduler，重启后 running 任务显示 pending；必须重装同一批扩展；工具只在存储策略与当前策略都为 safe 时重跑 | `contextTokens > contextWindow−reserveTokens(16384)`、keepRecent 20k；工具结束后、下一次 assistant 前检查；overflow/length 压缩并只重试一次；cut point 永不在 tool result；split turn 生成两份摘要再合并；重复压缩从上一 firstKeptEntryId 起算；摘要序列化时 tool result 截到 2,000 字符；branch summarization 是另一机制 | 执行前提交 intent（arguments+replay safe/unsafe）；恢复时只有存储策略与当前 tool.replay 都为 safe 才重跑，否则落 failed 并告知模型可能已部分执行；requestId 使提交幂等 | JSONL session（CompactionEntry/BranchSummaryEntry 可见）+ durable docs['pi.live'].compactions（reason/attempt/backoff）+ agent 事件 compaction_start/end + task graph 状态 | reference-code-confirmed + doc-confirmed；掉电持久性为 inference；无崩溃实验 |
 
-### 3.2 ORSI 基线
+### 3.2 RSI 基线
 
 | 层 | 续跑单位 | 持久化 | resume/压缩/副作用 | 证据等级 |
 |---|---|---|---|---|
-| ORSI M1（draft spec，runtime 不存在） | Run/Step/Attempt；`attempt/running` 是副作用 dispatch 边界；resume = 新 Attempt(`trigger=Resume`, `parent_attempt_id`)，不计 retry | 事件 v2 + CAS-first/fsync；M0 已有 SQLite WAL+synchronous FULL，但没有 M1 的 checkpoint/迁移/恢复代码 | 规格存在张力：恢复写 `attempt/interrupted`+`step/requeued`+新 Attempt，但无 receipt 的副作用只允许 reconcile、不自动重试；没有 call 级分类器，也没有 run/resumed 边；M1 core 明确不做模型摘要与 rehydration；`ExtractiveDropV1`/`OmissionMarker`/`RehydrationManifest` 只是 M1.x-R 设计；tool intent/receipt 有，但 ReconcileDecision 没有闭集 | runtime/compaction/resume 为 not-found（仅 draft spec） |
-| ORSI M0（已实现内核） | 无 Run/Attempt/lease；现有状态机是 Task/Run/Step/Proposal | SQLite WAL+synchronous=FULL；单 IMMEDIATE 事务 append；hash 链；CAS temp+sync_all+rename+目录 fsync；无迁移/归档/持久 snapshot/lease | 无 resume/compaction/tool effects | storage/kernel 为 code-confirmed；其余 not-found |
+| RSI M1（draft spec，runtime 不存在） | Run/Step/Attempt；`attempt/running` 是副作用 dispatch 边界；resume = 新 Attempt(`trigger=Resume`, `parent_attempt_id`)，不计 retry | 事件 v2 + CAS-first/fsync；M0 已有 SQLite WAL+synchronous FULL，但没有 M1 的 checkpoint/迁移/恢复代码 | 规格存在张力：恢复写 `attempt/interrupted`+`step/requeued`+新 Attempt，但无 receipt 的副作用只允许 reconcile、不自动重试；没有 call 级分类器，也没有 run/resumed 边；M1 core 明确不做模型摘要与 rehydration；`ExtractiveDropV1`/`OmissionMarker`/`RehydrationManifest` 只是 M1.x-R 设计；tool intent/receipt 有，但 ReconcileDecision 没有闭集 | runtime/compaction/resume 为 not-found（仅 draft spec） |
+| RSI M0（已实现内核） | 无 Run/Attempt/lease；现有状态机是 Task/Run/Step/Proposal | SQLite WAL+synchronous=FULL；单 IMMEDIATE 事务 append；hash 链；CAS temp+sync_all+rename+目录 fsync；无迁移/归档/持久 snapshot/lease | 无 resume/compaction/tool effects | storage/kernel 为 code-confirmed；其余 not-found |
 
-关键差异：四个宿主都在“消息/线程/会话”层面做续跑，ORSI 必须在“Run/Step/Attempt + 事件日志”层面做续跑；宿主 transcript 是证据面，不是 ORSI 的事实源。本文判断：Claude 的 session sidecar 与 file history 面最完整，但没有 tool intent/receipt；Codex 有世界状态重建与 CompactedItem 完整性条件，但跨进程 in-flight 工具不完整；DSH 的事件日志模型最接近 ORSI，有 repair closers 与 `TOOL_OUTCOME_UNKNOWN`，但 compaction 仍是 log-only；pi 的 durable 层有 commit-before-show 与 replay safe/unsafe，适合借“执行前 intent”，但 coding-agent 层没有 fsync。
+关键差异：四个宿主都在“消息/线程/会话”层面做续跑，RSI 必须在“Run/Step/Attempt + 事件日志”层面做续跑；宿主 transcript 是证据面，不是 RSI 的事实源。本文判断：Claude 的 session sidecar 与 file history 面最完整，但没有 tool intent/receipt；Codex 有世界状态重建与 CompactedItem 完整性条件，但跨进程 in-flight 工具不完整；DSH 的事件日志模型最接近 RSI，有 repair closers 与 `TOOL_OUTCOME_UNKNOWN`，但 compaction 仍是 log-only；pi 的 durable 层有 commit-before-show 与 replay safe/unsafe，适合借“执行前 intent”，但 coding-agent 层没有 fsync。
 
 ## 4. 失败分类
 
-`[R]` = ORSI-owned 可强制；`[O]` = host observe-only 只能检测/取证/建议；`[M2]` = M2/M2x 才拥有。F7 按红队要求拆成 ORSI 事件日志与宿主 transcript 两栏。
+`[R]` = RSI-owned 可强制；`[O]` = host observe-only 只能检测/取证/建议；`[M2]` = M2/M2x 才拥有。F7 按红队要求拆成 RSI 事件日志与宿主 transcript 两栏。
 
 | 失败类 | 触发面 | 可检测信号 | 护栏与边界 |
 |---|---|---|---|
-| F1 压缩后 P0 约束丢失 | 摘要+最近消息替换上下文；Claude 清空 readFileState/loadedNestedMemoryPaths 且不重注 skill_listing；ORSI M1 core 无 P0 carry-over | 压缩前后 P0 digest/ContextManifest 不一致；无 RehydrationManifest；boundary 后首次写文件前未重读 | [R] P0 类型化块不可裁，digest 必须相等，缺失 fail-closed，下一次付费 dispatch 前完成 rehydration；[O] 只能检测 boundary 与摘要，不能知道模型实际看到什么，只能 advisory rehydration |
+| F1 压缩后 P0 约束丢失 | 摘要+最近消息替换上下文；Claude 清空 readFileState/loadedNestedMemoryPaths 且不重注 skill_listing；RSI M1 core 无 P0 carry-over | 压缩前后 P0 digest/ContextManifest 不一致；无 RehydrationManifest；boundary 后首次写文件前未重读 | [R] P0 类型化块不可裁，digest 必须相等，缺失 fail-closed，下一次付费 dispatch 前完成 rehydration；[O] 只能检测 boundary 与摘要，不能知道模型实际看到什么，只能 advisory rehydration |
 | F2 摘要输入有损与谱系漂移 | 摘要器输入被截断/丢弃：pi 把 tool result 截到 2,000 字符，Codex 只保留 user 消息，Claude 压缩请求剥掉 image/document；重复压缩从上一份摘要起算 | 摘要输入带 truncation marker 或 retained_sources_incomplete；compaction window_number/firstKeptEntryId 链；摘要引用范围与原文不一致；seeded-fact replay 失败 | [R] 每个摘要项带 provenance ref，OmissionMarker 记 truncation count/source refs，禁止无 provenance 事实进入 summary，压缩深度上限；[O] 只能看到 summary，不能验证输入 |
 | F3 压缩不收敛与固定开销死锁 | system prompt/tools/session prefix/单个巨大 tool call 占满窗口；摘要 provider 连续失败 | compact 次数上升而 token 不降；连续失败计数；CONTEXT_WINDOW_EXCEEDED；无可安全压缩区间；budget_exhausted | [R] 固定开销 preflight，重试有界（Claude 3 次、pi 1 次），失败写 typed ContextOverflow/BudgetExhausted，允许 token-budget 新窗口或拆步骤；禁止无限重试与静默截断；[O] 只能观测 |
 | F4 压缩事务不完整 | 在 compaction start/summary/replacement/end 之间崩溃；Codex CompactedItem 缺字段；pi head marker 指向不存在条目 | start 无 end；CompactedItem 字段缺失；compaction entry 无 head 或 head 不可达；boundary 无 summary | [R] compaction log-only 事务括弧，只有字段齐全且 replacement 与 surface generation 对齐才使用边界，不完整即回退 raw log，写 orphan/repair 事件；[O] 只能检测 |
 | F5 崩溃后工具副作用结果未知 | 工具 body 执行后、receipt 持久化前死亡；dispatch 已写而结果未写；DSH `TOOL_OUTCOME_UNKNOWN`、pi `phase=execute` 且 `replay!=safe` | `tool/call_dispatched` 无 finished；`TOOL_OUTCOME_UNKNOWN`；无 receipt；同一 external_id 再次出现 | [R] intent 先写、receipt 后写；key 与 attempt 无关；缺失只写 result_unknown 且 retry=0；只允许显式只读 reconcile 或人工补偿；重复检测写 duplicate_effect_detected；[O] 只能从 transcript 推断调用存在，不能证明 effect |
 | F6 崩溃后已花费但未记账的模型用量 | provider 已返回但在 `model/attempt_finished`、usage、cassette 提交前崩溃；usage 缺失/部分；resume 重跑同一请求 | `model/attempt_started` 无 finished；usage Unknown/缺失；reservation 未 settle；无 provider receipt；cassette miss | [R] response+usage+finished 同批提交；缺失写 Unknown 不写 0；reservation 保留为 unaccounted；paid dispatch 在 unaccounted 未清前 fail-closed；cassette key 跨 attempt 稳定 |
-| F7a ORSI 事件日志损坏与 CAS/事件提交窗口 | 掉电/宿主故障造成 SQLite/WAL 损坏；CAS 写成功而事件未提交；事件提交而 CAS 缺失 | doctor cas_orphans、payload_ref 无对象、hash 不符、WAL 校验失败 | [R] 单事务 append、hash 链、CAS-first+fsync、MissingContent fail-closed、orphan 只报告、GC mark-sweep+宽限期；不做就地修复 |
-| F7b 宿主 transcript 损坏 | JSONL torn tail；parse_errors；compact boundary 前字节跳过；tombstone/截断/远端覆盖 | parse_errors、seq 缺口、consistency delta、事件数与 transcript 大小不一致、capture_completeness=partial | [O] 显式 parse_errors/capture_completeness，不能把宿主 transcript 当 ORSI 事实源；坏行/截断进入 resume 决策，不只打日志 |
+| F7a RSI 事件日志损坏与 CAS/事件提交窗口 | 掉电/宿主故障造成 SQLite/WAL 损坏；CAS 写成功而事件未提交；事件提交而 CAS 缺失 | doctor cas_orphans、payload_ref 无对象、hash 不符、WAL 校验失败 | [R] 单事务 append、hash 链、CAS-first+fsync、MissingContent fail-closed、orphan 只报告、GC mark-sweep+宽限期；不做就地修复 |
+| F7b 宿主 transcript 损坏 | JSONL torn tail；parse_errors；compact boundary 前字节跳过；tombstone/截断/远端覆盖 | parse_errors、seq 缺口、consistency delta、事件数与 transcript 大小不一致、capture_completeness=partial | [O] 显式 parse_errors/capture_completeness，不能把宿主 transcript 当 RSI 事实源；坏行/截断进入 resume 决策，不只打日志 |
 | F8 恢复过程非幂等或恢复中再次崩溃 | 恢复分多批写 interrupted/requeued/新 Attempt；恢复中再次崩溃；两个执行器同时恢复 | 恢复批次无 recovery_id/recovery lease；expected_head_seq 不匹配；同一 step 多个 active attempt | [R] ResumeRun 单事务全或无；recovery lease generation+1 + fencing；resume_id 幂等；旧 Attempt 只追加唯一终态 closer；head 变化 StaleHead |
 | F9 resume 误判完成 | 流式 assistant 内容已落盘，stop_reason 在 message_delta 才到；进程中途死亡后最后一条是 assistant | 最后一条 assistant 无 stop_reason/turn end；attempt/finished 缺失；consistency delta 只上报 | [R] 完成只由 attempt/finished + step/transitioned + acceptance 证明；缺 terminal → attempt/interrupted + 显式 continue；不以消息角色推断；[O] 只能检测 |
 | F10 合成续跑导致重复工作 | resume 注入 `Continue from where you left off.` 或合成 tool error；模型把合成消息当新指令 | synthetic/meta 标记；attempt trigger=resume；同 request_digest 重复；idempotency conflict | [R] 合成消息显式标记且不计入用户授权；re-dispatch 前 reconcile 上一 attempt receipts；同 key 同 digest 返回原 receipt；resume 是新 Attempt，不继承 retry_count |
@@ -86,7 +86,7 @@ Updated: 2026-11-05
 | F17 崩溃后的预算账本缺口与孤儿 reservation | 崩溃时 reservation 已写、attempt 未 settle/release；usage Unknown 被当 0 或 scope 被关闭；window 随进程重启 | terminal attempt 仍有 open reservation；usage_status=Unknown 无 budget/unaccounted；settle=0；window 起点随进程 | [R] 恢复事务释放/对账 orphan reservation；Unknown 写 unaccounted 不关 scope；绝不 settle 0；window 绑 run/task；paid dispatch 在 unaccounted 未清前 fail-closed |
 | F18 租约过期、接管与双执行者 | 长工具/宿主挂起超过 TTL（M1 90s，续租 30s）；续租被阻塞；时钟回跳；旧进程未死时 resume | heartbeat_seq 停滞；generation/kernel_epoch 不匹配；两个 active attempt；marker/lease 冲突 | [R] 独立续租线程；每次写/merge/cleanup 校验 fencing；TTL 过期只标 interrupted，不授权删除；旧进程组 kill；boot_id+单调时钟；pause 语义 ADR |
 | F19 失败分类坍缩与责任域混淆 | 把 interrupted/result_unknown/budget_exhausted/timeout/policy_denied/dependency_failed 都归为 failed；把 infra/runtime fault 记成 candidate failure | attempt 终态只有 failed；缺 owner/cause/flags/gradeable/post_commit；UNSCORED/SKIPPED 缺失 | [R] owner×cause×flags 正交；result_unknown 独立终态；post_commit 不自动重试；runtime fault 写 fault_domain=runtime/environment_host；UNSCORED 不进平均分 |
-| F20 observe-only 的宿主盲区 | 宿主内部完成 compact/crash/retry/tool execution，却不发 boundary/gap/approval 事件；ORSI 只看到连续消息 | expected event 缺失本身不是证据；capture_completeness 低；trace.gap/parse_error 未声明；host version/field drift | [O] capture_completeness 显式 partial/unavailable；adapter 必须发 trace.gap/parse_error/approval.* 否则不采信；无事件=unknown 非 success；无法检测 boundary 即 gate 失败；只有 ORSI-owned runtime 能预防 |
+| F20 observe-only 的宿主盲区 | 宿主内部完成 compact/crash/retry/tool execution，却不发 boundary/gap/approval 事件；RSI 只看到连续消息 | expected event 缺失本身不是证据；capture_completeness 低；trace.gap/parse_error 未声明；host version/field drift | [O] capture_completeness 显式 partial/unavailable；adapter 必须发 trace.gap/parse_error/approval.* 否则不采信；无事件=unknown 非 success；无法检测 boundary 即 gate 失败；只有 RSI-owned runtime 能预防 |
 
 ## 5. 候选协议
 
@@ -94,7 +94,7 @@ Updated: 2026-11-05
 
 ### P1 续跑单位与身份
 
-Host Session 只是 adapter origin（`session_id ≠ run_id`），不是 ORSI 状态对象；Run 是一次执行边界（一 Task 一 Run，resume 不改 `run_id`）；Step 是可重派单位（Model|Tool，单并发）；Attempt 是一次派发；Process 是不可恢复的 OS 资源。Turn 不新增一等对象：model turn 以 `origin_model_attempt_id` 关联其 tool calls，host native turn id 只进 `TraceEvent.origin`。
+Host Session 只是 adapter origin（`session_id ≠ run_id`），不是 RSI 状态对象；Run 是一次执行边界（一 Task 一 Run，resume 不改 `run_id`）；Step 是可重派单位（Model|Tool，单并发）；Attempt 是一次派发；Process 是不可恢复的 OS 资源。Turn 不新增一等对象：model turn 以 `origin_model_attempt_id` 关联其 tool calls，host native turn id 只进 `TraceEvent.origin`。
 
 resume = 新 Attempt（`trigger=Resume`，`parent_attempt_id` 指向旧 Attempt），`retry_count` 不变，`resume_count+1`。旧 Attempt 只读，唯一例外是追加**唯一一次**终态 closer：
 
@@ -185,7 +185,7 @@ lease 过期只标 interrupted，不产生删除权；每次写/merge/cleanup �
 
 ### P11 工作区合同
 
-M1 core 不做 WorkspaceSnapshot/restore/rewind。可持续合同是：OrsiOwned + Empty/Copy/GitWorktree，禁止 in_place；写入 temp+fsync+rename；step 边界记录 workspace manifest digest 与 before/after hash；identity 由 root 外 marker + dev/ino + lease 证明；mismatch 写 `workspace/lost` 并 quarantine/新 workspace；cleanup 必须 `lease_released+no active attempt+marker match+commit/snapshot`，未知残留只报告。不得声称 partial-write 回滚或 workspace 字节恢复。
+M1 core 不做 WorkspaceSnapshot/restore/rewind。可持续合同是：RsiOwned + Empty/Copy/GitWorktree，禁止 in_place；写入 temp+fsync+rename；step 边界记录 workspace manifest digest 与 before/after hash；identity 由 root 外 marker + dev/ino + lease 证明；mismatch 写 `workspace/lost` 并 quarantine/新 workspace；cleanup 必须 `lease_released+no active attempt+marker match+commit/snapshot`，未知残留只报告。不得声称 partial-write 回滚或 workspace 字节恢复。
 
 ### P12 版本与显式不承诺
 
@@ -195,7 +195,7 @@ M1 core 不做 WorkspaceSnapshot/restore/rewind。可持续合同是：OrsiOwned
 
 Claims matrix：
 
-| 能力 | ORSI-owned `[R]` | Host observe-only `[O]` | 都不能 |
+| 能力 | RSI-owned `[R]` | Host observe-only `[O]` | 都不能 |
 |---|---|---|---|
 | 压缩 | 删除/保留 P0、digest 校验、rehydration、拒绝无 P0 派发 | 检测 boundary、取证、advisory rehydration、`not_observable` | 拦截宿主压缩、控制宿主上下文组装 |
 | 副作用 | intent/receipt 强制、key 去重、reconcile、duplicate 检测 | 从 transcript 推断调用存在、核验 approval 证据 | 证明宿主 native effect、exactly-once |
@@ -259,7 +259,7 @@ P0 digest equality 只证明结构保留，不证明模型行为保留。必须�
 
 Intent 字段：`call_id`、`run_id`、`call_key`、`idempotency_key`、`request_digest`、`effect_class(read_only|idempotent|effectful|external_send|credential_use)`、`replay_policy(safe|unsafe|never)`、`lease_id`、`approval_ref`、`before_hash`。
 
-**Idempotency key 不绑定 attempt、step_id 或 plan revision。** 建议 `sha256('orsi.tool.v1' || run_id || call_key || request_digest)`；`call_key` 来自 Plan/输入且跨 attempt、跨 revision 稳定。若 Plan revision 会改变 `step_id`，不能让 key 随 `step_id` 漂移，否则同一外部副作用会以新 key 再派发。补测试：plan revision 前后，已派发 effect 的 key 不变。同 key 同 digest 返回原 receipt；不同 digest 返回 `IdempotencyConflict`，绝不覆盖。
+**Idempotency key 不绑定 attempt、step_id 或 plan revision。** 建议 `sha256('rsi.tool.v1' || run_id || call_key || request_digest)`；`call_key` 来自 Plan/输入且跨 attempt、跨 revision 稳定。若 Plan revision 会改变 `step_id`，不能让 key 随 `step_id` 漂移，否则同一外部副作用会以新 key 再派发。补测试：plan revision 前后，已派发 effect 的 key 不变。同 key 同 digest 返回原 receipt；不同 digest 返回 `IdempotencyConflict`，绝不覆盖。
 
 ### 7.2 Receipt、未知与 effect_class 保证
 
@@ -272,7 +272,7 @@ Receipt：`status`、`exit_code`、`stdout_ref`、`stderr_ref`、`artifact_refs`
 | `effectful` | at-least-once + 幂等键 + receipt | 无 receipt 只 result_unknown；不自动重试；显式 reconcile |
 | `external_send` | 禁止自动重派 | 需要外部 receipt 或人工确认；result_unknown 保持 blocked |
 | `credential_use` | 禁止自动重派 | 需要人工/安全复核；result_unknown 保持 blocked |
-| host-native | 无保证，只能 observe | 不承诺拦截、不承诺回执、不写 ORSI receipt |
+| host-native | 无保证，只能 observe | 不承诺拦截、不承诺回执、不写 RSI receipt |
 
 删除全局「at-least-once」措辞；上述是 per-class guarantee。
 
@@ -285,7 +285,7 @@ Receipt：`status`、`exit_code`、`stdout_ref`、`stderr_ref`、`artifact_refs`
 - `PartiallyApplied`：保持 block，要求人工；不得自动补偿。
 - `Indeterminate`：保持 block，禁止自动补偿。
 
-自动只读探测只能产生 evidence，不能签 `NotApplied`、`AlreadyApplied` 或 `PartiallyApplied`；只有 operator/human 可签。补状态机全边与「reconcile 前禁止重派」测试。参考实现没有这个状态机，这是 ORSI 的候选增量。
+自动只读探测只能产生 evidence，不能签 `NotApplied`、`AlreadyApplied` 或 `PartiallyApplied`；只有 operator/human 可签。补状态机全边与「reconcile 前禁止重派」测试。参考实现没有这个状态机，这是 RSI 的候选增量。
 
 ### 7.4 重复检测、进程与工作区
 
@@ -388,7 +388,7 @@ M1.x-R 的恢复结构 gate 使用 deterministic fixture 场景：固定任务�
 
 停止规则：≥18/20 到终态、0 重复副作用、0 静默 false-complete、0 不可恢复损坏、0 终态后 open reservation 才算 M1.x-R 通过；任何一项失败按 kill criterion 记录，不用 fixture 或重试次数掩盖；host boundary 不可检测即 gate 失败，claims 降为 `not_observable`。
 
-## 9. ORSI 映射与里程碑
+## 9. RSI 映射与里程碑
 
 边界必须写死，避免 M1.x-R 变成第二个 M2 或把 RSI 塞进 runtime。
 
@@ -422,7 +422,7 @@ M1 规格规定任何新增项必须先写 scope-change note、owner、预算、
 
 ### 9.4 Claims matrix
 
-- ORSI-owned runtime 可以声称：P0 丢失拦截、intent/receipt 强制、lease fencing、orphan 进程组 kill、缺 P0/receipt/lease/budget 时拒绝 dispatch、workspace hash 不符拒绝写。
+- RSI-owned runtime 可以声称：P0 丢失拦截、intent/receipt 强制、lease fencing、orphan 进程组 kill、缺 P0/receipt/lease/budget 时拒绝 dispatch、workspace hash 不符拒绝写。
 - Host observe-only 只能声称：检测 compact boundary/host 事件、取证、事后 advisory rehydration、核验 approval 证据；不能声称预防、不能证明宿主 native effect、不能恢复宿主进程、不能控制宿主上下文组装、不能替宿主决定审批。
 - 所有模式都不能承诺：exactly-once、模型隐藏状态/缓存恢复、PTY/fd 恢复、workspace 字节回滚、20 条任务的统计显著、BYOA 下拦截宿主压缩。
 - Scope guard：M1.x-R 不新增多智能体、模型训练/微调、daemon、Verified sandbox、Bundle/InstallLedger、跨宿主分发；M2 不把 M2x 的 Grant 消费/Verified sandbox 计入退出；M3 不拥有 Incident。
@@ -431,7 +431,7 @@ M1 规格规定任何新增项必须先写 scope-change note、owner、预算、
 
 ### 10.1 避免
 
-- 不要把更强压缩器或通用 resume 当护城河：宿主已内建 auto-compact/resume，ORSI 只做合同、provenance、回执与跨宿主证据。
+- 不要把更强压缩器或通用 resume 当护城河：宿主已内建 auto-compact/resume，RSI 只做合同、provenance、回执与跨宿主证据。
 - 不要用最后一条消息的角色推断完成；完成只由 `attempt/finished` + `step/transitioned` + acceptance 证明。
 - 不要把 interrupted 记成 failed，也不要把 result_unknown 记成失败；三者是执行事实、结果事实、失败事实。
 - 不要在 call 级分类前写 `step/requeued`；有 effectful intent 无 receipt 时只能 result_unknown + reconcile。
@@ -446,7 +446,7 @@ M1 规格规定任何新增项必须先写 scope-change note、owner、预算、
 - 不要恢复 OS 进程/PTY/fd 或声称 workspace 字节回滚；M1 的 StepCheckpoint 没有 workspace snapshot。
 - 不要在 lease 过期时删除 workspace；lease 过期只标 Attempt interrupted，不产生删除权。
 - 不要继承宿主默认 allow（bypassPermissions、AskForApproval::Never）；approval 是能力，不是默认，且不在 M1.5。
-- 不要把 parse_errors、坏行、compact boundary 前字节跳过只当日志；F7a ORSI 事件日志与 F7b 宿主 transcript 必须分开，bad line 进入 resume 决策并暴露 capture_completeness。
+- 不要把 parse_errors、坏行、compact boundary 前字节跳过只当日志；F7a RSI 事件日志与 F7b 宿主 transcript 必须分开，bad line 进入 resume 决策并暴露 capture_completeness。
 - 不要把 P0 digest equality 当行为保留证明；结构检查与 seeded-fact 行为检查必须分开。
 - 不要用 20 条任务或 10 条 gate 证明统计显著；20 条只作方向性，34pp 只在 n=10，gate=5 约 58pp。
 - 不要把 M1.x-R 的 20 条池与 M2 的 10 条池混用；6/10/4 不得写进 M2 主比较。
@@ -478,7 +478,7 @@ M1 规格规定任何新增项必须先写 scope-change note、owner、预算、
 
 ### 10.3 证据缺口
 
-- not-found：`packages/orsi-runtime` 不存在；M1 只有 draft spec，所有协议候选均未实现。
+- not-found：`crates/rsi-runtime` 不存在；M1 只有 draft spec，所有协议候选均未实现。
 - not-found：没有 FailPoint/kill -9 harness、40 次崩溃矩阵、20 条任务与任何运行结果。
 - not-found：四宿主都没有量化 constraint-retention/compaction-loss 的基准或回放实验；没有 retained-recall 指标。
 - not-found：Claude 官方 2.1.311 源码/文档缺失；只有 `999.0.0-restored` 还原源码，assistant/system/result 无 timestamp，tool pairing 只能推导；无 live boundary 观测。
@@ -494,7 +494,7 @@ M1 规格规定任何新增项必须先写 scope-change note、owner、预算、
 - correction：pi 非空但无效 session 文件会抛错（`session-manager.ts:1036-1040`）；只有空文件才初始化；不要把「无效 header 当空」当失败证据。
 - not-found：任何参考实现的 reconcile 决策状态机与 exactly-once 证据；DSH 只有 `TOOL_NOT_STARTED`/`TOOL_OUTCOME_UNKNOWN` 两个码。
 - not-found：宿主 golden fixture、FillRate、tool pairing 100%、approval observe 的实测；M1.x-H 未运行。
-- not-found：ORSI 的 ApprovalGrant/PolicyDecision/SecretBroker/Verified sandbox 实现；M1 只有 plan 本地批准与 TaskPolicy。
+- not-found：RSI 的 ApprovalGrant/PolicyDecision/SecretBroker/Verified sandbox 实现；M1 只有 plan 本地批准与 TaskPolicy。
 - not-found：M0 的 161 项已于 2026-11-05 用 `~/.cargo/bin/cargo test --workspace --offline` 复跑通过；没有 CI 产物与硬件 digest；M1 的性能、迁移与崩溃断言仍未执行。
 - not-found：跨项目没有 host-level 压缩后约束保留的对照实验；也没有 20 条长任务的 pilot。
 - inference：四宿主的「不恢复进程」是缺席证据，不证明上游没有隐藏实现；Codex resume profile-match 的更强说法也未被代码支持。
@@ -503,7 +503,7 @@ M1 规格规定任何新增项必须先写 scope-change note、owner、预算、
 
 | 结论或事实 | 主要来源 | 证据等级 |
 |---|---|---|
-| Claude session/transcript、compact boundary、resume 链与一致性 delta | `参考项目/claude-code-999.0.0-restored/src/utils/sessionStorage.ts:198-205,1026-1042,2069-2094,2224-2242`；`sessionStoragePortable.ts:480,717-793` | reference-code-confirmed |
+| Claude session/transcript、compact boundary、resume 链与一致性 delta | `references/claude-code-999.0.0-restored/src/utils/sessionStorage.ts:198-205,1026-1042,2069-2094,2224-2242`；`sessionStoragePortable.ts:480,717-793` | reference-code-confirmed |
 | Claude 压缩顺序、9 段摘要、5 文件/50k 恢复、不重注 skill_listing | `src/services/compact/compact.ts:134-180,1294`；`src/services/compact/postCompactCleanup.ts:31-76` | reference-code-confirmed |
 | Claude 中断检测、未解析 tool_use 过滤、合成 continue | `src/utils/conversationRecovery.ts:186-252,272-360` | reference-code-confirmed |
 | Claude file history、resume 恢复 worktree/todos/agent setting | `src/utils/fileHistory.ts:31-54,198-282,347-394,922-960`；`src/utils/sessionRestore.ts:409-551` | reference-code-confirmed |
@@ -521,28 +521,28 @@ M1 规格规定任何新增项必须先写 scope-change note、owner、预算、
 | pi session 树、CompactionEntry、header 校验 | `pi-1.1.0/packages/coding-agent/src/core/session-manager.ts:43-50,91-104,386-411,627-671,1036-1040` | reference-code-confirmed |
 | pi 压缩触发、cut point、split turn、2000 字符截断 | `packages/coding-agent/src/core/compaction/compaction.ts:120-135,394-501,780-1032`；`docs/compaction.md:31-47,83,104-136,161-220,290` | reference-code-confirmed + doc-confirmed |
 | pi durable commit-before-show、requestId、replay safe/unsafe | `packages/durable/README.md:5,80-84,113-124,168,274,304,336-366,502`；`durable/src/harness/tool.ts:60-115` | doc-confirmed + reference-code-confirmed |
-| ORSI M1 分桶、非目标、范围变更规则 | `.agents/plans/2026-11-03-m1-runtime-implementation.md:20-44`，范围变更 `46-53` | ORSI plan |
-| ORSI M1 数据流、Attempt、checkpoint、budget/lease、Context P0/P1、Tool intent/receipt、Workspace | 同文件 `83-93,127-139,149-190,208-222,224-247,267-281,300-304,427-431,443-456,527-539` | ORSI plan |
-| ORSI M2 observe-only、Host Adapter、approval、10 条池 | `.agents/plans/2026-11-04-m2-host-eval-implementation.md:9-35,182-232,252-262,502-540` | ORSI plan |
-| ORSI M3 与 M2 边界 | `.agents/plans/2026-11-04-m3-rsi-loop-implementation.md:9-48` | ORSI plan |
-| 宿主默认 allow、approval 语义 | `.agents/research/2026-11-02-control-plane-surfaces.md:52,71,193` | ORSI 研究 |
-| replay 分层、exactly-once 上限、外部 receipt 缺口 | `.agents/research/2026-11-02-recording-replay-determinism.md:53,93,165,198` | ORSI 研究 |
-| EventLogSnapshot/ProjectionCheckpoint、PITR | `.agents/research/2026-11-02-storage-durability-lifecycle.md:58-64,101-126` | ORSI 研究 |
-| Workspace marker/lease/cleanup | `.agents/research/2026-11-02-workspace-artifact-handoff.md:96-110,130-132,163-164` | ORSI 研究 |
-| 长任务痛点、observe-only、20 条 gate | `.agents/research/2026-11-03-orsi-opportunity-map.md:49,63,70,108-114,148-153` | ORSI 研究 |
-| 评测 20 条 6/10/4、TaskCard、gate 统计口径 | `.agents/research/2026-11-03-evaluation-benchmark-design.md:134-146,160-166,218-226` | ORSI 研究 |
-| 失败词表、fault_domain、owner×cause×flags | `.agents/research/2026-11-03-rsi-diagnosis-attribution.md:83-85` | ORSI 研究 |
+| RSI M1 分桶、非目标、范围变更规则 | `.agents/plans/2026-11-03-m1-runtime-implementation.md:20-44`，范围变更 `46-53` | RSI plan |
+| RSI M1 数据流、Attempt、checkpoint、budget/lease、Context P0/P1、Tool intent/receipt、Workspace | 同文件 `83-93,127-139,149-190,208-222,224-247,267-281,300-304,427-431,443-456,527-539` | RSI plan |
+| RSI M2 observe-only、Host Adapter、approval、10 条池 | `.agents/plans/2026-11-04-m2-host-eval-implementation.md:9-35,182-232,252-262,502-540` | RSI plan |
+| RSI M3 与 M2 边界 | `.agents/plans/2026-11-04-m3-rsi-loop-implementation.md:9-48` | RSI plan |
+| 宿主默认 allow、approval 语义 | `.agents/research/2026-11-02-control-plane-surfaces.md:52,71,193` | RSI 研究 |
+| replay 分层、exactly-once 上限、外部 receipt 缺口 | `.agents/research/2026-11-02-recording-replay-determinism.md:53,93,165,198` | RSI 研究 |
+| EventLogSnapshot/ProjectionCheckpoint、PITR | `.agents/research/2026-11-02-storage-durability-lifecycle.md:58-64,101-126` | RSI 研究 |
+| Workspace marker/lease/cleanup | `.agents/research/2026-11-02-workspace-artifact-handoff.md:96-110,130-132,163-164` | RSI 研究 |
+| 长任务痛点、observe-only、20 条 gate | `.agents/research/2026-11-03-rsi-opportunity-map.md:49,63,70,108-114,148-153` | RSI 研究 |
+| 评测 20 条 6/10/4、TaskCard、gate 统计口径 | `.agents/research/2026-11-03-evaluation-benchmark-design.md:134-146,160-166,218-226` | RSI 研究 |
+| 失败词表、fault_domain、owner×cause×flags | `.agents/research/2026-11-03-rsi-diagnosis-attribution.md:83-85` | RSI 研究 |
 | M0 单事务 append、hash 链、CAS、只读 doctor | `.agents/notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md:13-17` | code-confirmed |
-| 三层锁、独立续租、终态 fencing、孤儿 reserve | `.agents/research/2026-11-01-kernel-scheduler-control-plane.md:122-128,150,183` | ORSI 研究 |
+| 三层锁、独立续租、终态 fencing、孤儿 reserve | `.agents/research/2026-11-01-kernel-scheduler-control-plane.md:122-128,150,183` | RSI 研究 |
 | SQLite WAL 与损坏边界 | [sqlite.org/wal.html](https://www.sqlite.org/wal.html)、[sqlite.org/howtocorrupt.html](https://www.sqlite.org/howtocorrupt.html) | doc-external |
 
 ## 12. 适用边界
 
 - 本文是调研与候选协议，不是实现；所有对象、事件、阈值、failpoint 与指标都是候选，落地前需 ADR 与 M1 规格修订。
 - 四宿主是静态源码阅读，未运行、未安装、未注入故障；`999.0.0-restored` 不是官方 2.1.311，不能当 live conformance 证据。
-- M1 只有 draft spec，`orsi-runtime` 不存在；M0 的 161 项已于 2026-11-05 复跑通过，但 M1 的性能、迁移与崩溃断言仍未执行。
+- M1 只有 draft spec，`rsi-runtime` 不存在；M0 的 161 项已于 2026-11-05 复跑通过，但 M1 的性能、迁移与崩溃断言仍未执行。
 - 没有 FailPoint harness、20 条任务、live provider 或压缩后 retained-recall 实验；本文的评测数字与运行数都是计划，不是结果。
 - 不承诺拦截宿主压缩、exactly-once、模型内部状态恢复、OS 进程/PTY/fd 恢复、workspace 字节回滚或跨宿主残留证明。
 - 20 条任务只作方向性；不写 p 值、不写统计显著、不写 20-30pp 效应；M2 的 10 条池与 M1.x-R 的 20 条池独立。
 - 本文不改变 M1/M2/M3 的已冻结范围；M1.5 的恢复正确性、M1.x-R 的压缩护栏与 M2/M2x 的分界以各自规格与 ADR 为准。
-- 参考项目只读；许可证与版本见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 参考项目只读；许可证与版本见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

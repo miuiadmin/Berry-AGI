@@ -1,20 +1,20 @@
-# RSI 递归之桥评估：可验证性预算与 ORSI 的递归度边界
+# RSI 递归之桥评估：可验证性预算与 RSI 的递归度边界
 
 Type: survey
 Status: current
 Updated: 2026-11-08
 
-一句话说明：评估吕明《「RSI」递归之桥的第一性原理、机制谱系与工程边界》的框架与证据，回答哪些可直接用于 ORSI、哪些只是类比，以及 ORSI 当前处在哪个递归度。
+一句话说明：评估吕明《「RSI」递归之桥的第一性原理、机制谱系与工程边界》的框架与证据，回答哪些可直接用于 RSI、哪些只是类比，以及 RSI 当前处在哪个递归度。
 
 ## 结论
 
 文章是一份机制导向的概念报告，不是控制实验：它自己写明没有控制实验、没有大规模复现、没有统一评测协议，引用的性能数字来自原作者在特定条件下的报告。它的价值在框架，不在证明。
 
-最有用的三个概念是：三种自我改进形态与递归度 `d`；DNN 的四座桥与 RSI 的四重断桥；可验证性预算与影响半径的匹配规则。三者都能直接转成 ORSI 的设计检查项，而不需要接受文章的全部论断。
+最有用的三个概念是：三种自我改进形态与递归度 `d`；DNN 的四座桥与 RSI 的四重断桥；可验证性预算与影响半径的匹配规则。三者都能直接转成 RSI 的设计检查项，而不需要接受文章的全部论断。
 
-最需要警惕的三点：`d` 是风险预算，不是能力分数；文章的 E0-E4 证据阶梯与 ORSI 诊断已有的 E0-E4 同名不同义；文章依赖的 Harness 级综述未在 arXiv 检索到，按灰色文献处理，其「111 篇、绝大多数 d=0」统计不能当独立证据。
+最需要警惕的三点：`d` 是风险预算，不是能力分数；文章的 E0-E4 证据阶梯与 RSI 诊断已有的 E0-E4 同名不同义；文章依赖的 Harness 级综述未在 arXiv 检索到，按灰色文献处理，其「111 篇、绝大多数 d=0」统计不能当独立证据。
 
-按文章定义，ORSI M3 的默认任务资产循环是 `d=0` 的有界自我改进，不是 `d≥1` 的递归自我改进：M3 可以改任务资产，但 EvalContract、VerifierSpec、JudgeSpec、Gate 与 ApprovalGrant 都在循环外。但 M3 有一条隐藏的 `d=1` 通道：诊断研究把诊断策略本身（symptom 词表、诊断 prompt、gold、judge 绑定与阈值）也当作可编辑资产；如果 M3 允许 Proposal 改这些，它就在改「产生下一次诊断/提案」的机制，递归度不再是 0。M4 只要 HandoffAcceptance 与验证器仍固定，也仍是 `d=0`。ORSI 可以把 RSI 作为项目目标与品牌，但 M3 的工程声明应写「bounded self-improvement」，不能写「recursive self-improvement」；诊断策略这条通道必须显式分类与加门。
+按文章定义，RSI M3 的默认任务资产循环是 `d=0` 的有界自我改进，不是 `d≥1` 的递归自我改进：M3 可以改任务资产，但 EvalContract、VerifierSpec、JudgeSpec、Gate 与 ApprovalGrant 都在循环外。但 M3 有一条隐藏的 `d=1` 通道：诊断研究把诊断策略本身（symptom 词表、诊断 prompt、gold、judge 绑定与阈值）也当作可编辑资产；如果 M3 允许 Proposal 改这些，它就在改「产生下一次诊断/提案」的机制，递归度不再是 0。M4 只要 HandoffAcceptance 与验证器仍固定，也仍是 `d=0`。RSI 可以把 RSI 作为项目目标与品牌，但 M3 的工程声明应写「bounded self-improvement」，不能写「recursive self-improvement」；诊断策略这条通道必须显式分类与加门。
 
 建议的最小增量是五项：给 Proposal/Gate 加 `recursion_degree`；给 GatePre 加 `impact_radius` 与 `verification_budget` 的硬规则；给 EffectClaim 加 `claim_grade C0-C4`；把 `anchor_set` 定义为现有 sealed/confirmation 的复用而不是新池；把「诊断性改动」作为 M3.x 离线实验，不进入 M3.0。
 
@@ -22,7 +22,7 @@ Updated: 2026-11-08
 
 文章标题为《「RSI」递归之桥的第一性原理、机制谱系与工程边界》，作者吕明，公众号「塔罗烩」，发布于 2026-10-24 13:08，正文约 3.1 万字。文章自述受 PrismShadow 团队的 RSI 综述启发，目标是解释「DNN 为什么能训练、Agent/Harness 自改进时这套结构还剩下多少」，并把 2026 年几份 RSI 综述、代表性方法与作者在客户现场的观察整理成「桥—断桥—修桥」的线索。
 
-文章的结构是十五条：引言、RSI 三动作三形态一递归度、DNN 四座桥、RSI 四重失效、显性反馈、十一件借来的工具、九个设计维度、四阶递归、递归治理、造题、证据、自欺与坍缩、八个开放问题、边界与局限、结论。本文不逐节复述，只抽取对 ORSI 有决策价值的部分。
+文章的结构是十五条：引言、RSI 三动作三形态一递归度、DNN 四座桥、RSI 四重失效、显性反馈、十一件借来的工具、九个设计维度、四阶递归、递归治理、造题、证据、自欺与坍缩、八个开放问题、边界与局限、结论。本文不逐节复述，只抽取对 RSI 有决策价值的部分。
 
 证据审计如下。`核验` 指本文实际读取了 arXiv 摘要或全文；`灰色` 指未找到可核验的一手来源；`作者转述` 指文章给出数字但本文未复算。
 
@@ -62,38 +62,38 @@ Updated: 2026-11-08
 
 文章把一轮改进写成 `U(At; D) = R(At, (F ∘ P)(At))`：`P` 生成候选改动，`F` 打分或写评语，`R` 决定保留或丢弃，`D` 是九个设计维度的取值。三个函数可以各自换材质：`P` 可以是语言模型写 diff，也可以是进化采样；`F` 可以是测试，也可以是 judge；`R` 可以是硬门，也可以是统计检验。
 
-对 ORSI 的直接映射是：`P` 对应 Proposal/AssetRevision，`F` 对应 EvalReport/Verifier/Judge，`R` 对应 GateDecision/ApprovalGrant。ORSI 的结构已经覆盖这个回路；文章补的是「三个函数的材质必须与影响半径匹配」这一层。
+对 RSI 的直接映射是：`P` 对应 Proposal/AssetRevision，`F` 对应 EvalReport/Verifier/Judge，`R` 对应 GateDecision/ApprovalGrant。RSI 的结构已经覆盖这个回路；文章补的是「三个函数的材质必须与影响半径匹配」这一层。
 
 ### 四座桥与四重失效
 
 文章把 DNN 的可训练性拆成四座桥：结构桥（计算图给定，负责归因）、传导桥（局部可微与链式法则，负责传导）、分布桥（i.i.d. 数据，负责泛化）、时间桥（BPTT，负责信用分配）。RSI 把这四座桥都拆掉：拓扑本身成了优化变量；离散编辑没有导数；任务分布是被构造的；延迟归因没有 BPTT。
 
-| 桥 | DNN 形态 | RSI 的断法 | ORSI 的现状 |
+| 桥 | DNN 形态 | RSI 的断法 | RSI 的现状 |
 |---|---|---|---|
 | 结构桥 | 计算图 | 拓扑与接口成为优化变量，归因变成语义搜索 | 事件信封、typed capability、Plan/Step 提供部分结构；Agent 之间的自然语言边界仍不可归因 |
 | 传导桥 | 链式法则 | 离散编辑没有局部导数，只有语义建议 | TraceEvent、first_deviation_seq、单变量消融提供经验传导；没有可复用的「文本雅可比」 |
 | 分布桥 | i.i.d. 数据 | 任务分布被系统自己构造，验证集有偏且会被污染 | EvalContract、SplitManifest、sealed/confirmation 已覆盖大半；长尾与分布漂移仍靠人工 |
 | 时间桥 | BPTT | 改动的影响延迟多轮出现，接受准则只看本轮 | 事件日志、Replay、Monitor 提供时间证据；没有延迟信用定价 |
 
-文章的三个现实不确定性——语义模糊、真值不确定、特征稀疏——分别对应结构桥、传导桥、分布桥的断裂。这个映射是文章的概念贡献，不是实测结论；但它对 ORSI 的诊断分类有直接启发。
+文章的三个现实不确定性——语义模糊、真值不确定、特征稀疏——分别对应结构桥、传导桥、分布桥的断裂。这个映射是文章的概念贡献，不是实测结论；但它对 RSI 的诊断分类有直接启发。
 
 ### 可验证性预算
 
 文章提出「可验证性预算」：单位改动能够投入的、独立的、可信的验证资源，由验证器强度、验证集覆盖与验证成本决定。核心规则是：一个改动的影响半径不能超过它的可验证性预算；超过了就是赌博。
 
-文章给出验证层级 V1-V6：形式化证明/类型检查、可执行测试/编译、环境观测/真实结果、人类评审、LLM-as-a-judge、内在自评。越往下覆盖越宽、信号越弱、越容易被伪造。这个层级与 ORSI 的 VerifierSpec/JudgeSpec/VQ 研究方向一致，但 ORSI 已有更细的仪器化字段，不需要新增一套 V1-V6 枚举；可以把它当作风险分级语言。
+文章给出验证层级 V1-V6：形式化证明/类型检查、可执行测试/编译、环境观测/真实结果、人类评审、LLM-as-a-judge、内在自评。越往下覆盖越宽、信号越弱、越容易被伪造。这个层级与 RSI 的 VerifierSpec/JudgeSpec/VQ 研究方向一致，但 RSI 已有更细的仪器化字段，不需要新增一套 V1-V6 枚举；可以把它当作风险分级语言。
 
 ### 治理矩阵与三条分离
 
 文章给出「影响半径 × 更新频率 × 最低验证」的治理矩阵：prompt/context 半径小、频率高、任务分数加小回放；memory 小到中；skill 中、批次级、hold-out 加回归；Harness code 大、版本级、编译加回归加影子回放；verifier/judge 最大、版本化、外部审计加人类授权。
 
-文章还给出三条分离：分权（提议者、执行者、验证者分离）、分时（快中慢元四层频率不同）、分数据（训练、验证、锚集、审计集分离）。这三条与 ORSI 的四权分离（Proposal/Gate/Attribution/EffectClaim）和 Gate/Apply 两次人类动作高度重合，属于「已被 ORSI 采纳的原则」，不是新增项。
+文章还给出三条分离：分权（提议者、执行者、验证者分离）、分时（快中慢元四层频率不同）、分数据（训练、验证、锚集、审计集分离）。这三条与 RSI 的四权分离（Proposal/Gate/Attribution/EffectClaim）和 Gate/Apply 两次人类动作高度重合，属于「已被 RSI 采纳的原则」，不是新增项。
 
 ### 证据阶梯
 
 文章提出 E0-E4：E0 demo 单例；E1 单轮基准增益；E2 匹配预算加保留率；E3 跨任务族迁移加独立验证；E4 改进速率的复利增长。文章自述目前多数工作停在 E1-E2，E4 尚未看到。
 
-这里有一个必须处理的命名冲突：ORSI 诊断研究已经用 E0-E4 表示 EvidenceRef 的证据等级（E0 无 locator、E1 单次观察、E2 独立复现、E3 已执行单变量干预、E4 干预加 rollback 或人工 gold）。两者同名不同义，不能混用。本文建议把文章的阶梯改名为 `claim_grade C0-C4`，只用于「系统级 RSI 声明」，不用于诊断证据。
+这里有一个必须处理的命名冲突：RSI 诊断研究已经用 E0-E4 表示 EvidenceRef 的证据等级（E0 无 locator、E1 单次观察、E2 独立复现、E3 已执行单变量干预、E4 干预加 rollback 或人工 gold）。两者同名不同义，不能混用。本文建议把文章的阶梯改名为 `claim_grade C0-C4`，只用于「系统级 RSI 声明」，不用于诊断证据。
 
 ## 证据审计
 
@@ -103,11 +103,11 @@ Updated: 2026-11-08
 
 需要打折扣的地方有四处。第一，Harness 级综述未在 arXiv 检索到，文章关于「111 篇、绝大多数 d=0」的统计无法独立核验；`d` 的分类因此应视为作者与灰色报告的联合构造，不是领域共识。第二，「选择比生成更重要」是文章的核心判断，但它的证据主要是 HGM/SIFT 的搜索效率与作者的项目观察，没有固定生成器、只变接受准则的对照实验。第三，「可验证性预算」没有单位、没有估计方法、没有校准数据；它目前是一句工程箴言，不是可计算的预算。第四，「能力—可验证性剪刀差」被文章自己标为工作假设，不能当趋势定律。
 
-文章内部也有一个张力：它一边说 `d≥1` 稀少、E4 证据缺失，一边用 `d` 作为分类主轴。两者并不矛盾，但读者容易把「递归度高」误读成「能力更强」。文章已经提醒「d 是风险预算」，本文建议 ORSI 在采用时把这句话写进字段定义，而不是只写在正文。
+文章内部也有一个张力：它一边说 `d≥1` 稀少、E4 证据缺失，一边用 `d` 作为分类主轴。两者并不矛盾，但读者容易把「递归度高」误读成「能力更强」。文章已经提醒「d 是风险预算」，本文建议 RSI 在采用时把这句话写进字段定义，而不是只写在正文。
 
-## 与 ORSI 的对照
+## 与 RSI 的对照
 
-| 文章概念 | ORSI 现有承载 | 判定 |
+| 文章概念 | RSI 现有承载 | 判定 |
 |---|---|---|
 | 三种形态与 `d` | 无字段；M3 只有 Proposal/Asset 类型 | 缺口：需要 `recursion_degree` |
 | `U=R∘(F∘P)` | M3 的 Observe→Diagnose→Propose→Evaluate→Attribute→Gate→Apply→Monitor→Consolidate→Rollback | 结构已覆盖 |
@@ -124,19 +124,19 @@ Updated: 2026-11-08
 | 延迟信用 | Gate 只看本轮 effect；Monitor 只看窗口 | 缺口：诊断性改动没有合法路径 |
 | 分权/分时/分数据 | 四权分离、Gate/Apply 两次动作、五分区 | 已覆盖 |
 
-对照的结论是：ORSI 不需要重写 M3 的闭环，也不需要引入第二套 Eval/Gate。需要补的是四个「声明层」字段和一个「实验路径」：递归度、影响半径与验证预算、系统级 claim grade、anchor set 的统一定义；诊断性改动先做离线实验。
+对照的结论是：RSI 不需要重写 M3 的闭环，也不需要引入第二套 Eval/Gate。需要补的是四个「声明层」字段和一个「实验路径」：递归度、影响半径与验证预算、系统级 claim grade、anchor set 的统一定义；诊断性改动先做离线实验。
 
-## ORSI 的递归度定位
+## RSI 的递归度定位
 
 按文章定义，M3 的默认任务资产循环是 `d=0`。M3 可以改 prompt、context、memory、skill、workflow、tool config 与 runtime policy；这些改动会影响任务执行，但 EvalContract、VerifierSpec、JudgeSpec、GateDecision、ApprovalGrant 都在循环外，判定权没有进入可编辑集合。M3 的 `TOOL_CONFIG`/`RuntimePolicy` 变更仍受 L3 人工门与固定 EvalContract 约束；它们是否构成 `d=1`，取决于是否改变未来 Proposal 的生成/选择机制，而不是取决于资产名字。
 
 隐藏通道在诊断策略。[RSI 诊断研究](2026-11-03-rsi-diagnosis-attribution.md) 把 symptom 词表、诊断规则、诊断 prompt、gold 集、judge 绑定与阈值都定义为可版本化的资产，并让它们走与 Skill/Prompt 相同的 Apply/Monitor/Rollback 路径。如果 M3 允许 Proposal 修改这些，它就在改「产生下一次诊断与提案」的机制，按文章定义是 `d=1` 或半递归，而不是 `d=0`。M3 规格当前没有把这个通道单独标出来，也没有为它定义外部锚与人类元层授权；这是必须补的口径，不是文字问题。
 
-`d=1` 需要改动「产生/选择改动」的机制本身：diagnoser 的策略、proposer 的生成规则、budget/selection policy、或者 Gate 的接受准则。ORSI M3 当前没有把这些全部作为可编辑资产；如果未来允许，必须同时引入外部锚、独立验证与人类元层授权，否则就是把判定权交给被判定者。
+`d=1` 需要改动「产生/选择改动」的机制本身：diagnoser 的策略、proposer 的生成规则、budget/selection policy、或者 Gate 的接受准则。RSI M3 当前没有把这些全部作为可编辑资产；如果未来允许，必须同时引入外部锚、独立验证与人类元层授权，否则就是把判定权交给被判定者。
 
 `d=2` 需要改动 verifier/judge/eval contract/Gate policy。M3 把 EvalContract、VerifierSpec、JudgeSpec 与 Gate policy 冻结在循环外，Proposal 不能改它们；这类改动应作为独立轨道，不进入 M3。M4 只要 HandoffAcceptance 与验证器仍固定，也仍是 `d=0`；如果 M4 允许 Agent 改 handoff 验收规则，则进入 `d=1`，需要单独 ADR。
 
-这个定位有一个直接后果：ORSI 的 README 与 M3 规格可以继续把 RSI 作为项目目标，但工程声明要分层。M3 应写「bounded self-improvement」或「RSI d0 loop」；诊断策略通道一旦开放，M3 就是半递归，必须按 `d=1` 管制。`d≥1` 的全循环是后续轨道的目标，不能拿 M3 的 fixture 或单条真实任务去声称。品牌不等于证据。
+这个定位有一个直接后果：RSI 的 README 与 M3 规格可以继续把 RSI 作为项目目标，但工程声明要分层。M3 应写「bounded self-improvement」或「RSI d0 loop」；诊断策略通道一旦开放，M3 就是半递归，必须按 `d=1` 管制。`d≥1` 的全循环是后续轨道的目标，不能拿 M3 的 fixture 或单条真实任务去声称。品牌不等于证据。
 
 ## 建议的工程增量
 
@@ -181,11 +181,11 @@ Updated: 2026-11-08
 ## 不建议采纳
 
 - 不要把 `d` 当能力分数或排行榜指标；它只回答「判定权是否进入循环」，不回答「系统有多强」。
-- 不要把文章的 E0-E4 直接搬进 ORSI；ORSI 诊断已有 E0-E4，系统级声明用 `claim_grade C0-C4`。
+- 不要把文章的 E0-E4 直接搬进 RSI；RSI 诊断已有 E0-E4，系统级声明用 `claim_grade C0-C4`。
 - 不要新建第二套 anchor/gate/eval；sealed/confirmation 已经是 anchor，缺的是命名与覆盖度。
 - 不要在 M3 声称 C3/C4 或「复利」；M3 的证据最多到 C2。
 - 不要把 HGM/SIFT/DGM 的数字当独立证据；它们是原作者报告，且没有匹配预算。
-- 不要把「选择比生成更重要」写成因果定律；它是设计优先级，ORSI 应把它转成 Gate-first 的资源分配，而不是论文结论。
+- 不要把「选择比生成更重要」写成因果定律；它是设计优先级，RSI 应把它转成 Gate-first 的资源分配，而不是论文结论。
 - 不要因为文章说 `d≥1` 危险就完全禁止；应把 `d1` 作为独立轨道，有外部锚与人类授权才开放。
 
 ## 开放问题
@@ -206,4 +206,4 @@ Updated: 2026-11-08
 - [长时程续跑与压缩](2026-11-05-long-horizon-continuation.md)
 - [记录与重放](2026-11-02-recording-replay-determinism.md)
 - [M3 本地 RSI 闭环实施规格](../plans/2026-11-04-m3-rsi-loop-implementation.md)
-- [ORSI 架构 v1](../plans/2026-11-01-orsi-architecture-v1.md)
+- [RSI 架构 v1](../plans/2026-11-01-rsi-architecture-v1.md)

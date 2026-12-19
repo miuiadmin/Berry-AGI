@@ -9,8 +9,8 @@ Status: implemented — 已按上游 curia-md 2.4.0 合并规范、检查器与�
 ## Decision
 
 - 用上游 2.4.0 的 `template` 替换 8 件纯模板载荷：`.agents/README.md`、`.agents/tools/check-docs.mjs`、`docs/README.md`、`.agents/archive/README.md`、`.agents/plans/README.md`、`.agents/skills/README.md`、`.agents/skills/prose-standard/SKILL.md`、`.agents/skills/write-doc/SKILL.md`。
-- 合并根 `AGENTS.md`：版本改为 2.4 并记录 `create-curia 2.4.0`；规则 2 增加「现行标准进 `docs/`（`Type: standard`，带 `Version:` 与 `Status:`）」；规则 9 改为先看 `Type:`，再区分 `docs/` 标准与自由知识；结构速览同步为「过程与过程产物」和「外部事实、现行标准与知识」。保留 ORSI 项目特有约束、桥与结构行。
-- 合并 `.agents/GLOSSARY.md`：采纳 2.4 的「10 类文档」「standard」「docs 自由知识」「契约版本」定义，更新两根、家、类型化文档、头块、取代链与现行态；保留 ORSI 项目术语与 2.3 的取代链、模块设计文档条目。
+- 合并根 `AGENTS.md`：版本改为 2.4 并记录 `create-curia 2.4.0`；规则 2 增加「现行标准进 `docs/`（`Type: standard`，带 `Version:` 与 `Status:`）」；规则 9 改为先看 `Type:`，再区分 `docs/` 标准与自由知识；结构速览同步为「过程与过程产物」和「外部事实、现行标准与知识」。保留 RSI 项目特有约束、桥与结构行。
+- 合并 `.agents/GLOSSARY.md`：采纳 2.4 的「10 类文档」「standard」「docs 自由知识」「契约版本」定义，更新两根、家、类型化文档、头块、取代链与现行态；保留 RSI 项目术语与 2.3 的取代链、模块设计文档条目。
 - 根 `README.md` 的 Curia 版本改为 2.4，`docs/` 描述与四句口诀补上现行标准；`THIRD_PARTY_NOTICES.md` 的 Curia 版本改为 2.4。
 - 不跑 `init` 直接覆盖工作区。先用 `node bin/init.mjs --diff --dir .` 做只读比对：24 件载荷中 14 件已一致、10 件上游已变、0 件未安装；8 件纯模板直接采纳，`AGENTS.md` 与 `GLOSSARY.md` 因含项目内容手工合并。
 - 不批量转换现有 `docs/` 文档；当前 `rg -l '^Type: standard$' docs/` 为 0，规则不回溯，下次实质修改时再按需补头块。
@@ -19,7 +19,7 @@ Status: implemented — 已按上游 curia-md 2.4.0 合并规范、检查器与�
 ## Alternatives considered
 
 - 停在 2.3.2：否决。2.4 的 `standard` 类型与 docs-only 检查模式是机械可判的；不升级会让「现行标准」没有合法落点，后续再迁移要改更多引用。
-- 整份替换 `.agents/GLOSSARY.md`：否决。上游提供的是种子表，会丢掉 ORSI、RSI、Harness、Adapter 等项目术语；只采纳 2.4 新增与变化的制度条目。
+- 整份替换 `.agents/GLOSSARY.md`：否决。上游提供的是种子表，会丢掉 RSI、RSI、Harness、Adapter 等项目术语；只采纳 2.4 新增与变化的制度条目。
 - 直接跑 `init`：否决。`init` 对已存在且内容不同的文件一律保留并列出，直接跑不会完成升级，只会留下 2.3/2.4 混合状态；`--diff` 加逐件合并才是确定路径。
 - 把现有 `docs/` 说明批量改成 `standard`：否决。当前 `docs/` 只有目录说明，不是需要版本的契约；批量转换会制造没有消费者的版本号。
 

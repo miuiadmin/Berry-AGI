@@ -10,7 +10,7 @@ Updated: 2026-11-17
 
 ### 0.1 范围
 
-复盘对象是 `/Users/80417957/Documents/code/orsi` 在 `e245eaa..HEAD` 之间的 RES-1 工作：两个提交（`83aaf45`、`9a4e2b9`），时间从 2026-11-14 11:53 到 2026-11-15 23:25（+0800），共 34 个文件、+23,384/−210 行。
+复盘对象是 `/Users/80417957/Documents/code/rsi` 在 `e245eaa..HEAD` 之间的 RES-1 工作：两个提交（`83aaf45`、`9a4e2b9`），时间从 2026-11-14 11:53 到 2026-11-15 23:25（+0800），共 34 个文件、+23,384/−210 行。
 
 范围包括四个只读命令（`--res1-plan`、`--res1-check`、`--res1-anchor-manifest`、`--res1-anchor-sim`）、`res1-claim-1` schema 与三份 fixture、163 条 golden vector、13 份 RES-1 相关 research、4 篇 notes、设计 v0.2，以及窗口内 19 个 workflow 的过程记录。
 
@@ -63,12 +63,12 @@ Updated: 2026-11-17
 | Research | 13 份，+3,553/−0 | `git diff --numstat -- .agents/research` |
 | Notes | 4 份，+170/−4 | `git diff --numstat -- .agents/notes` |
 | 设计 | 1 份，+77/−113；`Type: spec`、`Status: draft`、`Version: 0.2` | 设计头块 |
-| 源码 | 5 个文件，+5,789/−82；RES-1 四模块合计 9,558 行 | `git diff --numstat -- packages/orsi-eval-demo/src`、`wc -l` |
+| 源码 | 5 个文件，+5,789/−82；RES-1 四模块合计 9,558 行 | `git diff --numstat -- crates/rsi-eval-demo/src`、`wc -l` |
 | 工具 | 4 个只读命令：`--res1-plan`、`--res1-check`、`--res1-anchor-manifest`、`--res1-anchor-sim` | `main.rs` 入口与四模块 |
-| 测试 | 5 个 `.rs` 文件（过滤 3 份 fixture 后），+10,038/−1；全 `tests/` 目录 8 文件 +10,197/−1（含 fixture 159 行）；被改测试文件内 288 项，较基线净增 242 项（integration 228 + unit 14）；RES-1 合计 374 项 | `git diff --numstat -- packages/orsi-eval-demo/tests`、`rg '#\[test\]'`、基线 `e245eaa` 对照 |
+| 测试 | 5 个 `.rs` 文件（过滤 3 份 fixture 后），+10,038/−1；全 `tests/` 目录 8 文件 +10,197/−1（含 fixture 159 行）；被改测试文件内 288 项，较基线净增 242 项（integration 228 + unit 14）；RES-1 合计 374 项 | `git diff --numstat -- crates/rsi-eval-demo/tests`、`rg '#\[test\]'`、基线 `e245eaa` 对照 |
 | Schema | 1 份，3,423 行、80,381 字节、35 个 `$defs`、366 个属性声明 | `wc`、静态解析 |
-| Fixtures | 3 份，158 行 | `wc -l packages/orsi-eval-demo/tests/fixtures/*.json` |
-| Golden | 8 个表驱动测试、163 条 vector | `packages/orsi-eval-demo/tests/res1_golden.rs` 分节计数 |
+| Fixtures | 3 份，158 行 | `wc -l crates/rsi-eval-demo/tests/fixtures/*.json` |
+| Golden | 8 个表驱动测试、163 条 vector | `crates/rsi-eval-demo/tests/res1_golden.rs` 分节计数 |
 | Workflow | 19 个、146 个 agent 执行、22.85 agent-hours（`workflowProgress[].durationMs` 逐 agent 求和 / 3,600,000；workflow 级 `durationMs` 求和为 17.01 wall-clock hours）、25,186,719 tokens、8,603 次工具调用、18 completed / 1 failed | workflow JSON 聚合 |
 | 代码审查 | 10 个 workflow 带 review，121 条 finding（7 high / 38 medium / 76 low）；93 条 open_issue | workflow `reviews` 聚合 |
 | 并发 | 5 对 workflow 时间重叠，最大 45 分钟 | `startTime + durationMs` 交集 |
@@ -81,7 +81,7 @@ Updated: 2026-11-17
 
 Golden 163 的构成是 17 negative、11 boundary、15 positive、24 profile、74 re-grade、15 S2 anchor、7 judge；re-grade 的 74 来自 C 链 7×7 与 D 链 5×5 的全组合。
 
-Schema 的 `x-orsi-status` 分布是 `pending_m2` 35、`pending_s2` 23、`pending_owner_signature` 16、`deprecated_alias` 9；root 31 个属性、canonical 37 个属性，两者 `required` 各 12 项。
+Schema 的 `x-rsi-status` 分布是 `pending_m2` 35、`pending_s2` 23、`pending_owner_signature` 16、`deprecated_alias` 9；root 31 个属性、canonical 37 个属性，两者 `required` 各 12 项。
 
 ## 3. 证据矩阵
 
@@ -135,49 +135,49 @@ Schema 的 `x-orsi-status` 分布是 `pending_m2` 35、`pending_s2` 23、`pendin
 
 ### 4.3 覆盖盲区
 
-`res1_golden` 的 `assert_case` 只断言期望 cap 的维度等级、期望 error 的 code/path 存在、`valid` 与 `effective_grade`；不断言 `caps.len()`、`findings.len()`、warning 集合或「没有额外 cap/error」，额外的 cap 或无关 error 可以在 effective_grade 不变时静默通过（`packages/orsi-eval-demo/tests/res1_golden.rs:173`–`:209`）。
+`res1_golden` 的 `assert_case` 只断言期望 cap 的维度等级、期望 error 的 code/path 存在、`valid` 与 `effective_grade`；不断言 `caps.len()`、`findings.len()`、warning 集合或「没有额外 cap/error」，额外的 cap 或无关 error 可以在 effective_grade 不变时静默通过（`crates/rsi-eval-demo/tests/res1_golden.rs:173`–`:209`）。
 
-`--res1-check` 的 anchor 数值没有独立复算：`point_estimate_pp`、`upper_bound_pp`、`min_anchor_n`、`measured_n`、`provenance_class`、`exposure_status` 都是 claim 自报，checker 只比较它们之间的大小关系（`packages/orsi-eval-demo/src/res1_check.rs:2225`–`:2286`、`:2667`–`:2746`；阈值来源自述见 `:4099`）。
+`--res1-check` 的 anchor 数值没有独立复算：`point_estimate_pp`、`upper_bound_pp`、`min_anchor_n`、`measured_n`、`provenance_class`、`exposure_status` 都是 claim 自报，checker 只比较它们之间的大小关系（`crates/rsi-eval-demo/src/res1_check.rs:2225`–`:2286`、`:2667`–`:2746`；阈值来源自述见 `:4099`）。
 
-`--res1-plan` 没有直接测试 `normal_quantile`、`ln_choose`、`binomial_upper_tail`、`mcnemar_reject_threshold`，也没有测试 `planning_sample_size` 返回 `None` 的 MAX_COUNT 分支与 `population_n=100000` 边界（函数定义见 `packages/orsi-eval-demo/src/res1_plan.rs:1513`、`:1664`、`:1773`、`:1813`、`:1843`）。
+`--res1-plan` 没有直接测试 `normal_quantile`、`ln_choose`、`binomial_upper_tail`、`mcnemar_reject_threshold`，也没有测试 `planning_sample_size` 返回 `None` 的 MAX_COUNT 分支与 `population_n=100000` 边界（函数定义见 `crates/rsi-eval-demo/src/res1_plan.rs:1513`、`:1664`、`:1773`、`:1813`、`:1843`）。
 
-`res1_schema` 不引入 JSON Schema validator；80 KB、3,423 行、366 个属性声明只有手工路径断言，`minLength`、`minimum`、`pattern`、`oneOf`、`allOf` 的多数语义没有执行（`packages/orsi-eval-demo/tests/res1_schema.rs:1`–`:9` 说明只用 `serde_json` 手工遍历）。
+`res1_schema` 不引入 JSON Schema validator；80 KB、3,423 行、366 个属性声明只有手工路径断言，`minLength`、`minimum`、`pattern`、`oneOf`、`allOf` 的多数语义没有执行（`crates/rsi-eval-demo/tests/res1_schema.rs:1`–`:9` 说明只用 `serde_json` 手工遍历）。
 
-Fixture 只有 3 份 claim JSON；plan、manifest、sim 没有独立 fixture，全部内联构造，输入形状的变化只能靠测试代码本身发现（`packages/orsi-eval-demo/tests/fixtures/`）。
+Fixture 只有 3 份 claim JSON；plan、manifest、sim 没有独立 fixture，全部内联构造，输入形状的变化只能靠测试代码本身发现（`crates/rsi-eval-demo/tests/fixtures/`）。
 
-`frame_digest` 只有 pinned 常量，没有像 `task_set_digest`/`selection_digest` 那样的独立 canonical 复算；它是 manifest 所有 digest 的根，却没有根级复算测试（`packages/orsi-eval-demo/tests/res1_anchor_manifest.rs:720`–`:735` 只比对 pinned 值；实现见 `packages/orsi-eval-demo/src/res1_anchor_manifest.rs:811`）。
+`frame_digest` 只有 pinned 常量，没有像 `task_set_digest`/`selection_digest` 那样的独立 canonical 复算；它是 manifest 所有 digest 的根，却没有根级复算测试（`crates/rsi-eval-demo/tests/res1_anchor_manifest.rs:720`–`:735` 只比对 pinned 值；实现见 `crates/rsi-eval-demo/src/res1_anchor_manifest.rs:811`）。
 
-manifest 的 `target_sizes`、`tasks`、`other_splits` 与 sim 的 `models`、`delta_pp`、`n_values` 没有长度或乘积上限；sim 的 `replicates`/`n_values`/`universe_n` 各有 100000 上限，但 manifest 的 `target_sizes` 只校验 >0 与严格升序，没有单项上限；整体 `n_values × delta_pp × rules × models × replicates` 的工作量无界（`packages/orsi-eval-demo/src/res1_anchor_manifest.rs:435`–`:461`；`packages/orsi-eval-demo/src/res1_anchor_sim.rs:139`–`:144`、`:741`–`:770`）。
+manifest 的 `target_sizes`、`tasks`、`other_splits` 与 sim 的 `models`、`delta_pp`、`n_values` 没有长度或乘积上限；sim 的 `replicates`/`n_values`/`universe_n` 各有 100000 上限，但 manifest 的 `target_sizes` 只校验 >0 与严格升序，没有单项上限；整体 `n_values × delta_pp × rules × models × replicates` 的工作量无界（`crates/rsi-eval-demo/src/res1_anchor_manifest.rs:435`–`:461`；`crates/rsi-eval-demo/src/res1_anchor_sim.rs:139`–`:144`、`:741`–`:770`）。
 
 ### 4.4 fail-open 清单
 
 以下清单是 `e245eaa..HEAD`（2026-11-14 至 2026-11-15）的快照，不是当前行为；四条已落地项与仍开放项见本节末尾的 Implementation status。
 
-anchor 是 opt-in：claim 没有顶层 `anchor` 对象时，C2+ improvement 只发 `W_ANCHOR_NOT_MODELED`，`effective_grade` 不变；零 anchor 证据的 claim 可以输出 `valid=true`、`effective_grade=C2`（`packages/orsi-eval-demo/src/res1_check.rs:2225`–`:2234`）。
+anchor 是 opt-in：claim 没有顶层 `anchor` 对象时，C2+ improvement 只发 `W_ANCHOR_NOT_MODELED`，`effective_grade` 不变；零 anchor 证据的 claim 可以输出 `valid=true`、`effective_grade=C2`（`crates/rsi-eval-demo/src/res1_check.rs:2225`–`:2234`）。
 
-anchor 覆盖门槛完全取 claim 自带的 `min_anchor_n`：checker 不强制 5/10/29/59，也不与 `--res1-plan` 的 `required_n` 交叉核对；1 条 anchor 可以配 `min_anchor_n=1` 通过（解析 `packages/orsi-eval-demo/src/res1_check.rs:1904`–`:1909`，比较 `:2276`–`:2296`，阈值来源自述 `:4099`）。
+anchor 覆盖门槛完全取 claim 自带的 `min_anchor_n`：checker 不强制 5/10/29/59，也不与 `--res1-plan` 的 `required_n` 交叉核对；1 条 anchor 可以配 `min_anchor_n=1` 通过（解析 `crates/rsi-eval-demo/src/res1_check.rs:1904`–`:1909`，比较 `:2276`–`:2296`，阈值来源自述 `:4099`）。
 
-`exact_zero_event_upper` 只要求在 `regression_events > count` 时报 `E_ANCHOR_EVENTS`，不要求 `regression_events=0`，也不按 events/count 重算 point 与 upper；10/10 事件可以声明 upper=5 并通过（`packages/orsi-eval-demo/src/res1_check.rs:2748`–`:2758`）。
+`exact_zero_event_upper` 只要求在 `regression_events > count` 时报 `E_ANCHOR_EVENTS`，不要求 `regression_events=0`，也不按 events/count 重算 point 与 upper；10/10 事件可以声明 upper=5 并通过（`crates/rsi-eval-demo/src/res1_check.rs:2748`–`:2758`）。
 
-anchor coverage 是 `split_refs` 指向的 splits 的 `measured_n` 之和，嵌套 anchor 会重复计数；checker 看不到 task id，跨 digest 的部分任务重叠在未声明 `disjoint_from` 时不可见（`packages/orsi-eval-demo/src/res1_check.rs:2250`–`:2259`；`SplitEntry` 不含 task id，`:850`–`:880`）。
+anchor coverage 是 `split_refs` 指向的 splits 的 `measured_n` 之和，嵌套 anchor 会重复计数；checker 看不到 task id，跨 digest 的部分任务重叠在未声明 `disjoint_from` 时不可见（`crates/rsi-eval-demo/src/res1_check.rs:2250`–`:2259`；`SplitEntry` 不含 task id，`:850`–`:880`）。
 
-`provenance_class` 缺省或 null 解析为 `real_task`（最宽松的默认）；`same_code_count` 缺省 0 会避开 `mechanism_only` cap；`task_count` 缺省 0 会让 `E_ANCHOR_TASK_COUNT` 守卫跳过（`packages/orsi-eval-demo/src/res1_check.rs:1221`、`:1241`–`:1243`、`:2311`–`:2323`）。
+`provenance_class` 缺省或 null 解析为 `real_task`（最宽松的默认）；`same_code_count` 缺省 0 会避开 `mechanism_only` cap；`task_count` 缺省 0 会让 `E_ANCHOR_TASK_COUNT` 守卫跳过（`crates/rsi-eval-demo/src/res1_check.rs:1221`、`:1241`–`:1243`、`:2311`–`:2323`）。
 
-C3 的 `splits[].sealed_enforcement`、`splits[].sealed`（字段，不是 `role=sealed`）、`sealed_access_log_digest`、`sealed_allowlist_digest`、`self_attested` 与 `budget.verification_budget` 没有任何读取代码；`profile=external`、`declared_grade=C3` 加畸形 sealed/budget 仍可 `valid=true`（`SplitEntry` 与 `Budget` 只含 `packages/orsi-eval-demo/src/res1_check.rs:850`–`:886` 的字段，C3 只由 `profile=full` 映射 `:3222`–`:3227`）。
+C3 的 `splits[].sealed_enforcement`、`splits[].sealed`（字段，不是 `role=sealed`）、`sealed_access_log_digest`、`sealed_allowlist_digest`、`self_attested` 与 `budget.verification_budget` 没有任何读取代码；`profile=external`、`declared_grade=C3` 加畸形 sealed/budget 仍可 `valid=true`（`SplitEntry` 与 `Budget` 只含 `crates/rsi-eval-demo/src/res1_check.rs:850`–`:886` 的字段，C3 只由 `profile=full` 映射 `:3222`–`:3227`）。
 
-`approval_mode` 被 d1 规则读取并影响 valid/REJECT，但不在 `normalize_change` 的 `approval_grant` 投影里，因此不进 `request_digest`；缺省、`one_shot`、`allow_session` 三种 claim 可以共享同一 digest。同类身份缺口还包括 `verifier.verifier_id`、`verifier.calibration_id` 与 `approval_grant.grant_ref`：`normalize_verifier` 只哈希 `vq_status`/`same_source`/`vi_level`，grant 投影不含 `grant_ref`，因此仅在 verifier 或 grant 身份上不同的 claim 也可得到同一 digest（d1 读取 `packages/orsi-eval-demo/src/res1_check.rs:984`–`:991`；投影 `:3879`–`:3887`；`request_digest` `:3646`）。
+`approval_mode` 被 d1 规则读取并影响 valid/REJECT，但不在 `normalize_change` 的 `approval_grant` 投影里，因此不进 `request_digest`；缺省、`one_shot`、`allow_session` 三种 claim 可以共享同一 digest。同类身份缺口还包括 `verifier.verifier_id`、`verifier.calibration_id` 与 `approval_grant.grant_ref`：`normalize_verifier` 只哈希 `vq_status`/`same_source`/`vi_level`，grant 投影不含 `grant_ref`，因此仅在 verifier 或 grant 身份上不同的 claim 也可得到同一 digest（d1 读取 `crates/rsi-eval-demo/src/res1_check.rs:984`–`:991`；投影 `:3879`–`:3887`；`request_digest` `:3646`）。
 
-one-shot grant 只要求 `max_uses > 0`，`approval_mode=one_shot` 与 `max_uses=100` 可以并存；`approval_grant.expires_at` 与 claim 级 `measured_at` 或当前日期没有比较（claim 顶层 `expires_at` 只与 `measured_at` 比顺序；`packages/orsi-eval-demo/src/res1_check.rs:2031`–`:2037`、`:2041`–`:2046`、`:2069`–`:2090`）。
+one-shot grant 只要求 `max_uses > 0`，`approval_mode=one_shot` 与 `max_uses=100` 可以并存；`approval_grant.expires_at` 与 claim 级 `measured_at` 或当前日期没有比较（claim 顶层 `expires_at` 只与 `measured_at` 比顺序；`crates/rsi-eval-demo/src/res1_check.rs:2031`–`:2037`、`:2041`–`:2046`、`:2069`–`:2090`）。
 
-`freeze_receipt.kind`/`digest` 解析后不使用（结构体带 `#[allow(dead_code)]`），不核对 manifest 的 `anchor-frame-v1` 或 `task_set_digest`；`prereg.frozen_at` 只校验日期格式，不与 `measured_at` 比较（`packages/orsi-eval-demo/src/res1_check.rs:777`–`:779`、`:1707`–`:1727`、`:1895`–`:1900`）。
+`freeze_receipt.kind`/`digest` 解析后不使用（结构体带 `#[allow(dead_code)]`），不核对 manifest 的 `anchor-frame-v1` 或 `task_set_digest`；`prereg.frozen_at` 只校验日期格式，不与 `measured_at` 比较（`crates/rsi-eval-demo/src/res1_check.rs:777`–`:779`、`:1707`–`:1727`、`:1895`–`:1900`）。
 
-`design_match=false` 时 checker 无条件 cap C1，完全不读 schema 里的 `design_match_exception`；有合法 owner 例外的 claim 会被错误 cap（`packages/orsi-eval-demo/src/res1_check.rs:3247`–`:3251`）。
+`design_match=false` 时 checker 无条件 cap C1，完全不读 schema 里的 `design_match_exception`；有合法 owner 例外的 claim 会被错误 cap（`crates/rsi-eval-demo/src/res1_check.rs:3247`–`:3251`）。
 
-C4 声明只报 `E_C4_NOT_OPEN`，不追加 cap；`valid=false` 与 `effective_grade=C4` 可以同时出现。d2 只有 REJECT cap、没有 error，`valid` 仍可为 true（`packages/orsi-eval-demo/src/res1_check.rs:961`–`:967`、`:3479`–`:3485`）。
+C4 声明只报 `E_C4_NOT_OPEN`，不追加 cap；`valid=false` 与 `effective_grade=C4` 可以同时出现。d2 只有 REJECT cap、没有 error，`valid` 仍可为 true（`crates/rsi-eval-demo/src/res1_check.rs:961`–`:967`、`:3479`–`:3485`）。
 
-schema 与 checker 的 judge 条件不一致：checker 只对 improvement 要求 `judge.same_source`，schema 的 judge 对象对所有 family 都 required `[advisory_only, same_source]`；defeater 的 `evidence_refs` 在 schema 是 `minLength: 1`，checker 接受空字符串（checker `packages/orsi-eval-demo/src/res1_check.rs:1019`–`:1024`、`:3458`–`:3466`、`:3118`–`:3124`）。
+schema 与 checker 的 judge 条件不一致：checker 只对 improvement 要求 `judge.same_source`，schema 的 judge 对象对所有 family 都 required `[advisory_only, same_source]`；defeater 的 `evidence_refs` 在 schema 是 `minLength: 1`，checker 接受空字符串（checker `crates/rsi-eval-demo/src/res1_check.rs:1019`–`:1024`、`:3458`–`:3466`、`:3118`–`:3124`）。
 
-`request_digest` 没有 `canonicalization_version` 字段；跨 checker 版本的规范化变化会产生不可检测的 digest 漂移（`packages/orsi-eval-demo/src/res1_check.rs:3646`、`:3830`）。
+`request_digest` 没有 `canonicalization_version` 字段；跨 checker 版本的规范化变化会产生不可检测的 digest 漂移（`crates/rsi-eval-demo/src/res1_check.rs:3646`、`:3830`）。
 
 **Implementation status（2026-11-16）。** 本清单中的四条已在 `--res1-check` 落地 fail-closed 修复，设计语义未改：(1) C2/C3 improvement 缺顶层 `anchor` 对象不再保留 C2，而是保留 `W_ANCHOR_NOT_MODELED` 并追加 `anchor.not_modeled` C1；C4 不被该 cap 重新分类，仍只由 `E_C4_NOT_OPEN` 处理。(2) anchor split 缺省或 null 的 `provenance_class` 不再按宽松 `real_task` 放行，而是追加 `W_ANCHOR_PROVENANCE_MISSING` 与 `anchor.provenance_missing` C1；显式 `real_task` 不 cap 且与缺省同 digest，规范化与旧 digest 不变。(3) `method=exact_zero_event_upper` 现在要求 `regression_events=0`，正数（含不超过覆盖数）报 `E_ANCHOR_EVENTS` 并追加 `anchor.method` C1，`method=tost` 仍忽略该字段。(4) `request_digest` 增加 present-only/default-aware 身份投影：非默认 `approval_mode`、present 非 null 的 `verifier_id`/`calibration_id` 与 `grant_ref` 三键进入 digest，不含这些字段的旧 claim digest（`0cf90557…`、`a1e0a3fc…`）逐字节不变。§2/§4 的 1,012/851/133 是 `9a4e2b9` 快照；fail-closed 批次后 workspace 1,023、包内 862、`res1_check` 144，覆盖与机械加固后为 workspace 1,044、包内 883、`res1_check` 163（2026-11-16 实测），详见 [fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md) 与 [机械加固 note](../notes/implemented/architecture/2026-11-16-res1-mechanical-hardening.md)。仍维持 fail-open 或未签的项：anchor coverage 的嵌套 task-set 去重、按 events/count 重算 CP、`min_anchor_n` 5/10/29/59 与 T-03 读法、sealed/contamination/`verification_budget`/VQ-VI receipt、C4 前置条件、`canonicalization_version` 落点，以及 identity 投影的 J-12 口径确认；这些仍需 owner 签署或外部资源，不在本批机械修复内。
 
@@ -254,7 +254,7 @@ workspace 声明 `rust-version = "1.85"`，但 RES-1 代码使用 let-chains（1
 
 `2026-11-13-res1-p0-protocol.md` 仍写「完整矩阵与 40 组 golden vector 仍未做」；HEAD 已有 17 negative/11 boundary/15 positive/24 profile/74 re-grade/15 S2 anchor/7 judge 共 163 条。
 
-`2026-11-14-reference-projects-deep-dive.md` 的「8 处 ORSI 文档矛盾」仍说 §3.7 示例因字符串 budget、嵌套 evidence_grade、缺顶层 profile 无法过 checker；v0.2 示例已通过 `--res1-check`（`valid=true`、`effective_grade=C1`、无 finding、只有 `profile→C3` 一条 cap）。
+`2026-11-14-reference-projects-deep-dive.md` 的「8 处 RSI 文档矛盾」仍说 §3.7 示例因字符串 budget、嵌套 evidence_grade、缺顶层 profile 无法过 checker；v0.2 示例已通过 `--res1-check`（`valid=true`、`effective_grade=C1`、无 finding、只有 `profile→C3` 一条 cap）。
 
 `2026-11-15-res1-judge-calibration.md` 第 230 行说 Harbor `verifier_mode.py` 内部默认 `SHARED`，第 263 行说 v0.25 任务创建路径对新任务默认 separate、旧任务保留原行为；两处默认分属不同代码路径，且第 263 行明确要求 J1 若声称隔离仍必须记录 `verifier_mode=SEPARATE` 与独立 env/network receipt。事实本身成立，但两处相隔 33 行、口径分散，只读前半句会误以为没有支配结论。
 
@@ -264,7 +264,7 @@ workspace 声明 `rust-version = "1.85"`，但 RES-1 代码使用 let-chains（1
 
 RES-1 相关文档没有一篇 `Status: superseded` 或 `historical`；`.agents/research` 下 59 篇全部 `current`，`.agents/plans` 也没有退役记录。按 `.agents/README.md` 的状态表，`current` 是「时效未过」，但 11-13/11-14 的实现状态句在 11-15 已被改写，继续标 `current` 会让读者把旧快照当现行依据。
 
-`check-docs --strict` 在本报告之前是 114 篇/0 告警、加入本篇后是 115 篇/0 告警，但都只覆盖 `.agents/` 与 `docs/`，不覆盖根 README 与 `packages/orsi-eval-demo/README.md`；两份 README 的计数、链接与实现状态句没有自动检查，这是 966/988/1,012 漂移长期未被发现的机制。
+`check-docs --strict` 在本报告之前是 114 篇/0 告警、加入本篇后是 115 篇/0 告警，但都只覆盖 `.agents/` 与 `docs/`，不覆盖根 README 与 `crates/rsi-eval-demo/README.md`；两份 README 的计数、链接与实现状态句没有自动检查，这是 966/988/1,012 漂移长期未被发现的机制。
 
 设计 §11.1 的报告清单没有链接 claim-schema-consolidation，而 claim-schema-decision §8 又把 consolidation 作为 profile/budget/anchor/G_min 的 current disposition；从决策表出发的读者看不到 R1-17 与 canonical 收口的现状文档。
 
@@ -497,8 +497,8 @@ review 基于活动工作树：A1 review 在实现未完成时审查，把其他
 - [RES-1 P0 协议](2026-11-13-res1-p0-protocol.md)
 - [RES-1 决策证据](2026-11-13-res1-decision-evidence.md)
 - [RES-1 S2 阈值决策包](2026-11-14-res1-s2-thresholds.md)
-- [评测器 README](../../packages/orsi-eval-demo/README.md)
-- [claim schema 文件](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json)
+- [评测器 README](../../crates/rsi-eval-demo/README.md)
+- [claim schema 文件](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json)
 - [RES-1 check 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)
 - [RES-1 anchor manifest 实现笔记](../notes/implemented/architecture/2026-11-14-res1-anchor-manifest.md)
 - [RES-1 anchor sim 实现笔记](../notes/implemented/architecture/2026-11-15-res1-anchor-sim.md)

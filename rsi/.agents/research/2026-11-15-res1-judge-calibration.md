@@ -28,7 +28,7 @@ J1 judge 校准的输入分散在四处：设计 §5.5/§5.8 写 judge 权限与
 
 ### 0.3 证据标签与边界
 
-`A` = 仓库、代码或设计已有实现或明确记录；`P` = 方法学公式；`D` = ORSI 设计判断；`G` = 缺口；`provisional` = owner 签署前的临时输入。
+`A` = 仓库、代码或设计已有实现或明确记录；`P` = 方法学公式；`D` = RSI 设计判断；`G` = 缺口；`provisional` = owner 签署前的临时输入。
 
 不做的四件事：不运行 judge 或参考项目；不做人工标注与裁决；不替 owner 选 T-08/T-09/T-10；不改设计、schema 或 checker。
 
@@ -56,12 +56,12 @@ judge 不是 C2 的授予条件：judge 校准只能防止 judge 相关的降级
 | 2 | 核心门 | G1 身份与干净基线、G2 oracle/nop、G3 test patch 与 test IDs、G4 verifier 判别组、G8 等价边界；任一 FAIL→REJECTED，任一 UNVERIFIED→UNMEASURED | 无字段、无 receipt | [verifier-judge](2026-11-06-verifier-judge-validity.md) §4.3、§4.4 |
 | 3 | 非核心门 | G5 隔离、G6 可见性与 network、G7 稳定性；全 PASS 才 ADMITTED，任一 UNVERIFIED→CONDITIONAL，任一 FAIL→REJECTED | 无字段、无 receipt | [verifier-judge](2026-11-06-verifier-judge-validity.md) §4.3（八门编号与核心/非核心分类）、§6（G5/G6 细节）；[设计](../plans/2026-11-13-res1-design.md) §5.1（roll-up） |
 | 4 | G5/G6 verified | C2 额外要求 M2x verified 的隔离与可见性/network，不只是配置声明 | 只有 VI2a 自报 | [设计](../plans/2026-11-13-res1-design.md) §5.6、§5.8 |
-| 5 | VI 级 | `VI2a`；VI0/VI1/VI2b 封顶 C1；VI3 封顶 C3；VI4 是 C4 外部锚 | 枚举 cap，无 receipt | [设计](../plans/2026-11-13-res1-design.md) §5.6；[checker](../../packages/orsi-eval-demo/src/res1_check.rs) 的 `vi_level` 分支 |
+| 5 | VI 级 | `VI2a`；VI0/VI1/VI2b 封顶 C1；VI3 封顶 C3；VI4 是 C4 外部锚 | 枚举 cap，无 receipt | [设计](../plans/2026-11-13-res1-design.md) §5.6；[checker](../../crates/rsi-eval-demo/src/res1_check.rs) 的 `vi_level` 分支 |
 | 6 | verifier same_source | `false`；`true` 封顶 C1 | 布尔 cap | [设计](../plans/2026-11-13-res1-design.md) §5.8 |
-| 7 | 独立 verifier receipt | 必需；VQ 报告要 oracle/nop/test patch/visibility/network/isolation/negative control/discrimination/stability 等 receipt | 无独立 receipt 字段；只有可选 `visibility_receipt_digest` | [设计](../plans/2026-11-13-res1-design.md) §5.8；[verifier-judge](2026-11-06-verifier-judge-validity.md) §4.2；[schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json) `verifier` |
+| 7 | 独立 verifier receipt | 必需；VQ 报告要 oracle/nop/test patch/visibility/network/isolation/negative control/discrimination/stability 等 receipt | 无独立 receipt 字段；只有可选 `visibility_receipt_digest` | [设计](../plans/2026-11-13-res1-design.md) §5.8；[verifier-judge](2026-11-06-verifier-judge-validity.md) §4.2；[schema](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json) `verifier` |
 | 8 | judge advisory-only | `advisory_only=true`；不得改 task/candidate verdict/Gate，不得产生 accept 或 `ASSET_EFFECT`；违反记 `JudgeAuthorityViolation` | checker 读 `advisory_only`：非 true 报 `E_JUDGE_AUTHORITY` + 家族中立 `judge.authority` REJECT（J-02/J-03 待签）；schema 有 `const true` | [设计](../plans/2026-11-13-res1-design.md) §5.5 |
 | 9 | judge same_source | `true` 封顶 C1 并强制人工复核；设计 §5.5 只写「置信度封顶 medium、强制人工复核、记 same_source=true」，C1 上限见 §5.8 的 verifier same_source 节与 S2 阈值 §2.3 的 judge 侧展开 | checker 读 `same_source`：`true` 在 improvement 封 `judge.same_source` C1；improvement 缺值按 fail-closed 报 `E_JUDGE_AUTHORITY` + `judge.authority` REJECT，diagnostic 缺值不报（J-04/J-05 待签） | [设计](../plans/2026-11-13-res1-design.md) §5.5、§5.8；[S2 阈值](2026-11-14-res1-s2-thresholds.md) §2.3 |
-| 10 | JVR | v0.1 `diagnostic_only`，不进 C2；只有 owner 签阈值后才可升为条件 | `jvr` 是自由 object/null，checker 0 次读取（J-09 未签，本批显式延后；§5.8 的 `diagnostic_only` 不由 checker 强制） | [设计](../plans/2026-11-13-res1-design.md) §5.2、§5.8；[schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json) `jvr` |
+| 10 | JVR | v0.1 `diagnostic_only`，不进 C2；只有 owner 签阈值后才可升为条件 | `jvr` 是自由 object/null，checker 0 次读取（J-09 未签，本批显式延后；§5.8 的 `diagnostic_only` 不由 checker 强制） | [设计](../plans/2026-11-13-res1-design.md) §5.2、§5.8；[schema](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json) `jvr` |
 | 11 | VQ 冻结对象 | 绑定 task_version、base_sha、image_digest、verifier_digest、policy_digest、candidate_distribution；换环境不能复用结论 | claim 只有 `vq_status` 枚举 | [设计](../plans/2026-11-13-res1-design.md) §5.1 |
 | 12 | 签署状态 | 以上全部是 draft；owner 0/17 未签 | 无签名字段 | [设计](../plans/2026-11-13-res1-design.md) §11.1；[C2 readiness](2026-11-15-res1-c2-anchor-readiness.md) §6 |
 
@@ -115,7 +115,7 @@ judge 校准的价值只在防止降级、判定 judge 不可用、强制人工�
 
 五层覆盖是结构硬条件：每层至少 10 对；必须与 train/gate/confirmation/sealed 任务级 disjoint；S3/S4/S5 在 blind 限制下不可判时转人工，不能强行给标签（[设计](../plans/2026-11-13-res1-design.md) §5.5；[S2 阈值](2026-11-14-res1-s2-thresholds.md) T-10）。
 
-设计 §5.5 只把 S3/S4/S5 写成可标 `not_judgeable`；S1/S2 的 artifact-only pointwise 回退是本文按 [verifier-judge](2026-11-06-verifier-judge-validity.md) §8.2 作的 ORSI 设计判断（D），不是设计原文。
+设计 §5.5 只把 S3/S4/S5 写成可标 `not_judgeable`；S1/S2 的 artifact-only pointwise 回退是本文按 [verifier-judge](2026-11-06-verifier-judge-validity.md) §8.2 作的 RSI 设计判断（D），不是设计原文。
 
 ### 2.2 数量梯度
 
@@ -135,7 +135,7 @@ J1 的具体口径是 5 层×10 对=50 对=100 decision（60 ACCEPT/40 REJECT）
 
 每条 gold decision 至少要有 `gold_label`、`gold_rationale`、`gold_source`/`producer`、`layer`、`artifact_id`；没有 rationale 的 label 不能进冻结集。
 
-ReviewBench 的 `golden/*.json` 给出可借的字段形状：`tp_fp`、`tp_fp_justification`、`severity`、`category`、`scope`、`producer`、`source.type`；但它的 `validate-golden` 只查 exact duplicate identity，不查语义正确性，不能当 non-author audit（`参考项目/ReviewBench-228f2a8/golden/`、`scripts/validate-golden.ts`）。
+ReviewBench 的 `golden/*.json` 给出可借的字段形状：`tp_fp`、`tp_fp_justification`、`severity`、`category`、`scope`、`producer`、`source.type`；但它的 `validate-golden` 只查 exact duplicate identity，不查语义正确性，不能当 non-author audit（`references/ReviewBench-228f2a8/golden/`、`scripts/validate-golden.ts`）。
 
 J1 还要有 source manifest：每个源写 `source_url`、`revision`、`license`、`license_status ∈ {clear, unclear, restricted}`、`redistribution_allowed`、`pointer_only`、`files[{path,sha256}]`；未核实源只留 pointer 与 digest，不 vendor 文本（[离线](2026-11-15-res1-offline-pilot-construction.md) §2.5、§2.6）。
 
@@ -145,7 +145,7 @@ gold 作者与 judge 作者必须分离；same_source 判定要记录 `gold_sour
 
 `thresholds_frozen_at` 与 `thresholds_digest` 必须存在；阈值必须在看 judge 输出前冻结，冻结后只追加 dated deviation，不回写正文（[设计](../plans/2026-11-13-res1-design.md) §5.5；[S2 阈值](2026-11-14-res1-s2-thresholds.md) §2.3）。
 
-Jev 的 append-only 形状可借：主注册在 freeze 后只追加 amendment，已写块不再编辑；run 后的每次 departure 写日期与理由（`参考项目/JevAgentHarness-f293219/research/docs/PREREGISTRATION.md`）。
+Jev 的 append-only 形状可借：主注册在 freeze 后只追加 amendment，已写块不再编辑；run 后的每次 departure 写日期与理由（`references/JevAgentHarness-f293219/research/docs/PREREGISTRATION.md`）。
 
 J1 的冻结 receipt 至少绑定 `gold_set_digest`、`judge_prompt_digest`、`judge_model_id`、`matcher_prompt_digest`、`analysis_code_sha256` 与 `thresholds_digest`；只绑定阈值不足以防事后改 gold 或分析代码。
 
@@ -260,7 +260,7 @@ Jev 的 `kappa` 在 `threshold_theory.py` 里是 System-1 每次决策的美元�
 
 ### 4.4 Harbor、Hermit、Harness²、RSIHub
 
-Harbor v0.25 对新任务默认 separate verification：`harbor tasks init` 或 `harbor init --task` 创建的任务默认 `SEPARATE`，旧任务保留原行为；要退回共享需显式 `environment_mode=shared` 并省略 `verifier.environment`（`参考项目/harbor-0.25.0/docs-mintlify/tasks/separate-verifier.mdx:7`–`:13`）。因此 Harbor 的默认方向可作结构先例，但 J1 若声称隔离，仍必须记录 `verifier_mode=SEPARATE` 与独立 env/network receipt，不能只引用默认值当已验证隔离。
+Harbor v0.25 对新任务默认 separate verification：`harbor tasks init` 或 `harbor init --task` 创建的任务默认 `SEPARATE`，旧任务保留原行为；要退回共享需显式 `environment_mode=shared` 并省略 `verifier.environment`（`references/harbor-0.25.0/docs-mintlify/tasks/separate-verifier.mdx:7`–`:13`）。因此 Harbor 的默认方向可作结构先例，但 J1 若声称隔离，仍必须记录 `verifier_mode=SEPARATE` 与独立 env/network receipt，不能只引用默认值当已验证隔离。
 
 Harbor 把空 reward、parse 失败、非有限 reward、timeout 归为 `VERIFIER_FAILED`，`reward_valid` 只对 agent budget/refusal 为 true；J1 的 ABSTAIN/PARSE_FAIL 应建成独立 error state，带 `reward_valid=false` 语义，不要混进 judge 的 REJECT。
 
@@ -280,7 +280,7 @@ RSIHub 明确说 viewer 不是 authorization boundary，agent-driven session 是
 
 六个代码仓都是 permissive：ReviewBench/Jev MIT，Harbor/Hermit/Harness²/RSIHub Apache-2.0；RSIHub 的 NOTICE 还单独保留 GEPA 的 MIT notice。
 
-数据另算：Jev 代码 MIT，但 HF 上的自有工件许可不一致——AgentDecision-4B/4B-v1/0.8B 与 AgentDecision-train、coding-agent-decisions 为 CC BY-NC 4.0，只有 AgentDecisionBench 为 CC BY 4.0（`参考项目/JevAgentHarness-f293219/README.md:400`–`:405`）；第三方 benchmark 数据不随仓库分发，loader 在 pinned commit 下载。ReviewBench 仓库没有说明 PR 文本/golden 的数据许可；J1 若引用公开 benchmark/PR 文本，应记录 `license_status`、`source_url`、`pinned_digest`，不 vendor 数据。
+数据另算：Jev 代码 MIT，但 HF 上的自有工件许可不一致——AgentDecision-4B/4B-v1/0.8B 与 AgentDecision-train、coding-agent-decisions 为 CC BY-NC 4.0，只有 AgentDecisionBench 为 CC BY 4.0（`references/JevAgentHarness-f293219/README.md:400`–`:405`）；第三方 benchmark 数据不随仓库分发，loader 在 pinned commit 下载。ReviewBench 仓库没有说明 PR 文本/golden 的数据许可；J1 若引用公开 benchmark/PR 文本，应记录 `license_status`、`source_url`、`pinned_digest`，不 vendor 数据。
 
 不要复制 96.6%、MIN_POS_NEG=30、5% malformed、≥50 wrong 等数字；不要把 Harbor 默认 shared verifier、RSIHub viewer、ReviewBench 的 `RB_DELETE_GOLDEN_AFTER_LOAD` 当成隔离证明。
 
@@ -288,7 +288,7 @@ RSIHub 明确说 viewer 不是 authorization boundary，agent-driven session 是
 
 ### 5.1 checker 读三个 verifier 字段与可选 judge 的两个信号
 
-`res1_check.rs` 的 `Verifier` 结构有 `vq_status`、`same_source`、`vi_level` 三个必填字段（[res1_check.rs](../../packages/orsi-eval-demo/src/res1_check.rs) line 876–879），并新增可选 `Judge{advisory_only, same_source}`；缺 verifier 对象或任一必填字段是 typed `CheckError`（CLI exit 1），不是默认通过。
+`res1_check.rs` 的 `Verifier` 结构有 `vq_status`、`same_source`、`vi_level` 三个必填字段（[res1_check.rs](../../crates/rsi-eval-demo/src/res1_check.rs) line 876–879），并新增可选 `Judge{advisory_only, same_source}`；缺 verifier 对象或任一必填字段是 typed `CheckError`（CLI exit 1），不是默认通过。
 
 `judge` 缺失或 `null` 合法且不产生 finding/cap；judge 出现时只读 `advisory_only` 与 `same_source`。`jvr`、`calibration_id`、`visibility_receipt_digest`、`verifier_id` 与 `judge.calibration` 仍不读，属于 fail-open 或 schema-only。
 
@@ -310,15 +310,15 @@ checker 的 cap 映射与决策表一致（line 3167–3220）：`verifier.same_
 
 ### 5.4 schema 的 judge/jvr 是占位
 
-schema 的 `jvr` 是 `object/null` 自由块（[schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json) line 1195），描述明确 `--res1-check does not read it`；没有 R/A/J 分子、分母、CI 字段。
+schema 的 `jvr` 是 `object/null` 自由块（[schema](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json) line 1195），描述明确 `--res1-check does not read it`；没有 R/A/J 分子、分母、CI 字段。
 
 schema 的 `judge` 只要求 `advisory_only`（`const true`）与 `same_source`（bool）；`calibration` 不是必填。
 
-`judge.calibration.gold_set`、`metrics`、`thresholds` 只是无属性的 `object/null`；没有 `gold_set_id`、`layers_covered`、`pairs_per_layer`、`far`、`frr`、`kappa`、`thresholds_frozen_at` 等字段；`thresholds_frozen_at` 在整个 `packages/` 目录不存在。
+`judge.calibration.gold_set`、`metrics`、`thresholds` 只是无属性的 `object/null`；没有 `gold_set_id`、`layers_covered`、`pairs_per_layer`、`far`、`frr`、`kappa`、`thresholds_frozen_at` 等字段；`thresholds_frozen_at` 在整个 `crates/` 目录不存在。
 
 ### 5.5 字段表与 schema 不一致
 
-S1 决策包的字段表要求 `visibility_receipt_digest` 是 C2+ 必填、judge calibration 有 `gold_set/metrics/thresholds` 子字段；schema 把 `visibility_receipt_digest` 设为可选 `string/null`（`pending_s2`，[schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json) line 1209），calibration 三块是无约束 object。
+S1 决策包的字段表要求 `visibility_receipt_digest` 是 C2+ 必填、judge calibration 有 `gold_set/metrics/thresholds` 子字段；schema 把 `visibility_receipt_digest` 设为可选 `string/null`（`pending_s2`，[schema](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json) line 1209），calibration 三块是无约束 object。
 
 这个差异是 owner 要裁的口径：以字段表为准，还是以 schema 为准；在裁之前，C2 的 visibility receipt 在机械面是 fail-open。
 
@@ -326,7 +326,7 @@ S1 决策包的字段表要求 `visibility_receipt_digest` 是 C2+ 必填、judg
 
 `--res1-check` 在零签署、无 anchor 对象、自报 `VQ=ADMITTED` + `VI2a` 下能报 `effective_grade=C2`，只给 `W_ANCHOR_NOT_MODELED` 警告；`positive_full_c2` golden 也没有 judge、verifier receipt 或 anchor 对象。
 
-集成测试 `vi2a_caps_c2_and_vi3_caps_c3` 固定了 `declared C3 + 自报 VI4` 时 `valid=true`、`effective_grade=C3`、`verifier.vi_level` 无 cap（[res1_check.rs](../../packages/orsi-eval-demo/tests/res1_check.rs) line 609–621）；golden 的 `positive_external_c3` 用 VI3 并记录 `verifier.vi_level=C3` cap（[res1_golden.rs](../../packages/orsi-eval-demo/tests/res1_golden.rs) line 896–901）。这证明 C3 的 verifier 证据可以只是三字段自报。
+集成测试 `vi2a_caps_c2_and_vi3_caps_c3` 固定了 `declared C3 + 自报 VI4` 时 `valid=true`、`effective_grade=C3`、`verifier.vi_level` 无 cap（[res1_check.rs](../../crates/rsi-eval-demo/tests/res1_check.rs) line 609–621）；golden 的 `positive_external_c3` 用 VI3 并记录 `verifier.vi_level=C3` cap（[res1_golden.rs](../../crates/rsi-eval-demo/tests/res1_golden.rs) line 896–901）。这证明 C3 的 verifier 证据可以只是三字段自报。
 
 `--res1-plan` 在 `required_before_c2` 中列出 VQ ADMITTED（verified G5/G6）、VI2a、same_source=false、独立 verifier receipt，但明确 `calculator_certifies=false`；planner 只是提示清单，不是认证。
 
@@ -393,7 +393,7 @@ T0/T1 冻结记录可与 Stage 1 并行准备，但必须在第一条 judge 输�
 
 human-human κ、第三人裁决、inter-annotator independence、100% 非作者审计、真实 judge 校准、C2 证据与 C3 只能 NOT_RUN。
 
-单人 ORSI 可能没有第二标注者与第三裁决者；此时 Stage 2 只能 NOT_RUN，不能把 intra-rater 或 judge-vs-anchor 冒充 κ。
+单人 RSI 可能没有第二标注者与第三裁决者；此时 Stage 2 只能 NOT_RUN，不能把 intra-rater 或 judge-vs-anchor 冒充 κ。
 
 仓库没有 judge 实现，600 calls 成本与标注工时未估；Stage 3 的真实 judge 校准也只能 NOT_RUN，公式与 stub 只能验管线。
 
@@ -431,7 +431,7 @@ R1-7 的 judge authority 政策面可以先签：judge 纯 advisory，不引入 
 
 verifier same_source 与 judge same_source 是两条轴：前者管 verifier 与 candidate，后者管 judge 与 candidate；不能用一个布尔代表两者。
 
-same_source 是结构上限，不是校准能修的偏差；ReviewBench 的 producer 偏差与 judge 同源风险支持这一点：同源时只能降级/人工复核，不能靠 κ 或 FAR/FRR 点估计洗白。这里不引外部 self-preference 具体数值，ORSI 也没有复现该效应。
+same_source 是结构上限，不是校准能修的偏差；ReviewBench 的 producer 偏差与 judge 同源风险支持这一点：同源时只能降级/人工复核，不能靠 κ 或 FAR/FRR 点估计洗白。这里不引外部 self-preference 具体数值，RSI 也没有复现该效应。
 
 ### 8.4 κ 类型与 gold 配比
 
@@ -495,4 +495,4 @@ JVR 是否永远 diagnostic，还是 owner 签阈值后升为 C2 条件；当前
 - [RES-1 claim schema 收口](2026-11-15-res1-claim-schema-consolidation.md)
 - [RES-1 C2 anchor readiness](2026-11-15-res1-c2-anchor-readiness.md)
 - [RES-1 离线 pilot 构造](2026-11-15-res1-offline-pilot-construction.md)
-- [参考项目来源与许可证](../../参考项目/SOURCES.md)
+- [参考项目来源与许可证](../../references/SOURCES.md)

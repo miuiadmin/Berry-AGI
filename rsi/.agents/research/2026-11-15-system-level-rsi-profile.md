@@ -14,19 +14,19 @@ Updated: 2026-11-15
 
 ### 0.2 方法与证据等级
 
-输入是三路 findings：转述主张与 ORSI 口径的逐条对照、RES-1 覆盖/gap/conflict 映射、参考项目结构对照（本报告不使用外部标准；NIST/ISO 等标准对照不在本次输入与正文内，也不作为任何判断依据）。同时复核了 [RES-1 设计](../plans/2026-11-13-res1-design.md)、[claim schema 收口](2026-11-15-res1-claim-schema-consolidation.md)、[S2 阈值包](2026-11-14-res1-s2-thresholds.md)、[离线 pilot 构造](2026-11-15-res1-offline-pilot-construction.md)、[M3-M5 anchor 仿真](2026-11-15-res1-anchor-sim-m3-m5.md) 与 [参考项目深挖](2026-11-14-reference-projects-deep-dive.md) 的相关节；检查器的 `Change`、`diff_scope`、`approval_grant` 与 `impact_radius` 行为重开了 `packages/orsi-eval-demo/src/res1_check.rs` 核对。
+输入是三路 findings：转述主张与 RSI 口径的逐条对照、RES-1 覆盖/gap/conflict 映射、参考项目结构对照（本报告不使用外部标准；NIST/ISO 等标准对照不在本次输入与正文内，也不作为任何判断依据）。同时复核了 [RES-1 设计](../plans/2026-11-13-res1-design.md)、[claim schema 收口](2026-11-15-res1-claim-schema-consolidation.md)、[S2 阈值包](2026-11-14-res1-s2-thresholds.md)、[离线 pilot 构造](2026-11-15-res1-offline-pilot-construction.md)、[M3-M5 anchor 仿真](2026-11-15-res1-anchor-sim-m3-m5.md) 与 [参考项目深挖](2026-11-14-reference-projects-deep-dive.md) 的相关节；检查器的 `Change`、`diff_scope`、`approval_grant` 与 `impact_radius` 行为重开了 `crates/rsi-eval-demo/src/res1_check.rs` 核对。
 
-证据标签沿用既有语料：`A` 表示业界已采用（生产 harness、官方 benchmark、正式标准或监管文本），`P` 表示论文或方法学公式，`D` 表示 ORSI 设计判断，`G` 表示缺口；这四类只标 ORSI 侧判断，不分高低。文章数字另用 `E0`-`E4` 的 EvidenceRef 等级（来自 [RSI 诊断与归因](2026-11-03-rsi-diagnosis-attribution.md) 的「证据等级与四轴置信度」一节，是另一套，不与 `A`/`P`/`D`/`G` 互为等级）。转述未附论文原文、技术报告或可复算包，所有数字按 `E0`（无 locator 的断言，不可用）处理，不是 `E1`。
+证据标签沿用既有语料：`A` 表示业界已采用（生产 harness、官方 benchmark、正式标准或监管文本），`P` 表示论文或方法学公式，`D` 表示 RSI 设计判断，`G` 表示缺口；这四类只标 RSI 侧判断，不分高低。文章数字另用 `E0`-`E4` 的 EvidenceRef 等级（来自 [RSI 诊断与归因](2026-11-03-rsi-diagnosis-attribution.md) 的「证据等级与四轴置信度」一节，是另一套，不与 `A`/`P`/`D`/`G` 互为等级）。转述未附论文原文、技术报告或可复算包，所有数字按 `E0`（无 locator 的断言，不可用）处理，不是 `E1`。
 
-本文新提出的字段、枚举、事件与 cap 规则全部标 `D`；它们不是 schema、不是已生效标准，也没有 owner 签署。文章数字只在「作者自述」意义上引用，不写成 ORSI 实测。
+本文新提出的字段、枚举、事件与 cap 规则全部标 `D`；它们不是 schema、不是已生效标准，也没有 owner 签署。文章数字只在「作者自述」意义上引用，不写成 RSI 实测。
 
 ### 0.3 边界
 
 本文只做设计研究：不改代码、不改现有文档、不写 schema、不签规则、不替 owner 做选择；唯一产物是本文件。
 
-本文不回溯原文，不核对 11.8T tokens、47.78→51.96→56.83 或「首个」的检索边界；在这些 locator 补齐之前，案例只能作为设计输入，不能作为 ORSI claim 的 `evidence_refs`。
+本文不回溯原文，不核对 11.8T tokens、47.78→51.96→56.83 或「首个」的检索边界；在这些 locator 补齐之前，案例只能作为设计输入，不能作为 RSI claim 的 `evidence_refs`。
 
-本文不判断参考项目的许可证可否再分发；结构可研究，代码与文档不复制，实际借用需另行法务确认。本文也不声称 ORSI 的字段设计独特或最先进；它只说明在当前设计下哪些结构与缺口存在。
+本文不判断参考项目的许可证可否再分发；结构可研究，代码与文档不复制，实际借用需另行法务确认。本文也不声称 RSI 的字段设计独特或最先进；它只说明在当前设计下哪些结构与缺口存在。
 
 ## 1. 案例事实与证据等级
 
@@ -34,7 +34,7 @@ Updated: 2026-11-15
 
 **来源。** 公众号 PaperAgent，2026-11-15 10:47，标题《RSI大突破，超过Qwen！RSI式闭环预训练技术公开》；转述未附原文 URL，本文只拿到转述，没有论文原文、技术报告或可复算包。本节与 §1.2 的每行标 `source: article`，locator 记 `line: 0`：转述没有原文行号，不能给出更细的定位。
 
-| 主张 | 性质 | 在 ORSI 的落点 | 来源 |
+| 主张 | 性质 | 在 RSI 的落点 | 来源 |
 |---|---|---|---|
 | 转述称这是「全球首个公开详细描述的、把 RSI 式闭环用于完整前沿预训练项目的案例」 | 优先权叙事，需要穷尽检索边界与「同类工作」比较类 | `scope` 的禁止措辞；设计 §3.2 现有字面是 SOTA/最强/行业第一，把「首个/首次」纳入是本文的 `D` 扩展（OD-14）；不参与 grade 计算 | `article`（`line: 0`） |
 | 「超过 Qwen3-30B-A3B」 | 不同后训练条件下的跨模型比较，不是同 base 配对；转述同时说 801 的 13 项均分 73.13，仅次于更大的 Qwen3.5-35B-A3B，高于 Qwen3-30B-A3B 的 66.16 | 非可比项；只能 side observation 或 benchmark proxy direction-only | `article`（`line: 0`） |
@@ -45,7 +45,7 @@ Updated: 2026-11-15
 
 ### 1.2 可检验工程事实
 
-案例对象是 SII & Xinxu AI 的 801-30B-A3B，从零训练，30B 总参数 / 3B 激活 MoE。下表是「可检验类型、当前不可核」的工程事实类陈述：它们有明确单位和数字，理论上可核对，但转述没有给运行记录、预算合同、checkpoint、task set digest、种子或分析代码，因此在 ORSI 里仍是作者自述。
+案例对象是 SII & Xinxu AI 的 801-30B-A3B，从零训练，30B 总参数 / 3B 激活 MoE。下表是「可检验类型、当前不可核」的工程事实类陈述：它们有明确单位和数字，理论上可核对，但转述没有给运行记录、预算合同、checkpoint、task set digest、种子或分析代码，因此在 RSI 里仍是作者自述。
 
 | 陈述 | 可检验类型 | 当前缺什么 | 证据等级 | 来源 |
 |---|---|---|---|---|
@@ -63,7 +63,7 @@ Updated: 2026-11-15
 
 转述列出的、与 grade 直接相关的 caveat 至少有五条，每一条都是独立的降级触发器。
 
-| caveat | ORSI 的判定 | 依据 |
+| caveat | RSI 的判定 | 依据 |
 |---|---|---|
 | 结果来自单个项目 | 外部效度未测；无 transfer split 时最高 `C2` | 设计 §3.4、§7.1 |
 | Tiny-SFT 没有多种子重复 | run-to-run 方差未量化；本报告建议 `run_count<3` 或 `seeds[]` 缺失封 `C1` direction-only，这是本报告的 `D` 提案，不是设计现行规则；单项目、无多种子不阻断按 task 配对的 CI | 本文 §3、§7；类比设计 §5.2 的 10-20 runs 稳定性建议；设计没有 seed-replication cap |
@@ -81,7 +81,7 @@ Updated: 2026-11-15
 - 不能证明外部效度或跨项目迁移：单项目、无 transfer edge。
 - 不能证明「超过」：跨模型、不同后训练条件、非配对。
 - 不能证明「首个」：没有比较类与检索截止日。
-- 不能让任何数字进入 ORSI 的 `evidence_refs`：没有 locator、bundle 或独立复核。
+- 不能让任何数字进入 RSI 的 `evidence_refs`：没有 locator、bundle 或独立复核。
 
 ## 2. 与 RES-1 的映射
 
@@ -106,7 +106,7 @@ Updated: 2026-11-15
 
 `ChangeCase` 的核心约束是「baseline 与 candidate 只允许在声明的改动上不同」。转述把数据管线、超参、智能体搜索策略与组织经验库混在一个「生产系统」叙事里，没有给出 baseline/candidate digest，也没有列出 bundle 成员；按 `B` 谓词，这连 claim 合法性都不成立，只能记 `REJECT` 或 `UNSCORED`，不是「证据弱的 C1」。
 
-即使把它拆成显式 bundle，47.78→51.96→56.83 也只能报 `BUNDLE_EFFECT`：bundle 的 grade 取成员 grade 的最小值，未触发成员记 `unverified`，交互或符号不一致记 `CONFOUNDED`；没有交互测量时不得声称「协同」。转述称作者说「不能归因到单一修复」，这正好是 ORSI 的正确 verdict 词，不是需要被绕过的限制。
+即使把它拆成显式 bundle，47.78→51.96→56.83 也只能报 `BUNDLE_EFFECT`：bundle 的 grade 取成员 grade 的最小值，未触发成员记 `unverified`，交互或符号不一致记 `CONFOUNDED`；没有交互测量时不得声称「协同」。转述称作者说「不能归因到单一修复」，这正好是 RSI 的正确 verdict 词，不是需要被绕过的限制。
 
 **系统级 bundle 不豁免 d/R。** 设计 §7.3 只要求 `change` 对象持有 `recursion_degree` 与 `impact_radius`，未规定 bundle 成员逐个声明；本报告建议逐成员分类，并取最高 d 与最大 R 作为 bundle 下限（`D` 提案，设计未给 bundle 级取法）。如果智能体搜索用于选择候选，它属 selection policy，至少按 d1/R2 讨论，bundle 不能把它降回 d0。当前检查器已校验 d/R 映射（`E_IMPACT_RADIUS`），但报告不分类时 checker 无从判断成员的真实归属。
 
@@ -114,7 +114,7 @@ Updated: 2026-11-15
 
 RES-1 已有 `generation` 与 `parent_claim_id`，但它们只描述候选在 lineage 中的位置，不能表达「同一项目、同一预算、第 N 次干预、六条闭环之一」。转述的六条闭环因此只有两种落法：变成六份互不关联的 claim，或变成一份无法追溯各闭环的 claim；前者失去项目上下文，后者会把不同机制的效应混在一起。
 
-ORSI 需要的不是新 grade，而是 loop 级 envelope：`loop_id`、`intervention_id`、`project_id`、`loop_context_digest`、`feedback_from_claim_ids[]` 与 `iteration_outcome`。它们只做分组与追溯，不做评分；loop 之间仍禁止合并评分。参考证据修正 C1 进一步要求：`loop_id` 不得复用 `round`、`generation` 或任何既有序号字段；`intervention_id` 应是 opaque 标识，若需要迭代序号另名 `iteration_index`，不得把「轮次」与「谱系深度」混用一个字段。
+RSI 需要的不是新 grade，而是 loop 级 envelope：`loop_id`、`intervention_id`、`project_id`、`loop_context_digest`、`feedback_from_claim_ids[]` 与 `iteration_outcome`。它们只做分组与追溯，不做评分；loop 之间仍禁止合并评分。参考证据修正 C1 进一步要求：`loop_id` 不得复用 `round`、`generation` 或任何既有序号字段；`intervention_id` 应是 opaque 标识，若需要迭代序号另名 `iteration_index`，不得把「轮次」与「谱系深度」混用一个字段。
 
 ### 2.4 budget、run variance 与条件绑定
 
@@ -136,7 +136,7 @@ RES-1 的 claim 十元组要求 `endpoint_id`、定义、单位、方向、聚�
 
 ### 2.7 ApprovalGrant 与 C4
 
-转述称「人类保留排查优先级与修复批准权」，这与 ORSI 对 d1 要求人类元层授权同构，但只有权力归属，没有授权记录。`ApprovalGrant` 需要 owner、scope、max_uses、expires_at、rollback_ref；没有 Grant 的 d1 一律 `UnsupportedChangeClass`。转述未给出这五项（原文是否给出未核），所以只能算合规姿态，不能算已授权 d1。当前 `--res1-check` 已实现该规则：d1 缺 Grant 或 `approval_mode` 非 `one_shot` 时记 `E_D1_NO_APPROVAL_GRANT`/`E_D1_APPROVAL_MODE`，并在 `cap_findings` 追加 `change.approval_grant` 的 `REJECT` cap，结果是 `valid=false` 且 `effective_grade=REJECT`。
+转述称「人类保留排查优先级与修复批准权」，这与 RSI 对 d1 要求人类元层授权同构，但只有权力归属，没有授权记录。`ApprovalGrant` 需要 owner、scope、max_uses、expires_at、rollback_ref；没有 Grant 的 d1 一律 `UnsupportedChangeClass`。转述未给出这五项（原文是否给出未核），所以只能算合规姿态，不能算已授权 d1。当前 `--res1-check` 已实现该规则：d1 缺 Grant 或 `approval_mode` 非 `one_shot` 时记 `E_D1_NO_APPROVAL_GRANT`/`E_D1_APPROVAL_MODE`，并在 `cap_findings` 追加 `change.approval_grant` 的 `REJECT` cap，结果是 `valid=false` 且 `effective_grade=REJECT`。
 
 C4 需要多代改进速率复利、改进器自身变好、外部锚与独立复现、预算跨代匹配；转述只给同一代内三个 checkpoint 的分数，不是多代复利，也不是改进器自身变好。C4 的 `recursion_degree` 前件是 `≥ d1`，不要求 d2；本案例缺的是 d1 所需的外部锚、Grant 与多代证据，不是「没有改 verifier/judge/Gate」。因此 C4 在 RES-1 v0.1 仍是 `NOT_RUN`/`REJECT`，不能因为规模大就打开。
 
@@ -314,11 +314,11 @@ d0 的人类 triage 与修复批准没有 Grant 要求，也不会被记录；�
 
 ## 10. Implementation status（2026-11-15）
 
-2026-11-15 的 schema-only 切片已落盘：`packages/orsi-eval-demo/schemas/res1-claim-1.schema.json` 的 `$defs/canonical_claim` 新增 `loop_id`、`intervention_id`、`loop_context_digest`、`feedback_from_claim_ids`、`iteration_outcome` 与 `condition_binding`，`$defs/canonical_budget` 新增 `run_count`、`seeds` 与 `seed_namespace`；九个字段都标 `pending_m2`，都不进 active 根 `required`。这个标注是 `x-orsi-status` 的「未签」状态，不是 §3 的 M2 disposition 分类：§3 把 loop 五字段记为 `pending_m2`（M3 ADR）、把 `run_count`/`seeds`/`condition_binding` 记为 `m2_extension`，两套术语在本文 §3 与 schema 注解之间是互补而非互相取代。`condition_binding` 只保留 `condition_digest`、`base_model` 与 `post_training_condition`，不复制 `context.model_binding`/`budget.design` 的 `model_id`、`model_revision`、`tokenizer_profile_hash`、`price_version`。
+2026-11-15 的 schema-only 切片已落盘：`crates/rsi-eval-demo/schemas/res1-claim-1.schema.json` 的 `$defs/canonical_claim` 新增 `loop_id`、`intervention_id`、`loop_context_digest`、`feedback_from_claim_ids`、`iteration_outcome` 与 `condition_binding`，`$defs/canonical_budget` 新增 `run_count`、`seeds` 与 `seed_namespace`；九个字段都标 `pending_m2`，都不进 active 根 `required`。这个标注是 `x-rsi-status` 的「未签」状态，不是 §3 的 M2 disposition 分类：§3 把 loop 五字段记为 `pending_m2`（M3 ADR）、把 `run_count`/`seeds`/`condition_binding` 记为 `m2_extension`，两套术语在本文 §3 与 schema 注解之间是互补而非互相取代。`condition_binding` 只保留 `condition_digest`、`base_model` 与 `post_training_condition`，不复制 `context.model_binding`/`budget.design` 的 `model_id`、`model_revision`、`tokenizer_profile_hash`、`price_version`。
 
-active 根、`--res1-check`、旧 fixture 与旧 `request_digest`（`a1e0a3fc…`，已由测试钉住）均不变；深挖报告 §4.3 现在同时记录两份 fixture：`packages/orsi-eval-demo/tests/fixtures/res1_claim_system_v0.json` 是 checker-neutral fixture（保留 active 根 budget 旧值，证明新增字段不改变 digest），`packages/orsi-eval-demo/tests/fixtures/res1_claim_canonical_loop_v1.json` 是 canonical-valid fixture（使用 canonical 预算枚举，active checker 会拒绝它）。结构断言在 `packages/orsi-eval-demo/tests/res1_schema.rs` 的五个 `canonical_loop_*` 测试与一个 canonical fixture 枚举测试。两份 fixture 都只证明结构形状，不证明 active 根验证了 canonical fixture，也没有新增 checker cap；`run_count<3` 的 C1 cap 仍是本文 §7 的 `D` 提案，未实现、未签。
+active 根、`--res1-check`、旧 fixture 与旧 `request_digest`（`a1e0a3fc…`，已由测试钉住）均不变；深挖报告 §4.3 现在同时记录两份 fixture：`crates/rsi-eval-demo/tests/fixtures/res1_claim_system_v0.json` 是 checker-neutral fixture（保留 active 根 budget 旧值，证明新增字段不改变 digest），`crates/rsi-eval-demo/tests/fixtures/res1_claim_canonical_loop_v1.json` 是 canonical-valid fixture（使用 canonical 预算枚举，active checker 会拒绝它）。结构断言在 `crates/rsi-eval-demo/tests/res1_schema.rs` 的五个 `canonical_loop_*` 测试与一个 canonical fixture 枚举测试。两份 fixture 都只证明结构形状，不证明 active 根验证了 canonical fixture，也没有新增 checker cap；`run_count<3` 的 C1 cap 仍是本文 §7 的 `D` 提案，未实现、未签。
 
-`pending_m3` 没有进入 schema 或测试常量：RD-04 提议的第七个 `x-orsi-status` 值未签，状态词表保持六值，loop 字段按 §3 的 disposition 记在散文里；`system_bundle`、`potential_metric`、`project_id` 与 contamination probe 枚举没有进入本切片，OD-01、OD-03、OD-04、OD-05、OD-13 与 RD-02、RD-04 仍未签。字段语义、M2/M3 ADR 归属与 `seeds` 语义仍按本文 §3 与 §8 的未签项处理；实现决策、备选与复审修订见 [RES-1 system schema 笔记](../notes/implemented/architecture/2026-11-15-res1-system-schema.md)。
+`pending_m3` 没有进入 schema 或测试常量：RD-04 提议的第七个 `x-rsi-status` 值未签，状态词表保持六值，loop 字段按 §3 的 disposition 记在散文里；`system_bundle`、`potential_metric`、`project_id` 与 contamination probe 枚举没有进入本切片，OD-01、OD-03、OD-04、OD-05、OD-13 与 RD-02、RD-04 仍未签。字段语义、M2/M3 ADR 归属与 `seeds` 语义仍按本文 §3 与 §8 的未签项处理；实现决策、备选与复审修订见 [RES-1 system schema 笔记](../notes/implemented/architecture/2026-11-15-res1-system-schema.md)。
 
 ## 相关
 
@@ -328,4 +328,4 @@ active 根、`--res1-check`、旧 fixture 与旧 `request_digest`（`a1e0a3fc…
 - [RES-1 S2 pilot 设计](2026-11-14-res1-s2-pilot-design.md)
 - [RES-1 离线 pilot 构造](2026-11-15-res1-offline-pilot-construction.md)
 - [RES-1 anchor 仿真 M3/M4/M5](2026-11-15-res1-anchor-sim-m3-m5.md)
-- [ORSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)
+- [RSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)

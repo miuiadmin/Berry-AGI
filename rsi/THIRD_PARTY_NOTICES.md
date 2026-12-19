@@ -28,7 +28,7 @@ SOFTWARE.
 
 ## BigCodeBench v0.1.4
 
-`packages/orsi-eval-demo/fixtures/real/bigcodebench_suite.json` 中的 18 个任务（12 gate + 6 anchor）来自 [BigCodeBench](https://github.com/bigcode-project/bigcodebench) v0.1.4 数据集，按 Apache License 2.0 使用。
+`crates/rsi-eval-demo/fixtures/real/bigcodebench_suite.json` 中的 18 个任务（12 gate + 6 anchor）来自 [BigCodeBench](https://github.com/bigcode-project/bigcodebench) v0.1.4 数据集，按 Apache License 2.0 使用。
 
 - 源 URL：https://huggingface.co/datasets/bigcode/bigcodebench
 - 版本：v0.1.4
@@ -244,7 +244,7 @@ SOFTWARE.
 
 ## Exercism Python track（Aider Polyglot 的 4 个 runner case）
 
-`packages/orsi-eval-demo/fixtures/real/aider_polyglot_transfer.json` 中的 4 个练习（grade-school、phone-number、list-ops、pig-latin）来自 [Aider Polyglot Benchmark](https://github.com/Aider-AI/polyglot-benchmark/tree/7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f/python/exercises/practice) 收录的 [Exercism Python track](https://github.com/exercism/python)，按 MIT License 使用。
+`crates/rsi-eval-demo/fixtures/real/aider_polyglot_transfer.json` 中的 4 个练习（grade-school、phone-number、list-ops、pig-latin）来自 [Aider Polyglot Benchmark](https://github.com/Aider-AI/polyglot-benchmark/tree/7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f/python/exercises/practice) 收录的 [Exercism Python track](https://github.com/exercism/python)，按 MIT License 使用。
 
 - 源 URL：https://github.com/exercism/python
 - 收录副本：https://github.com/Aider-AI/polyglot-benchmark/tree/7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f/python/exercises/practice

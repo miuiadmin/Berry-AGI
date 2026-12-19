@@ -6,13 +6,13 @@ Updated: 2026-11-01
 
 一句话说明：验证「CLI 核心 + 渠道器」是否成立，结论是 CLI 应作控制面、核心应是同一契约背后的库、每个宿主一个薄 Host Adapter；「渠道器」不能同时指宿主适配、分发渠道与产品集成面。
 
-> 范围变更（2026-11-01）：创始人决定 ORSI 同时实现完整 Agent runtime。本文「ORSI 不做用户任务编排器」的边界结论已被取代；CLI 控制面、四层切分与 Adapter 契约仍然有效，runtime 需要作为新增层纳入 v1 架构。见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
+> 范围变更（2026-11-01）：创始人决定 RSI 同时实现完整 Agent runtime。本文「RSI 不做用户任务编排器」的边界结论已被取代；CLI 控制面、四层切分与 Adapter 契约仍然有效，runtime 需要作为新增层纳入 v1 架构。见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-rsi-scope-decisions.md)。
 
 ## 问题
 
-用户提出：ORSI 的核心做成 CLI，方便引入其他产品；核心保持通用，另做「渠道器」适配不同渠道。本调研回答：
+用户提出：RSI 的核心做成 CLI，方便引入其他产品；核心保持通用，另做「渠道器」适配不同渠道。本调研回答：
 
-1. CLI 是否适合作为 ORSI 的核心产品形态？
+1. CLI 是否适合作为 RSI 的核心产品形态？
 2. 「核心 + 渠道器」的切分是否成立，边界应该划在哪？
 3. 渠道器适配的是 Agent 宿主、分发渠道，还是其他产品的集成面？
 4. CLI 与 library、MCP、daemon、native plugin 各自适用什么条件？
@@ -21,15 +21,15 @@ Updated: 2026-11-01
 ## 方法与来源
 
 - 编排：Workflow 运行 9 个 agent。4 个子课题各一个深度分析 agent 与一个独立核验 agent，最后 1 个综合 agent；Markdown 输出。
-- 材料：本机 git 2.54.0、gh 2.102.0、docker 29.8.2、kubectl 1.33.9 的实际命令输出；Terraform、OpenTelemetry、LSP、MCP、Dagger、Nx、Bazel、ESLint、Prettier 的官方文档；`参考项目/` 中的 Hermit、teamai-cli、SkillsGate、spec-kit、superpowers、Harness²、Raven；[宿主能力探测](2026-11-01-host-probe-and-eval-instrumentation.md) 与 [P0 协议深研](2026-11-01-p0-protocols.md)。
+- 材料：本机 git 2.54.0、gh 2.102.0、docker 29.8.2、kubectl 1.33.9 的实际命令输出；Terraform、OpenTelemetry、LSP、MCP、Dagger、Nx、Bazel、ESLint、Prettier 的官方文档；`references/` 中的 Hermit、teamai-cli、SkillsGate、spec-kit、superpowers、Harness²、Raven；[宿主能力探测](2026-11-01-host-probe-and-eval-instrumentation.md) 与 [P0 协议深研](2026-11-01-p0-protocols.md)。
 - 证据等级：verified（本机执行或源码）、docs（官方文档）、inference（推断）、unknown；核验 agent 尝试推翻架构判断，并纠正了三处先例误读。
-- 未实现 ORSI CLI，未做跨宿主安装，未接第三方产品；本文是架构候选，不是已定决策。
+- 未实现 RSI CLI，未做跨宿主安装，未接第三方产品；本文是架构候选，不是已定决策。
 
 ## 结论
 
 ### Thesis
 
-**ORSI 应该做 CLI 核心，但不应该做把宿主适配与分发合并的「渠道器」。**
+**RSI 应该做 CLI 核心，但不应该做把宿主适配与分发合并的「渠道器」。**
 
 CLI 是面向人、CI 与其他产品的主契约；MCP 承担只读次契约；SDK 是同一契约的进程内绑定；核心是同一契约背后的库。每个宿主一个薄 Host Adapter；分发源与产品嵌入面各自独立。
 
@@ -56,7 +56,7 @@ CLI 是面向人、CI 与其他产品的主契约；MCP 承担只读次契约；
 | **Core** | 资产库、TraceEvent 归一化、EvalContract 与报告、提案与归因、审批治理、安装账本编排 | 不出现宿主专有分支；不做宿主安装细节 |
 | **Host Adapter** | 识别宿主产品与运行时、表面映射、注入与卸载、配置补丁、事件方言归一 | 不做取件、registry、评测、审批 |
 | **Distribution Source** | npm、Homebrew、各 Agent marketplace、DSH pnpm、企业私有源；取件、digest、更新与撤销 | 不决定资产内容与评测 |
-| **Embedding Surface** | 其他产品调用 ORSI 的方式：优先 shell out 到 CLI，其次 SDK，MCP 只做只读工具面 | 不复制第二套实现 |
+| **Embedding Surface** | 其他产品调用 RSI 的方式：优先 shell out 到 CLI，其次 SDK，MCP 只做只读工具面 | 不复制第二套实现 |
 
 ### 命名建议
 
@@ -70,14 +70,14 @@ CLI 是面向人、CI 与其他产品的主契约；MCP 承担只读次契约；
 
 | 命令 | 作用 |
 |---|---|
-| `orsi detect` | 探测已安装宿主、产品与运行时版本、配置根、trust 状态 |
-| `orsi capabilities` | 输出宿主能力与证据等级，供机器消费 |
-| `orsi install` / `uninstall` | 安装/卸载资产，带 plan、dry-run、幂等与回滚 |
-| `orsi events ingest` / `watch` | 接收 hook spool 或流式事件，归一化入库 |
-| `orsi eval run/status/cancel` | 运行评测作业，输出 contract 与报告 |
-| `orsi propose` / `apply` / `rollback` | 提案、应用与回滚资产变更 |
-| `orsi doctor` | 诊断配置、残留、版本漂移与 trust |
-| `orsi version` / `serve --read-only` | 版本握手；只读服务，不承担用户任务编排 |
+| `rsi detect` | 探测已安装宿主、产品与运行时版本、配置根、trust 状态 |
+| `rsi capabilities` | 输出宿主能力与证据等级，供机器消费 |
+| `rsi install` / `uninstall` | 安装/卸载资产，带 plan、dry-run、幂等与回滚 |
+| `rsi events ingest` / `watch` | 接收 hook spool 或流式事件，归一化入库 |
+| `rsi eval run/status/cancel` | 运行评测作业，输出 contract 与报告 |
+| `rsi propose` / `apply` / `rollback` | 提案、应用与回滚资产变更 |
+| `rsi doctor` | 诊断配置、残留、版本漂移与 trust |
+| `rsi version` / `serve --read-only` | 版本握手；只读服务，不承担用户任务编排 |
 
 六条不变式：
 
@@ -94,9 +94,9 @@ CLI 是面向人、CI 与其他产品的主契约；MCP 承担只读次契约；
 - **CapabilitySet**：宿主产品、运行时、scope、surface、path、format、install_mode、evidence、probe_kind、observed_at、limits；缺失即不具备，未知字段忽略。
 - **Lifecycle**：detect → plan → apply → probe → events；plan 确定性，apply 幂等，probe 分「免费」与「起进程握手」两级。
 
-**hooks 是短命进程，不能承诺跨进程 AsyncIterable。** P0 候选用 spool 契约：hook 写 JSONL 或调 `orsi events ingest`，CLI 去重、归一、入库；offset、checkpoint、背压与崩溃恢复在 P1 设计。
+**hooks 是短命进程，不能承诺跨进程 AsyncIterable。** P0 候选用 spool 契约：hook 写 JSONL 或调 `rsi events ingest`，CLI 去重、归一、入库；offset、checkpoint、背压与崩溃恢复在 P1 设计。
 
-**InstallLedger** 记录 bundle_id、host、host_version_range、scope、files（path、sha256、ownership）、config_patches（before/after hash）、rollback_dir、tombstone、orsi_version；无记录的文件不假定属于 ORSI，卸载只删哈希匹配且 ownership=whole 的文件。
+**InstallLedger** 记录 bundle_id、host、host_version_range、scope、files（path、sha256、ownership）、config_patches（before/after hash）、rollback_dir、tombstone、rsi_version；无记录的文件不假定属于 RSI，卸载只删哈希匹配且 ownership=whole 的文件。
 
 **版本与稳定度**：稳定核心集体版本化，扩展才独立版本；schema 分 Development 与 Stable 两档，不设一个全局版本号。Conformance tests 覆盖 plan 确定性、apply 幂等、哈希守卫、正负 canary、卸载零残留、hook 崩溃 fail-open、stdout 纯净、退出码映射、宿主升级漂移；按 install_mode 分套，guided-manual 不能沿用 native-plugin 的零残留断言。
 
@@ -131,7 +131,7 @@ core+adapter 自身也会失败：宿主数乘能力面超出维护带宽；按�
 - **#4 形态组合**：候选是 CLI 作控制面、Host Adapter 作执行者、原生插件作投递壳、MCP 只读兜底、daemon 延后。P0 的 Adapter 可先做进程内模块，但契约按可进程外化设计（描述符、能力握手、JSON/JSONL I/O），升级到独立进程不改核心。若首个目标唯一入口是 GUI，或核心必须在模型循环内生效，这个候选要翻转。
 - **#8 TraceEvent 层级与 P0 起手顺序**：三层还是五层由 10 条 Claude 加 10 条 Codex 真实会话的字段填充率决定；至少三层 80% 才考虑五层。P0 第一产物候选是契约、账本与单宿主 canary，不是五宿主矩阵。
 - **#11 Workflow 资产与可执行 step**：v1 候选只收声明式 YAML 加 Markdown，步骤只收 prompt、check、gate、handoff，不收 executable primitive；若未来收，必须单列 kind、本地信任根、沙箱与 digest。Workflow 的定义、版本与门禁归核心，执行语义归宿主，Adapter 只物化。
-- **#12 本地信任根与外部副作用回滚**：信任必须来自本地显式用户动作，模型文本不能推导；审批 token 不进 argv；TOOL_CONFIG 默认 L3、v1 可考虑禁止自动应用；外部副作用要有幂等键、回执与 result_unknown。宿主退出码要先归一化：Claude 在目标未安装时 uninstall 返回 1，与 ORSI 的幂等 0 语义冲突。
+- **#12 本地信任根与外部副作用回滚**：信任必须来自本地显式用户动作，模型文本不能推导；审批 token 不进 argv；TOOL_CONFIG 默认 L3、v1 可考虑禁止自动应用；外部副作用要有幂等键、回执与 result_unknown。宿主退出码要先归一化：Claude 在目标未安装时 uninstall 返回 1，与 RSI 的幂等 0 语义冲突。
 
 ### Unknowns
 
@@ -156,8 +156,8 @@ core+adapter 自身也会失败：宿主数乘能力面超出维护带宽；按�
 
 ## 适用边界
 
-- 本文基于通用系统文档、本机 CLI 实测与本地先例的静态阅读；没有实现 ORSI CLI，也没有做跨宿主安装或第三方产品集成。
+- 本文基于通用系统文档、本机 CLI 实测与本地先例的静态阅读；没有实现 RSI CLI，也没有做跨宿主安装或第三方产品集成。
 - CLI 的退出码、JSON envelope、spool 契约与 conformance tests 是候选设计，不是已定协议；需要在 E1 中用合成夹具验证。
 - Qoder 与 WorkBuddy 只有 GUI 入口；本文的「CLI 控制面」在这两家会降级为引导加文件级注入，不能承诺一键安装。
 - 通用先例中 Terraform、OTel、Dagger、Nx、Bazel、ESLint、Prettier 未在本机安装，相关结论为 docs-only；MCP 规范仍在演进，不能当稳定底座。
-- 本文不是对决策 #4 的替代；分层、命名与形态组合仍需 [决策计划](../plans/2026-10-31-orsi-open-decisions.md) 定稿。
+- 本文不是对决策 #4 的替代；分层、命名与形态组合仍需 [决策计划](../plans/2026-10-31-rsi-open-decisions.md) 定稿。

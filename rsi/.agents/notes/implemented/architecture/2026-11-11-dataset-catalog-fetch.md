@@ -4,20 +4,20 @@ Status: implemented — 新增 `res0-dataset-catalog-1` 的仓内嵌目录、`--
 
 ## Problem
 
-三路侦察已把 56 条评测集收敛成 [catalog.json](../../../../packages/orsi-eval-demo/datasets/catalog.json)，但仓库里没有消费它的命令：用户要手工读 JSON、自己拼 Hugging Face URL、确认 SHA-256，再把第三方数据放到某个目录。这一步容易拿到 unpinned copy、把数据写进仓库，或者把 gated/docker 条目误当成可一键下载。目录本身也需要一个可执行的校验入口：schema 版本、id 唯一、direct 条目至少有一个文件、文件路径相对安全、字节数有效、SHA-256 形态正确、acquisition 取值已知；否则目录漂移只能靠人读。
+三路侦察已把 56 条评测集收敛成 [catalog.json](../../../../crates/rsi-eval-demo/datasets/catalog.json)，但仓库里没有消费它的命令：用户要手工读 JSON、自己拼 Hugging Face URL、确认 SHA-256，再把第三方数据放到某个目录。这一步容易拿到 unpinned copy、把数据写进仓库，或者把 gated/docker 条目误当成可一键下载。目录本身也需要一个可执行的校验入口：schema 版本、id 唯一、direct 条目至少有一个文件、文件路径相对安全、字节数有效、SHA-256 形态正确、acquisition 取值已知；否则目录漂移只能靠人读。
 
 同时，目录里 23 条 direct 的 pin 状态起初并不齐：16 条 direct 的每个文件都有 64 位 SHA-256；7 条 direct 的 19 个非 LFS JSON/JSONL/CSV 文件在 survey 阶段无法从 Hugging Face tree 取得 SHA-256，按 schema 留空。2026-11-11 获取时对这 19 个文件逐一实测并把 SHA-256 回填到 catalog，现有 23 条 direct / 69 个文件全部 pinned；代码仍保留空值作为未来条目的显式 unpinned 状态，但 bundled 目录不再含空值。
 
 ## Decision
 
-- 新增 `packages/orsi-eval-demo/src/dataset_catalog.rs`，用 `include_str!("../datasets/catalog.json")` 加载目录，serde 反序列化 `Catalog`/`CatalogEntry`/`CatalogFile`。`Catalog::from_json_str` 供测试注入合成目录；`Catalog::bundled` 供 CLI 使用。校验 `schema_version == res0-dataset-catalog-1`、id 唯一且是安全单段目录名、acquisition 是 `direct|builtin|git|docker|gated|blocked`、direct 条目至少一个文件、文件 path 是安全的相对路径（拒绝绝对路径、`..`、反斜杠、尾斜杠）、URL 是 HTTPS、bytes 在 `1..=209715200`、sha256 为空或 64 位十六进制、同一 entry 内 path 不重复、core_ids 不重复且都指向 entries。空 sha256 仍是 schema 允许的 unpinned 状态，供未来条目首次获取；2026-11-11 acquisition 已把 bundled 目录的 19 个空值全部实测回填，因此当前 23 条 direct 全部 pinned。
+- 新增 `crates/rsi-eval-demo/src/dataset_catalog.rs`，用 `include_str!("../datasets/catalog.json")` 加载目录，serde 反序列化 `Catalog`/`CatalogEntry`/`CatalogFile`。`Catalog::from_json_str` 供测试注入合成目录；`Catalog::bundled` 供 CLI 使用。校验 `schema_version == res0-dataset-catalog-1`、id 唯一且是安全单段目录名、acquisition 是 `direct|builtin|git|docker|gated|blocked`、direct 条目至少一个文件、文件 path 是安全的相对路径（拒绝绝对路径、`..`、反斜杠、尾斜杠）、URL 是 HTTPS、bytes 在 `1..=209715200`、sha256 为空或 64 位十六进制、同一 entry 内 path 不重复、core_ids 不重复且都指向 entries。空 sha256 仍是 schema 允许的 unpinned 状态，供未来条目首次获取；2026-11-11 acquisition 已把 bundled 目录的 19 个空值全部实测回填，因此当前 23 条 direct 全部 pinned。
 - `--list-datasets` 只读嵌入目录，不联网。人类输出列为 id/category/acquisition/size/files/license/gated，并在表头给出总条数、direct 条数、fully pinned 条数与 core 字节数；`--list-datasets --json` 输出完整的 `res0-dataset-catalog-1` 目录 JSON（条目保留 files/requirements/verifier/adoption/notes）。展示层不做网络探测，也不重新计算 pin。
 - `--fetch-dataset <id> --dataset-dir <dir>` 只接受 `acquisition=direct`。目标 `<dir>/<id>` 必须解析到仓库外：复用 `repo_guard` 的构建 checkout 与目标祖先 `.git`/workspace `Cargo.toml` 发现，先解析最近已存在祖先再拼回缺失组件，因此 `..` 穿越、指向仓内的符号链接、复制二进制到另一个 checkout 都会被拒绝，且拒绝发生在创建文件之前。目标已存在时拒绝符号链接，创建后再 canonicalize 校验仍在 `<dir>` 下；每个文件父目录创建后也 canonicalize 校验没有借符号链接逃出目标。
 - 每个文件先写唯一的同目录 `.part`（pid、进程内计数器与纳秒后缀），用 `curl -q --fail --location --silent --show-error --proto =https --proto-redir =https --max-redirs 5 --max-time 300 --max-filesize 209715200 --output <part>` 下载；`Local` 源只用于测试，用 `create_new` + `io::copy`。下载后从磁盘流式复算 SHA-256 与字节数，不把响应读进内存；有 pin 时哈希不符、无 pin 时字节数不符，返回 typed error 并删除本次 `.part`。所有文件都通过后才 rename 到最终路径，rename 后回读复算；发布不一致删除该目标并返回 typed error。成功后原子写 `MANIFEST.json`（`res0-dataset-manifest-1`，含 catalog schema、id、source、license、revision、逐文件 path/url/bytes/实测 sha256 与 `fetched_at`，时间用内置的 civil-from-days 算法格式化为 UTC RFC3339，不新增 chrono 依赖）。
 - 已有目标文件哈希与 pin 一致时不重新下载；不一致，或条目无 pin，默认返回 `ExistingFileDiffers` 并退出 1。`--force` 只允许替换该条目列出的文件，不删除无关文件，也不删除已有的 `.part`；manifest 是命令自有输出，成功一次就重建。报告 `res0-dataset-fetch-1` 含 id/name/source/license/revision/target/files/bytes/gated/offline/caveats；caveats 固定写明第三方数据、非 provenance attestation、license 未决、数据在仓外，若条目有 unpinned 文件再追加「实测哈希已写入 manifest，但未对上游 pin 校验」。
 - CLI 退出码：`--fetch-dataset` 缺值、缺 `--dataset-dir`、`--dataset-dir` 单独出现、与 suite/`--run-all`/`--fetch-bfcl`/`--ledger`/`--compare`/`--history`/`--out`/`--list-datasets` 混用退出 2；`--list-datasets` 与 suite/`--run-all`/`--fetch-bfcl`/`--ledger`/`--compare`/`--history`/`--out`/`--fetch-dataset`/`--dataset-dir` 混用退出 2；未知 flag 与 `--flag=value` 形式也退出 2；未知 id、非 direct、哈希/字节不符、仓内目标、curl 失败退出 1。`--force` 只允许与 `--fetch-dataset` 或既有的 `--fetch-bfcl` 同用。BFCL v3 simple 是 `builtin`，不进 `--fetch-dataset`，继续用 `--fetch-bfcl`。
 - 不新增 Rust 依赖：网络仍走 `curl` 子进程，manifest 原子写复用 `report_io::write_json_atomic`，仓内目标拒绝复用 `repo_guard`。测试 `tests/dataset_catalog.rs` 用合成目录与本地源目录覆盖成功、哈希不符、字节不符、已有不同文件、`--force`、无 pin 首次记录、仓内目标、未知 id、非 direct、缺 `--dataset-dir` 与冲突参数；`Local` 分支只在测试使用，CLI 生产路径固定走 Hugging Face。
-- 真实验收先获取最小 direct 条目 `assistantbench-dev`（36,058 字节）到 `/tmp/orsi-dataset-real-fetch/assistantbench-dev/`，SHA-256 `c1abd710b99d6f810e2ce95cb6c43f31828dacd778c9e4d9dd4ddad2eaee6ac4` 与 catalog pin 一致；随后用同一命令把 23 条 direct 全部获取到 `/Users/80417957/Documents/datasets/orsi-eval`，69 个文件、37,974,570 字节，逐文件 SHA-256/字节与 catalog pin 一致，顶层 `MANIFEST.json` 记录 23 条 entry；未把数据写入仓库，未运行第三方代码，未使用凭证。
+- 真实验收先获取最小 direct 条目 `assistantbench-dev`（36,058 字节）到 `/tmp/rsi-dataset-real-fetch/assistantbench-dev/`，SHA-256 `c1abd710b99d6f810e2ce95cb6c43f31828dacd778c9e4d9dd4ddad2eaee6ac4` 与 catalog pin 一致；随后用同一命令把 23 条 direct 全部获取到 `/Users/80417957/Documents/datasets/rsi-eval`，69 个文件、37,974,570 字节，逐文件 SHA-256/字节与 catalog pin 一致，顶层 `MANIFEST.json` 记录 23 条 entry；未把数据写入仓库，未运行第三方代码，未使用凭证。
 
 ## Alternatives considered
 
@@ -40,8 +40,8 @@ Status: implemented — 新增 `res0-dataset-catalog-1` 的仓内嵌目录、`--
 
 ## Related
 
-- [orsi-eval-demo README](../../../../packages/orsi-eval-demo/README.md)
-- [评测集目录](../../../../packages/orsi-eval-demo/datasets/catalog.json)
+- [rsi-eval-demo README](../../../../crates/rsi-eval-demo/README.md)
+- [评测集目录](../../../../crates/rsi-eval-demo/datasets/catalog.json)
 - [行业评测集目录与调研](../../../research/2026-11-11-industry-eval-datasets.md)
 - [BFCL 数据获取命令 `--fetch-bfcl`](2026-11-11-bfcl-pinned-fetch.md)
 - [RES-0 评测标准](../../../plans/2026-11-08-rsi-eval-standard-v0.md)

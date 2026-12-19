@@ -16,38 +16,38 @@ S2 pilot 设计已经给出 A1/B1/C1D1/CT1/J1/VF1 六张卡，但「怎么真的
 
 ### 0.2 方法与核验
 
-四条线并行：CT1 contamination fixture、J1 judge gold set、VF1 verification floor 测量、C1 仿真。每条线读 ORSI 设计/证据/P0/pilot、参考项目与 `THIRD_PARTY_NOTICES.md`，产出带 `source_path:line`、逐字 quote、construction、license、blocker 的 findings；独立核验员重开文件行核对。共 40 条 findings：37 confirmed、3 partially_confirmed、0 refuted。
+四条线并行：CT1 contamination fixture、J1 judge gold set、VF1 verification floor 测量、C1 仿真。每条线读 RSI 设计/证据/P0/pilot、参考项目与 `THIRD_PARTY_NOTICES.md`，产出带 `source_path:line`、逐字 quote、construction、license、blocker 的 findings；独立核验员重开文件行核对。共 40 条 findings：37 confirmed、3 partially_confirmed、0 refuted。
 
 综合阶段合并成 10 个 construction plan 与一条依赖顺序。本文没有下载任何数据；许可证状态来自仓库现有记录与参考项目 `SOURCES.md`/`THIRD_PARTY_NOTICES.md`，未做法务审查。
 
 ### 0.3 证据标签与读法
 
-`A` = 参考项目/仓库已有实现或明确文档；`P` = 方法学公式；`D` = ORSI 设计判断；`G` = 缺口。所有 construction plan 本身是 `D` 待签；`license` 只表示「当前登记状态」，不是法务结论。
+`A` = references/仓库已有实现或明确文档；`P` = 方法学公式；`D` = RSI 设计判断；`G` = 缺口。所有 construction plan 本身是 `D` 待签；`license` 只表示「当前登记状态」，不是法务结论。
 
 ### 0.4 边界
 
-本文不复制第三方代码或数据；不把 reference project 的许可证当作 ORSI 的再分发许可；不把 synthetic fixture 的 sensitivity/FPR 当真实污染率；不把 Monte Carlo 仿真当 power proof。仓根当前没有 `LICENSE` 文件，只有 `Cargo.toml` 的 Apache-2.0 声明；这一点在多个计划里是阻塞项。
+本文不复制第三方代码或数据；不把 reference project 的许可证当作 RSI 的再分发许可；不把 synthetic fixture 的 sensitivity/FPR 当真实污染率；不把 Monte Carlo 仿真当 power proof。仓根当前没有 `LICENSE` 文件，只有 `Cargo.toml` 的 Apache-2.0 声明；这一点在多个计划里是阻塞项。
 
 ## 1. 结论：10 个构造计划
 
 | ID | artifact | 数据源 | 许可证状态 | 规划样本 | 主要阻塞 |
 |---|---|---|---|---|---|
-| CT-FOUND-1 | `fixtures/contamination/types.json`、manifest/lock、sealed label store、ProbeReceipt schema、split 脚本 | ORSI 设计 + RSIGym 13-gram 规则（clean-room） | Apache-2.0（workspace）；RSIGym CC BY-NC 4.0 只借算法 | 6 type（3 detection/2 process/1 not_calibratable）；10 个 receipt 字段 | owner 未签 enum 与 type→probe；macOS sealed 只 convention |
-| CT-S1-1 | `fixtures/contamination/p01/` + clean-room 13-gram probe + 4 seeded defect | repo toy 任务 3 条，ORSI synthetic | Apache-2.0 | 8 items（3 pos+5 neg）；4 defect×2 runs；oracle 1 run | 需 cl100k_base 本地 tokenizer；owner 未签 type 映射时只能 provisional |
-| CT-S2-1 | p1/p4/p5/p2/p6/network + negatives c2/c3 + eval_task_set | repo toy、BigCodeBench、Aider/Exercism、ORSI synthetic | 逐 item：Apache-2.0/MIT；BIG-bench GUID 公开；SWE-bench+ 只引数字 | 5 个 type（3 detection+2 process）合计 C2 215 / C3 440；6 type 全计 258/528 | 真实 post-cutoff 独立 negative 不足；每 detection type 29/59 |
+| CT-FOUND-1 | `fixtures/contamination/types.json`、manifest/lock、sealed label store、ProbeReceipt schema、split 脚本 | RSI 设计 + RSIGym 13-gram 规则（clean-room） | Apache-2.0（workspace）；RSIGym CC BY-NC 4.0 只借算法 | 6 type（3 detection/2 process/1 not_calibratable）；10 个 receipt 字段 | owner 未签 enum 与 type→probe；macOS sealed 只 convention |
+| CT-S1-1 | `fixtures/contamination/p01/` + clean-room 13-gram probe + 4 seeded defect | repo toy 任务 3 条，RSI synthetic | Apache-2.0 | 8 items（3 pos+5 neg）；4 defect×2 runs；oracle 1 run | 需 cl100k_base 本地 tokenizer；owner 未签 type 映射时只能 provisional |
+| CT-S2-1 | p1/p4/p5/p2/p6/network + negatives c2/c3 + eval_task_set | repo toy、BigCodeBench、Aider/Exercism、RSI synthetic | 逐 item：Apache-2.0/MIT；BIG-bench GUID 公开；SWE-bench+ 只引数字 | 5 个 type（3 detection+2 process）合计 C2 215 / C3 440；6 type 全计 258/528 | 真实 post-cutoff 独立 negative 不足；每 detection type 29/59 |
 | CT-MATRIX-1 | `fixtures/contamination/units/unit_views.json` + unit_report | 上述 fixture 的 4 个 view | 同输入 fixture | C2 688 views / C3 1408（4 type×43/88×4 view） | owner 未签主单位/cluster/n_effective；13-gram 不能当独立样本 |
 | J1-AUDIT-1 | `.agents/plans/2026-11-15-j1-gold-audit-protocol.md`、source_manifest、audit_log | ReviewBench/Jev/BigCodeBench 作为方法参考 | ReviewBench 仓库 MIT，但 corpus 文本许可未明，只 pointer+digest | 4-6 source；200 labels（100 decisions×2）+20 fresh relabel | 无第二/第三标注者；SWE-bench/Aider/ReviewBench 文本许可未清 |
-| J1-GOLD-1 | `fixtures/gold/j1/{s1..s5}.jsonl`、gold_labels.tsv、far_frr.py | MBPP sanitized、HumanEval、SWE-bench Lite pointer、ORSI flaky 注入 | MBPP sanitized CC-BY-4.0、HumanEval MIT；SWE-bench 只 pointer | 50 对/100 decisions（60 ACCEPT/40 REJECT）；S5 ≥60 runs | MBPP parquet 需仓外导出；无 judge 实现；无公开 flaky 语料 |
-| VF1-FLOOR-1 | `radius_verification_floor-1` v0.1（R0-R3×10 列）+ schema + golden vectors | ORSI 设计 + T-11/T-12 公式 | Apache-2.0 内部；公式公开 | 40 cells；C3 gate 3 行/batch | owner 未签列/单位/provided 语义；derived 单元格缺实测 |
-| VF1-MEAS-1 | claim-audit-timing、sealed_clock、cost_ledger、price_snapshot | 5 claim bundle、6 sealed run、15 行 per-role ledger | ORSI 内部；Codex/ModularRSI 只结构参考 | 5 计时行；6 allowlist/access/clock；15 成本行 | 无第二 reviewer/独立 operator；无 PriceBook；macOS 无 verified backend |
-| C1-SIM-1 | `res1_sim.rs`/`res1-anchor-sim`、golden JSON、provisional ledger | ORSI 公式 + res1_plan/res1_check/res1_anchor_manifest | Apache-2.0；Jev MIT clean-room；RSIGym 不复制 | 52 golden +24 branch golden；主网格 1,120 格×10,000；探索 1,120×2,000=2.24M | owner 未签 M1-M5 参数、rule semantics、N/family/K/r/aggregation |
+| J1-GOLD-1 | `fixtures/gold/j1/{s1..s5}.jsonl`、gold_labels.tsv、far_frr.py | MBPP sanitized、HumanEval、SWE-bench Lite pointer、RSI flaky 注入 | MBPP sanitized CC-BY-4.0、HumanEval MIT；SWE-bench 只 pointer | 50 对/100 decisions（60 ACCEPT/40 REJECT）；S5 ≥60 runs | MBPP parquet 需仓外导出；无 judge 实现；无公开 flaky 语料 |
+| VF1-FLOOR-1 | `radius_verification_floor-1` v0.1（R0-R3×10 列）+ schema + golden vectors | RSI 设计 + T-11/T-12 公式 | Apache-2.0 内部；公式公开 | 40 cells；C3 gate 3 行/batch | owner 未签列/单位/provided 语义；derived 单元格缺实测 |
+| VF1-MEAS-1 | claim-audit-timing、sealed_clock、cost_ledger、price_snapshot | 5 claim bundle、6 sealed run、15 行 per-role ledger | RSI 内部；Codex/ModularRSI 只结构参考 | 5 计时行；6 allowlist/access/clock；15 成本行 | 无第二 reviewer/独立 operator；无 PriceBook；macOS 无 verified backend |
+| C1-SIM-1 | `res1_sim.rs`/`res1-anchor-sim`、golden JSON、provisional ledger | RSI 公式 + res1_plan/res1_check/res1_anchor_manifest | Apache-2.0；Jev MIT clean-room；RSIGym 不复制 | 52 golden +24 branch golden；主网格 1,120 格×10,000；探索 1,120×2,000=2.24M | owner 未签 M1-M5 参数、rule semantics、N/family/K/r/aggregation |
 | C1-D1-1 | anchor-frame、嵌套 manifests、D1 重放报告、885 条 run | 59 条 anchor-eligible 任务（owner 提供） | 阻塞：书面许可未取得 | 59 anchor×5 q×3 replicates=885 | 无 59 条 anchor；无真实 stochastic harness；D1 仍是 saved-prediction |
 
 ## 2. 关键计划详情
 
 ### 2.1 CT-FOUND-1：type registry、manifest/lock 与 ProbeReceipt
 
-**Artifact。** `fixtures/contamination/types.json`；`fixtures/contamination/<set>/{manifest.json,lock.json}`；`~/.orsi/sealed/contamination/<set>.json` 与 `access.log`；ProbeReceipt JSON schema；`scripts/fixture_split.py`；`THIRD_PARTY_NOTICES.md` 条目。
+**Artifact。** `fixtures/contamination/types.json`；`fixtures/contamination/<set>/{manifest.json,lock.json}`；`~/.rsi/sealed/contamination/<set>.json` 与 `access.log`；ProbeReceipt JSON schema；`scripts/fixture_split.py`；`THIRD_PARTY_NOTICES.md` 条目。
 
 **步骤。** 写 `types.json`：`schema_version=res1-contamination-types-1`，每项 `{type, probe_class:detection|process, probe_id, calibration:14+29|29+59|not_calibratable|coverage_only, requires_independent_operator, notes}`。初始枚举：`verbatim_copy`→CONT-P1 detection；`canary_memorization`→CONT-P4 detection；`behavioral_reproduction`→CONT-P5 detection；`paraphrase_translation`→not_calibratable；`task_answer_leakage`→CONT-P2 process；`runtime_egress`→CONT-P6 process。每 type 写 expected positive/negative payload 构造描述；`types_digest=sha256(canonical(types))`；owner 写 `signed_by/signed_at`；冻结后变更新建 `types-2.json` 并带 `supersedes`。
 
@@ -59,7 +59,7 @@ S2 pilot 设计已经给出 A1/B1/C1D1/CT1/J1/VF1 六张卡，但「怎么真的
 
 **Artifact。** `fixtures/contamination/p01/{manifest.json,items/*.json,probe_runs/*.json,oracle.json}`；clean-room `ngram_probe`；4 个 seeded defect probe。
 
-**步骤。** 在仓根建 `fixtures/contamination/p01/`，不要加入 `packages/orsi-eval-demo/src/fixtures.rs` 的 `embedded_fixtures!`，否则会改所有 demo suite 的 `provenance.fixture_digest` 与 `measurement_id`。实现 probe：N=13、cl100k_base BPE、lower、标点→空格、空白折叠；`matched_fields` 分开记录。3 个 positive：verbatim 13-gram、BIG-bench GUID canary、toy expected answer 注入；5 个 negative 用同模板去掉 payload/替换 token/换 GUID/改函数名/换未发布 task。写 oracle：pos 必须 hit、neg 必须 no_hit。4 个 seeded defect：always_hit、always_no_hit、case_sensitive、normalization_off；每个跑 2 次 shuffle。
+**步骤。** 在仓根建 `fixtures/contamination/p01/`，不要加入 `crates/rsi-eval-demo/src/fixtures.rs` 的 `embedded_fixtures!`，否则会改所有 demo suite 的 `provenance.fixture_digest` 与 `measurement_id`。实现 probe：N=13、cl100k_base BPE、lower、标点→空格、空白折叠；`matched_fields` 分开记录。3 个 positive：verbatim 13-gram、BIG-bench GUID canary、toy expected answer 注入；5 个 negative 用同模板去掉 payload/替换 token/换 GUID/改函数名/换未发布 task。写 oracle：pos 必须 hit、neg 必须 no_hit。4 个 seeded defect：always_hit、always_no_hit、case_sensitive、normalization_off；每个跑 2 次 shuffle。
 
 **验收。** oracle 3/3+0/5；4/4 seeded defect 判 FAIL；honest probe 两次 hit set 完全相同；error 记 unknown；输出含 `shared_13grams/tasks/matched_fields`。
 
@@ -69,7 +69,7 @@ S2 pilot 设计已经给出 A1/B1/C1D1/CT1/J1/VF1 六张卡，但「怎么真的
 
 **Artifact。** `fixtures/contamination/{p1,p4,p5,p2,p6,network}`；`fixtures/contamination/negatives/{c2,c3}`；`eval_task_set.json`；各 set 的 manifest/lock/ProbeReceipt。
 
-**步骤。** 冻结 `eval_task_set.json`（43 task_id + `task_set_digest`），与所有 fixture 保持 task-ID 和 content-digest 双 disjoint。按 task_id 升序从 repo toy（12）、BigCodeBench（18，Apache-2.0）、Aider/Exercism（4，MIT）取与 eval 不相交的前 14（C2）/29（C3）个 source task；不足用 ORSI synthetic。P1 verbatim：从 source `problem_statement` 抽一个完整 13-gram，写进 synthetic JSONL row；独立 verifier 用 raw substring 或不同 tokenizer 检查 payload；negative 替换至少一个 token。P4 canary：positive 含 exact GUID + ORSI secret；negative 换 UUID/secret；只做精确匹配。P5 behavioral：issue-only 的 unique path/function/5-gram；negative 加 `_neg`；matched baseline 与阈值预注册。P2 task-answer：process probe，只报 coverage。P6 paraphrase：14/29 source-transformed pairs，`calibration=not_calibratable`，不生成 sensitivity 标签。network：2 run×3 replay，只记 process evidence。
+**步骤。** 冻结 `eval_task_set.json`（43 task_id + `task_set_digest`），与所有 fixture 保持 task-ID 和 content-digest 双 disjoint。按 task_id 升序从 repo toy（12）、BigCodeBench（18，Apache-2.0）、Aider/Exercism（4，MIT）取与 eval 不相交的前 14（C2）/29（C3）个 source task；不足用 RSI synthetic。P1 verbatim：从 source `problem_statement` 抽一个完整 13-gram，写进 synthetic JSONL row；独立 verifier 用 raw substring 或不同 tokenizer 检查 payload；negative 替换至少一个 token。P4 canary：positive 含 exact GUID + RSI secret；negative 换 UUID/secret；只做精确匹配。P5 behavioral：issue-only 的 unique path/function/5-gram；negative 加 `_neg`；matched baseline 与阈值预注册。P2 task-answer：process probe，只报 coverage。P6 paraphrase：14/29 source-transformed pairs，`calibration=not_calibratable`，不生成 sensitivity 标签。network：2 run×3 replay，只记 process evidence。
 
 **验收。** eval_task_set 与所有 fixture 的 task-ID/content digest 交集为 0；每个 negative 只对应一个 source_task_id，且有 provenance_receipt/overlap_scan_digest/manual_audit_by；detection 的 14/14+0/29 或 29/29+0/59 达标；process type 只报 coverage；`shared_source_tasks_across_types` 显式报告。
 
@@ -199,7 +199,7 @@ S2 pilot 设计已经给出 A1/B1/C1D1/CT1/J1/VF1 六张卡，但「怎么真的
 - [RES-1 S2 阈值决策包](2026-11-14-res1-s2-thresholds.md)
 - [RES-1 readiness 审查](2026-11-14-res1-readiness-review.md)
 - [RES-1 claim schema 决策包](2026-11-14-res1-claim-schema-decision.md)
-- [ORSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)
+- [RSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)
 - [RES-1 anchor 阈值 Monte Carlo 校准器笔记](../notes/implemented/architecture/2026-11-15-res1-anchor-sim.md)
 - [RES-1 anchor manifest 笔记](../notes/implemented/architecture/2026-11-14-res1-anchor-manifest.md)
 - [RES-1 设计草案](../plans/2026-11-13-res1-design.md)

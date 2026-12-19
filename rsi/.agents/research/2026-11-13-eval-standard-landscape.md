@@ -4,7 +4,7 @@ Type: survey
 Status: current
 Updated: 2026-11-13
 
-一句话说明：把框架、统计、verifier 与 RSI 治理四条侦察线合并成一张可执行地形图，回答外部世界已经有什么、哪些只是论文建议、哪些仍是 open gap，以及 ORSI RES-1 的差异化候选应该落在哪里；本文只做地形与约束，不写 RES-1 正文。
+一句话说明：把框架、统计、verifier 与 RSI 治理四条侦察线合并成一张可执行地形图，回答外部世界已经有什么、哪些只是论文建议、哪些仍是 open gap，以及 RSI RES-1 的差异化候选应该落在哪里；本文只做地形与约束，不写 RES-1 正文。
 
 ## 结论摘要
 
@@ -12,15 +12,15 @@ Updated: 2026-11-13
 - 统计族提供的是「声明语法」，不是又一个分数：构念效度、泛化理论、配对设计、power/MDE、非劣效、anytime-valid、多重比较、缺失与聚类；LLM 评测普遍只用点估计，很少把这些写进协议。
 - verifier 族证明仪器本身是薄弱环节：测试是 falsifier 不是证明，弱测试与答案泄漏会系统性抬高分数，judge 有位置、长度与自我偏好偏差，污染不是标签而是流程。
 - RSI 族目前只演示了 bounded self-improvement：DGM、HGM、SIFT 在固定 benchmark 上自改代码，RSIHub 把 evaluator 与 split 冻结，RSIGym 的 final 复用开发任务；open-ended RSI 与 C4 没有可复现证据。
-- ORSI 的设计位置不在「再做一个 benchmark」，而在 change-centric 的 claim/evidence 层：ChangeCase、claim grade、影响半径/验证预算、verifier-under-test、meta-evaluation、跨 Agent/harness transfer、recursion degree。这些目前都是设计候选，RES-0 是 draft，RES-1 只有 [design draft](../plans/2026-11-13-res1-design.md)，不是已生效标准。2026-09 至 11 已有直接先例（claim-indexed reporting、benchmark 复用误差控制、verifier-under-test 共演化、RSI 成本核算），因此「空白」必须按 §4.5/§4.6 的窄口径读，不能声称这是无人做过的方向。
+- RSI 的设计位置不在「再做一个 benchmark」，而在 change-centric 的 claim/evidence 层：ChangeCase、claim grade、影响半径/验证预算、verifier-under-test、meta-evaluation、跨 Agent/harness transfer、recursion degree。这些目前都是设计候选，RES-0 是 draft，RES-1 只有 [design draft](../plans/2026-11-13-res1-design.md)，不是已生效标准。2026-09 至 11 已有直接先例（claim-indexed reporting、benchmark 复用误差控制、verifier-under-test 共演化、RSI 成本核算），因此「空白」必须按 §4.5/§4.6 的窄口径读，不能声称这是无人做过的方向。
 
 ## 0. 问题与边界
 
-**问题。** ORSI 要设计 RES-1，必须回答三个问题：外部世界已经有哪些可复用的评测框架、统计方法、verifier 审计与 RSI 治理实践；哪些是业界已采用，哪些只是论文建议，哪些仍是 open gap；ORSI 自己的差异化应该落在哪里，才不会退化成又一个模型排行榜。
+**问题。** RSI 要设计 RES-1，必须回答三个问题：外部世界已经有哪些可复用的评测框架、统计方法、verifier 审计与 RSI 治理实践；哪些是业界已采用，哪些只是论文建议，哪些仍是 open gap；RSI 自己的差异化应该落在哪里，才不会退化成又一个模型排行榜。
 
 **边界。** 本文是地形报告与约束清单，不是 RES-1 规格，也不写 RES-1 正文。它不排名模型、不评价具体产品、不做法律意见、不替代系统综述。所有外部事实按 2026-11-13 访问的官方页面、GitHub 仓库与论文摘要记录；没有调用模型、没有使用 API key、没有复跑任何 benchmark。外部数字是原作者报告，不是本报告复现。
 
-**结论先行。** 框架族提供了「怎么跑、怎么报、怎么防污染」的工程件；统计族提供了「怎么让声明有可辩护含义」的语法；verifier 族提供了「仪器也要被评测」的证据；RSI 族提供了「自改进目前只到 bounded refinement」的边界。四族合起来指向一个窄结论：在本次检索范围内，未检索到以「一次改动」为单位、同时约束 claim grade 与措辞的正式标准；但 claim-indexed reporting（arXiv:2610.27610）、benchmark 复用误差控制（arXiv:2609.33180）、verifier-under-test（arXiv:2610.11464）与 RSI 成本核算（arXiv:2611.13524）已覆盖相邻主张，ORSI RES-1 的候选位置因此比初稿窄，见 §4.6。
+**结论先行。** 框架族提供了「怎么跑、怎么报、怎么防污染」的工程件；统计族提供了「怎么让声明有可辩护含义」的语法；verifier 族提供了「仪器也要被评测」的证据；RSI 族提供了「自改进目前只到 bounded refinement」的边界。四族合起来指向一个窄结论：在本次检索范围内，未检索到以「一次改动」为单位、同时约束 claim grade 与措辞的正式标准；但 claim-indexed reporting（arXiv:2610.27610）、benchmark 复用误差控制（arXiv:2609.33180）、verifier-under-test（arXiv:2610.11464）与 RSI 成本核算（arXiv:2611.13524）已覆盖相邻主张，RSI RES-1 的候选位置因此比初稿窄，见 §4.6。
 
 ## 1. 方法与证据分级
 
@@ -37,7 +37,7 @@ Updated: 2026-11-13
 |---|---|---|
 | `A` | 业界已采用：出现在生产 harness、官方 benchmark、正式标准或监管文本中 | 采用不等于有效；仍要写 caveat 与适用边界 |
 | `P` | 论文提出：论文、预印本或经典方法学文献提出，尚未成为评测标准 | 不得写成「业界标准」或「已实现」 |
-| `D` | ORSI 设计建议：ORSI 自己的候选设计 | 当前只在 RES-0 draft、研究文档或 demo 中；不是已生效标准 |
+| `D` | RSI 设计建议：RSI 自己的候选设计 | 当前只在 RES-0 draft、研究文档或 demo 中；不是已生效标准 |
 | `G` | open gap：没有公认方法、没有可复现证据，或连测量单位都未定义 | 写进 gap，不用推测补齐 |
 
 组合标签（如 `A/P`、`P/A`）表示同一对象有一部分已被采用、另一部分仍是论文建议；不是「已完全采用」。
@@ -45,7 +45,7 @@ Updated: 2026-11-13
 ### 1.3 访问与复现边界
 
 - 外部事实来自官方页面、GitHub 仓库与论文摘要；未复跑 benchmark、未训练、未调用模型、未安装依赖。
-- 官方页面会更新：Terminal-Bench 官网在 2026-11-13 展示 4.1，而 ORSI catalog pin 的是 2.1；OSWorld-Verified 明确说改动过 evaluation signals；BFCL 已到 v4。任何跨版本数字都不应并列。
+- 官方页面会更新：Terminal-Bench 官网在 2026-11-13 展示 4.1，而 RSI catalog pin 的是 2.1；OSWorld-Verified 明确说改动过 evaluation signals；BFCL 已到 v4。任何跨版本数字都不应并列。
 - 本报告不把「官方页面写了」当成「独立验证」，也不把「benchmark 被采用」当成「构念有效」。
 - 统计方法引用的是方法学定义与适用条件，不是具体阈值；阈值必须由 RES-1 预注册并由 owner 签署。
 
@@ -53,7 +53,7 @@ Updated: 2026-11-13
 
 ### 2.1 框架与报告族
 
-| 名称 | 状态 | 解决什么 | 强项 | 弱点 | ORSI 可借 | ORSI 应拒绝 | 来源 URL |
+| 名称 | 状态 | 解决什么 | 强项 | 弱点 | RSI 可借 | RSI 应拒绝 | 来源 URL |
 |---|---|---|---|---|---|---|---|
 | HELM | A | 用统一场景与指标做整体评测，补覆盖矩阵 | 42 场景、30 模型、7 指标；覆盖 17.9% 到 96.0%；多指标并列 | 分类仍有缺口；并非每个场景都有全部指标；静态 benchmark 有污染风险；算力重 | 多指标报告、场景分类、覆盖矩阵 | 单一 holistic 总分；把覆盖率高当成构念有效 | https://arxiv.org/abs/2211.09110 |
 | BIG-bench | A（已归档） | 200 多个任务的集合，JSON 与程序化任务，canary 防泄漏 | 204 任务、450 作者、132 机构；canary；程序化多轮任务 | 2026-04-17 归档；任务效度参差；canary 不是污染证明；无统一 verifier | canary、任务元数据、程序化任务 | 把任务数当能力；把 canary 当清洁证明 | https://github.com/google/BIG-bench ；https://arxiv.org/abs/2206.04615 |
@@ -75,7 +75,7 @@ Updated: 2026-11-13
 
 ### 2.2 统计与测量族
 
-| 名称 | 状态 | 解决什么 | 强项 | 弱点 | ORSI 可借 | ORSI 应拒绝 | 来源 URL |
+| 名称 | 状态 | 解决什么 | 强项 | 弱点 | RSI 可借 | RSI 应拒绝 | 来源 URL |
 |---|---|---|---|---|---|---|---|
 | 构念效度（Cronbach & Meehl；Messick） | P | 分数是否真的指向构念；用 nomological network 约束解释 | 迫使先定义构念与理论关系；区分测量与构念；强调具体推断而非整个测试 | 无单一系数；理论负载；难以操作化 | 先写构念定义、nomological network、有效性论证，再选指标 | 把 benchmark 分当能力；用单一系数当效度 | https://psychclassics.yorku.ca/Cronbach/construct.htm ；https://en.wikipedia.org/wiki/Construct_validity |
 | 泛化理论（G/D study） | P | 把分数方差分解为测量对象与 facet（任务、评分者、场合） | 同时处理多误差源；可预测替代设计下的可靠性 | 需要 crossed 或 random 设计；方差分量需要足够单元；不是因果模型 | 把 task、family、occasion、judge 当 facet，报 variance components | 单 Cronbach α 当可靠性；忽略 task family facet | https://en.wikipedia.org/wiki/Generalizability_theory |
@@ -92,7 +92,7 @@ Updated: 2026-11-13
 
 ### 2.3 Verifier 与污染族
 
-| 名称 | 状态 | 解决什么 | 强项 | 弱点 | ORSI 可借 | ORSI 应拒绝 | 来源 URL |
+| 名称 | 状态 | 解决什么 | 强项 | 弱点 | RSI 可借 | RSI 应拒绝 | 来源 URL |
 |---|---|---|---|---|---|---|---|
 | LLM-as-judge（MT-Bench） | A/P | 用 LLM 打偏好或评分 | 与人类偏好 80% 以上一致；可扩展 | 位置、长度、自我增强偏差；推理有限；非确定 | 只作辅助；记录 provider、model、prompt、temperature；做校准 | judge 单独 PASS/FAIL；单 judge 无校准 | https://arxiv.org/abs/2306.05685 ；https://arxiv.org/abs/2411.15594 |
 | Judge 元评测（JudgeBench） | P | 评 judge 在事实与逻辑正确性上的判别力 | 难例、correctness-focused、覆盖多种 judge | 强系统接近 chance；GPT-4o 也只略高 | judge gold set、correctness 对照、above-chance 不算可靠 | 用偏好 judge 当 correctness judge；把略高于 chance 当可靠 | https://arxiv.org/abs/2410.12784 |
@@ -111,7 +111,7 @@ Updated: 2026-11-13
 
 ### 2.4 RSI 与治理族
 
-| 名称 | 状态 | 解决什么 | 强项 | 弱点 | ORSI 可借 | ORSI 应拒绝 | 来源 URL |
+| 名称 | 状态 | 解决什么 | 强项 | 弱点 | RSI 可借 | RSI 应拒绝 | 来源 URL |
 |---|---|---|---|---|---|---|---|
 | Darwin Gödel Machine（DGM） | P | 自改代码并维护候选 archive，开放式搜索 | SWE-bench 20 到 50、Polyglot 14.2 到 30.7；sandbox 与人工 oversight | 无 split 细节；无匹配预算；benchmark 固定；安全边界有限 | archive 与 tree search、empirical validation、sandbox | benchmark 增益当 RSI 证明；无预算比较 | https://arxiv.org/abs/2505.22954 |
 | Huxley-Gödel Machine（HGM） | P | 用后代表现估计 CMP，指导 tree search | SWE-bench Verified 与 Polyglot；更少 CPU 小时；跨数据集与 LLM 转移 | CMP 是估计不是真值；依赖假设；预算细节缺 | CMP 与 metaproductivity、成本感知搜索、transfer 记录 | CMP 估计当真值；跨模型转移当 i.i.d. | https://arxiv.org/abs/2510.21614 |
@@ -141,7 +141,7 @@ GRADE（临床指南的证据质量分级与推荐强度）、GSN（Goal Structu
 
 ### 3.2 claim 先于分数
 
-先声明「这次改动允许说什么级别的话」，再跑分；分数只支持 claim，不自动产生 claim。依据是 RES-0 的 C0-C4（ORSI 设计），外部最近邻是 MLCommons 的 official 与 practice 分层，但跨框架的 claim grade 标准不存在。反例是跑完一个 suite 涨分就写「改进成立」，把 C1 写成 C2，或把 demo 的 C3 写成生产 C3。RES-1 应禁止单一总分、分数到结论的自动升级、以及没有 claim scope 的报告；grade 只能降不能升，除非补证据。
+先声明「这次改动允许说什么级别的话」，再跑分；分数只支持 claim，不自动产生 claim。依据是 RES-0 的 C0-C4（RSI 设计），外部最近邻是 MLCommons 的 official 与 practice 分层，但跨框架的 claim grade 标准不存在。反例是跑完一个 suite 涨分就写「改进成立」，把 C1 写成 C2，或把 demo 的 C3 写成生产 C3。RES-1 应禁止单一总分、分数到结论的自动升级、以及没有 claim scope 的报告；grade 只能降不能升，除非补证据。
 
 ### 3.3 配对与预算
 
@@ -149,7 +149,7 @@ baseline 与 candidate 在同一任务上配对；预算必须预注册并按任
 
 ### 3.4 verifier 是对象
 
-verifier 与 judge 不是背景设施，而是被评测的仪器；要报 oracle 强度、负例控制、判别力、隔离与可见性与 network receipt、以及 judge 校准。依据是 oracle 问题、SWE-bench+ 的弱测试与泄漏审计、mutation/differential/metamorphic testing、MT-Bench、JudgeBench 与自我偏好研究，以及 ORSI 的 VerifierQualityReport 研究。反例是只看 pass rate 不看 false accept 与 false reject、用同一模型当 judge、把 hidden test 当隔离证明。RES-1 应禁止没有负例控制的 verifier 产生 PASS 或 FAIL、judge 单独产生 PASS 或 FAIL、以及 verifier 与 candidate 同源却不报 same_source。
+verifier 与 judge 不是背景设施，而是被评测的仪器；要报 oracle 强度、负例控制、判别力、隔离与可见性与 network receipt、以及 judge 校准。依据是 oracle 问题、SWE-bench+ 的弱测试与泄漏审计、mutation/differential/metamorphic testing、MT-Bench、JudgeBench 与自我偏好研究，以及 RSI 的 VerifierQualityReport 研究。反例是只看 pass rate 不看 false accept 与 false reject、用同一模型当 judge、把 hidden test 当隔离证明。RES-1 应禁止没有负例控制的 verifier 产生 PASS 或 FAIL、judge 单独产生 PASS 或 FAIL、以及 verifier 与 candidate 同源却不报 same_source。
 
 ### 3.5 污染是可验证流程
 
@@ -161,11 +161,11 @@ verifier 与 judge 不是背景设施，而是被评测的仪器；要报 oracle
 
 ### 3.7 递归要分级
 
-d0 只改任务资产，evaluator 与 Gate 固定；d1 改产生或选择改动的机制，evaluator 固定；d2 改 verifier、eval contract 或 Gate policy；d2 需要外部锚与人类授权。依据是 DGM、HGM、SIFT 的自改代码、RSIHub 的冻结 evaluator 与 split、RSI 综述对 bounded 与 open-ended 的区分，以及 ORSI 递归之桥研究；d1 的边界仍是 open gap。反例是改 diagnoser prompt 仍标 d0、改 verifier 也标 d0、或把 d 当能力分。RES-1 应禁止没有 `recursion_degree` 的自改进 claim、d1 无外部锚、d2 进入普通评测、以及把 d 当分数。
+d0 只改任务资产，evaluator 与 Gate 固定；d1 改产生或选择改动的机制，evaluator 固定；d2 改 verifier、eval contract 或 Gate policy；d2 需要外部锚与人类授权。依据是 DGM、HGM、SIFT 的自改代码、RSIHub 的冻结 evaluator 与 split、RSI 综述对 bounded 与 open-ended 的区分，以及 RSI 递归之桥研究；d1 的边界仍是 open gap。反例是改 diagnoser prompt 仍标 d0、改 verifier 也标 d0、或把 d 当能力分。RES-1 应禁止没有 `recursion_degree` 的自改进 claim、d1 无外部锚、d2 进入普通评测、以及把 d 当分数。
 
 ### 3.8 报告要可审计
 
-报告要能复算：pinned task 与 harness 与 model、budget、split、verifier、judge、provenance、missing、deviations、claim grade、decision、evidence refs。依据是 NIST 与 EU 的文档与日志要求、Inspect 的 transcript、RSIHub 的 archive 与 contract、HELM 的多指标报告；claim certificate 与 evidence ledger 仍是 ORSI 设计建议。反例是只给一个分数和一张图、没有 model revision 与 tokenizer 与 price version、或没有 missing 与 UNSCORED。RES-1 应禁止不可复算的报告、没有 provenance 的分数、以及没有 claim 与 decision 的报告；最小字段应包含 report schema、measurement_id、run_id、provenance、report_sha256、claim certificate 与 repro bundle。
+报告要能复算：pinned task 与 harness 与 model、budget、split、verifier、judge、provenance、missing、deviations、claim grade、decision、evidence refs。依据是 NIST 与 EU 的文档与日志要求、Inspect 的 transcript、RSIHub 的 archive 与 contract、HELM 的多指标报告；claim certificate 与 evidence ledger 仍是 RSI 设计建议。反例是只给一个分数和一张图、没有 model revision 与 tokenizer 与 price version、或没有 missing 与 UNSCORED。RES-1 应禁止不可复算的报告、没有 provenance 的分数、以及没有 claim 与 decision 的报告；最小字段应包含 report schema、measurement_id、run_id、provenance、report_sha256、claim certificate 与 repro bundle。
 
 ### 3.9 缺失不是失败
 
@@ -177,7 +177,7 @@ measurement_failure、UNSCORED、NOT_RUN 与 candidate fail 必须分开；missi
 
 ### 3.11 元评测
 
-评评测本身：task set 是否覆盖构念、verifier 是否有判别力、judge 是否校准、harness 是否复现、report 是否可审计。依据是 JudgeBench 的 judge 元评测、MLCommons 的共识与 IRT，以及 ORSI 的候选设计；eval standard 的 meta-evaluation 标准仍是 open gap。反例是只评模型不评 eval、用同一套题证明题好、或把 audit 字段自洽当真实。RES-1 应禁止没有 meta-eval 的 eval 标准、把 `--audit-report` 当外部审计、以及把 judge 当 ground truth；最小字段应包含 meta_eval_plan、task_validity_evidence、verifier_quality_report、judge_calibration、harness_parity 与 audit_independence。
+评评测本身：task set 是否覆盖构念、verifier 是否有判别力、judge 是否校准、harness 是否复现、report 是否可审计。依据是 JudgeBench 的 judge 元评测、MLCommons 的共识与 IRT，以及 RSI 的候选设计；eval standard 的 meta-evaluation 标准仍是 open gap。反例是只评模型不评 eval、用同一套题证明题好、或把 audit 字段自洽当真实。RES-1 应禁止没有 meta-eval 的 eval 标准、把 `--audit-report` 当外部审计、以及把 judge 当 ground truth；最小字段应包含 meta_eval_plan、task_validity_evidence、verifier_quality_report、judge_calibration、harness_parity 与 audit_independence。
 
 ### 3.12 影响半径不得超过验证预算
 
@@ -230,20 +230,20 @@ measurement_failure、UNSCORED、NOT_RUN 与 candidate fail 必须分开；missi
 - recursion degree 与 RSI measurement：RSI 综述；未标准。状态 P。
 - 证据分级与 assurance case：GRADE、GSN、UL 4600、ISO 26262 在临床指南与安全工程中是成熟实践；本次未系统检索，不能判断它们在 LLM/Agent 评测中的适用性，也不纳入本报告的标准化判断。状态：未检索（`G`）。
 
-### 4.4 ORSI 设计建议（不是已实现）
+### 4.4 RSI 设计建议（不是已实现）
 
 - ChangeCase：以一次改动为评测单位，baseline 与 candidate 只差声明改动。RES-0 draft 有定义，demo 有 toy、real、shared、isolated suite；生产 EvalContract 未实现。
 - claim grade C0 到 C4 加 D0 到 D2：RES-0 draft 有 C0 到 C4；demo 能出 C0 到 C3 的机制值；C4 不开放；D 路径是未签署的决策候选。
 - impact radius R0 到 R3 与 verification budget：RES-0 draft 有半径与预算维度；没有生产 GatePre，也没有校准单位。
-- verifier-under-test：ORSI 研究提出 VerifierQualityReport 与 AdversarialVerifierSuite；没有 VQ 实现；demo 的 BFCL matcher 是 derived 实现。
-- meta-evaluation：ORSI 有 `--audit-report` 的字段自洽检查与 `--stats` 的样本内统计，但两者都不是 meta-evaluation；完整协议未写。
+- verifier-under-test：RSI 研究提出 VerifierQualityReport 与 AdversarialVerifierSuite；没有 VQ 实现；demo 的 BFCL matcher 是 derived 实现。
+- meta-evaluation：RSI 有 `--audit-report` 的字段自洽检查与 `--stats` 的样本内统计，但两者都不是 meta-evaluation；完整协议未写。
 - cross-agent 与 harness transfer：RES-0 有 transfer split；demo 有 synthetic shared-change suite，claim 封顶 C1；没有跨 Agent 实现。
 - recursion degree：递归之桥研究建议 `recursion_degree`；不在 RES-0 schema；M3 默认 d0，但诊断策略通道是潜在的 d1。
 - evidence ledger 与 claim certificate：ledger 已实现为 demo 归档；claim certificate 目前只是设计候选，仓库中没有实现；两者都不是外部 attestation。
 - BudgetContract：RES-0 决策包的第 3 项，未签署；报告 schema 尚无预算字段。
 - 报告 schema：`res0-*` 只覆盖 demo 与 tool smoke；生产报告 schema 未定。
 
-一句话：以上都是 ORSI 的设计候选，不是已实现能力，也不是 owner 签署的标准。RES-0 仍是 `Type: spec` / `Status: draft`；RES-1 只有 [design draft](../plans/2026-11-13-res1-design.md)，同样是 draft。
+一句话：以上都是 RSI 的设计候选，不是已实现能力，也不是 owner 签署的标准。RES-0 仍是 `Type: spec` / `Status: draft`；RES-1 只有 [design draft](../plans/2026-11-13-res1-design.md)，同样是 draft。
 
 ### 4.5 仍是 open gap（按本次检索范围）
 
@@ -256,7 +256,7 @@ measurement_failure、UNSCORED、NOT_RUN 与 candidate fail 必须分开；missi
 - 跨模型与跨任务族的成本归一没有标准；price version、tokenizer、硬件的差异仍未解决。
 - sealed 隔离多是 convention 或加密；没有 access log、没有外部 attestation、没有统一 threat model。
 - trace、replay、state 与 checkpoint、handoff 没有跨 harness 的验收标准；Inspect 的 transcript 与 RSIHub 的 archive 是单框架实现，不能直接当外部审计或跨 Agent 交接证据。
-- 单用户本地工具无法证明组织独立；C3 的「不同团队」在 ORSI 内部不可达。
+- 单用户本地工具无法证明组织独立；C3 的「不同团队」在 RSI 内部不可达。
 - eval standard 本身没有 meta-evaluation 标准；`--audit-report` 只查字段自洽。
 - benchmark 版本漂移与 harness 差异会改变分数；Terminal-Bench 4.1 与 2.1、OSWorld-Verified、BFCL v4 都是实例。
 - 多语言与文化效度覆盖不足；MLCommons 的当前 Safety 1.2.1 是英文单轮，其他框架也以英文为主。
@@ -265,7 +265,7 @@ measurement_failure、UNSCORED、NOT_RUN 与 candidate fail 必须分开；missi
 
 ### 4.6 直接先例（2026-09 至 11）
 
-以下四篇是初稿漏掉的直接先例；它们都是论文（`P`），不是标准，也没有在 ORSI 复现。列出它们是为了把「空白」缩到可辩护的范围，而不是给 RES-1 背书。
+以下四篇是初稿漏掉的直接先例；它们都是论文（`P`），不是标准，也没有在 RSI 复现。列出它们是为了把「空白」缩到可辩护的范围，而不是给 RES-1 背书。
 
 | 论文 | 已覆盖的主张 | 仍与 RES-1 不同 | 状态 |
 |---|---|---|---|
@@ -276,35 +276,35 @@ measurement_failure、UNSCORED、NOT_RUN 与 candidate fail 必须分开；missi
 
 **对「空白」的影响。** 去掉这四篇覆盖的部分后，本报告能支持的窄结论只剩：在本次检索范围内，未检索到把 per-change 单位、grade caps、allowed/prohibited wording、split/budget/verifier 绑定合在一份正式标准里的工作。这不是「无人研究 claim 与证据的对应」，也不是「无人控制 benchmark 复用误差」。
 
-## 5. ORSI 差异化候选
+## 5. RSI 差异化候选
 
 ### 5.1 change-centric
 
-**是什么。** 评测单位是一次改动 `ChangeCase`，不是模型或 Agent 实例；baseline 与 candidate 只差声明的改动；任务是证据，不是排名对象。**外部最近邻。** SWE-bench 的 issue 到 patch、RSIHub 的 recipe 编辑 agent、DGM 与 HGM 的自改代码都接近「改动」，但都没有把 change 形式化为评测单位，也没有 claim scope；arXiv:2610.27610 把 claim 连到评测设计，但单位是论文级 claim，不是一次 change；arXiv:2609.33180 处理固定 benchmark 复用，不定义 change 单位。**ORSI 当前状态。** RES-0 draft 定义了 ChangeCase；demo 有 toy、real、shared、isolated suite；生产 EvalContract 未实现。**尚缺。** 改动分类、资产 revision 与 digest、diff scope、rollback、多改动归因。**风险。** 改动太宽会失去归因，太窄会退化成 prompt 调参。
+**是什么。** 评测单位是一次改动 `ChangeCase`，不是模型或 Agent 实例；baseline 与 candidate 只差声明的改动；任务是证据，不是排名对象。**外部最近邻。** SWE-bench 的 issue 到 patch、RSIHub 的 recipe 编辑 agent、DGM 与 HGM 的自改代码都接近「改动」，但都没有把 change 形式化为评测单位，也没有 claim scope；arXiv:2610.27610 把 claim 连到评测设计，但单位是论文级 claim，不是一次 change；arXiv:2609.33180 处理固定 benchmark 复用，不定义 change 单位。**RSI 当前状态。** RES-0 draft 定义了 ChangeCase；demo 有 toy、real、shared、isolated suite；生产 EvalContract 未实现。**尚缺。** 改动分类、资产 revision 与 digest、diff scope、rollback、多改动归因。**风险。** 改动太宽会失去归因，太窄会退化成 prompt 调参。
 
 ### 5.2 claim-grade
 
-**是什么。** 不用单一分数，而用 C0 到 C4 加 D0 到 D2 约束「能说什么」；claim 是一个元组，至少包含 change、population、context、metric、horizon、splits、budget、verifier、evidence grade 与 scope。**外部最近邻。** MLCommons 的 official 与 practice 分层、HELM 的多指标、RSI 综述的证据层级；arXiv:2610.27610 提出 claim-indexed reporting standard，但没有跨框架的 claim lattice 或 per-change cap 矩阵。**ORSI 当前状态。** RES-0 draft 有 C0 到 C4；demo 出 C0 到 C3 的机制值；C4 关闭；D 路径未签署；claim audit 与 stats 只是只读伴随物。**尚缺。** 形式化偏序、合取与降级规则、schema 字段。**风险。** grade 通胀；C1 被当营销；C4 定义不清。
+**是什么。** 不用单一分数，而用 C0 到 C4 加 D0 到 D2 约束「能说什么」；claim 是一个元组，至少包含 change、population、context、metric、horizon、splits、budget、verifier、evidence grade 与 scope。**外部最近邻。** MLCommons 的 official 与 practice 分层、HELM 的多指标、RSI 综述的证据层级；arXiv:2610.27610 提出 claim-indexed reporting standard，但没有跨框架的 claim lattice 或 per-change cap 矩阵。**RSI 当前状态。** RES-0 draft 有 C0 到 C4；demo 出 C0 到 C3 的机制值；C4 关闭；D 路径未签署；claim audit 与 stats 只是只读伴随物。**尚缺。** 形式化偏序、合取与降级规则、schema 字段。**风险。** grade 通胀；C1 被当营销；C4 定义不清。
 
 ### 5.3 impact radius 与 verification budget
 
-**是什么。** 影响半径 R0 到 R3 决定最低验证；验证预算由独立 verifier 数、可执行测试覆盖、anchor 覆盖、任务运行与成本、人工小时组成；半径高于预算时拒绝进入评测。**外部最近邻。** 递归之桥研究的 verifiability budget、NIST 与 EU 的风险分级、RSIHub 的冻结 evaluator；没有机械化的半径与预算规则。**ORSI 当前状态。** RES-0 draft 有半径与预算维度；没有生产 GatePre；没有校准单位。**尚缺。** 验证强度的度量、预算归一、人工小时记账。**风险。** 阈值武断；预算变成形式字段。
+**是什么。** 影响半径 R0 到 R3 决定最低验证；验证预算由独立 verifier 数、可执行测试覆盖、anchor 覆盖、任务运行与成本、人工小时组成；半径高于预算时拒绝进入评测。**外部最近邻。** 递归之桥研究的 verifiability budget、NIST 与 EU 的风险分级、RSIHub 的冻结 evaluator；没有机械化的半径与预算规则。**RSI 当前状态。** RES-0 draft 有半径与预算维度；没有生产 GatePre；没有校准单位。**尚缺。** 验证强度的度量、预算归一、人工小时记账。**风险。** 阈值武断；预算变成形式字段。
 
 ### 5.4 verifier-under-test
 
-**是什么。** verifier 与 judge 是被评测的仪器；要报 oracle 强度、负例控制、判别力、隔离与可见性与 network receipt、judge 校准。**外部最近邻。** SWE-bench+ 的弱测试与泄漏审计、JudgeBench、mutation testing、oracle 问题、MLCommons 不用 LLM judge、Inspect 的 sandbox。**ORSI 当前状态。** 研究提出 VerifierQualityReport 与 AdversarialVerifierSuite；demo 的 BFCL matcher 是 derived 实现，其他 suite 的 verifier 是本地 unittest 或合成检查；没有 VQ 实现。**尚缺。** JVR 操作化、adversarial suite、隔离 receipt、judge gold set。**风险。** verifier 元评测变成另一个无界 benchmark；产生虚假信心。
+**是什么。** verifier 与 judge 是被评测的仪器；要报 oracle 强度、负例控制、判别力、隔离与可见性与 network receipt、judge 校准。**外部最近邻。** SWE-bench+ 的弱测试与泄漏审计、JudgeBench、mutation testing、oracle 问题、MLCommons 不用 LLM judge、Inspect 的 sandbox。**RSI 当前状态。** 研究提出 VerifierQualityReport 与 AdversarialVerifierSuite；demo 的 BFCL matcher 是 derived 实现，其他 suite 的 verifier 是本地 unittest 或合成检查；没有 VQ 实现。**尚缺。** JVR 操作化、adversarial suite、隔离 receipt、judge gold set。**风险。** verifier 元评测变成另一个无界 benchmark；产生虚假信心。
 
 ### 5.5 meta-evaluation
 
-**是什么。** 评评测本身：task set 是否覆盖构念、verifier 是否有判别力、judge 是否校准、harness 是否复现、report 是否可审计。**外部最近邻。** JudgeBench 的 judge 元评测、MLCommons 的共识治理、HELM 的覆盖矩阵；没有 eval standard 的 meta-eval 标准。**ORSI 当前状态。** `--audit-report` 只查字段自洽；`--stats` 只描述样本内不确定性；两者都不是 meta-evaluation。**尚缺。** meta-eval 协议、eval 质量 gold set、审计独立性。**风险。** 自指与无限回退；审计者与被审计者同源。
+**是什么。** 评评测本身：task set 是否覆盖构念、verifier 是否有判别力、judge 是否校准、harness 是否复现、report 是否可审计。**外部最近邻。** JudgeBench 的 judge 元评测、MLCommons 的共识治理、HELM 的覆盖矩阵；没有 eval standard 的 meta-eval 标准。**RSI 当前状态。** `--audit-report` 只查字段自洽；`--stats` 只描述样本内不确定性；两者都不是 meta-evaluation。**尚缺。** meta-eval 协议、eval 质量 gold set、审计独立性。**风险。** 自指与无限回退；审计者与被审计者同源。
 
 ### 5.6 cross-agent 与 harness transfer
 
-**是什么。** 转移是任务族、Agent、harness、模型之间的图，不是 i.i.d. 样本；要报 transfer edge、non-transfer 与 negative transfer。**外部最近邻。** EvoAgentBench 的四域与 transfer 设计、HGM 的跨数据集与跨 LLM 转移、AgentBench 的多环境、OSWorld 与 WebArena 的 harness 差异。**ORSI 当前状态。** RES-0 有 transfer split；demo 有 synthetic shared-change suite，C3 只是机制演示并封顶 C1；没有跨 Agent 实现。**尚缺。** transfer graph schema、跨 Agent 与 harness 的 matched budget、negative transfer 控制。**风险。** 只挑一个域说「迁移」；忽略 harness 效应。
+**是什么。** 转移是任务族、Agent、harness、模型之间的图，不是 i.i.d. 样本；要报 transfer edge、non-transfer 与 negative transfer。**外部最近邻。** EvoAgentBench 的四域与 transfer 设计、HGM 的跨数据集与跨 LLM 转移、AgentBench 的多环境、OSWorld 与 WebArena 的 harness 差异。**RSI 当前状态。** RES-0 有 transfer split；demo 有 synthetic shared-change suite，C3 只是机制演示并封顶 C1；没有跨 Agent 实现。**尚缺。** transfer graph schema、跨 Agent 与 harness 的 matched budget、negative transfer 控制。**风险。** 只挑一个域说「迁移」；忽略 harness 效应。
 
 ### 5.7 recursion degree
 
-**是什么。** d0 只改任务资产，evaluator 与 Gate 固定；d1 改产生或选择改动的机制，evaluator 固定；d2 改 verifier、eval contract 或 Gate policy；d2 需要外部锚与人类授权。**外部最近邻。** DGM、HGM、SIFT 的自改代码、RSIHub 的冻结 evaluator 与 split、RSI 综述的 bounded 与 open-ended 区分。**ORSI 当前状态。** 递归之桥研究建议 `recursion_degree`；不在 RES-0 schema；M3 默认 d0，诊断策略通道是潜在 d1。**尚缺。** 改动分类表、d1 的外部锚、d2 的禁止或授权规则。**风险。** 把 d 当能力分；误分类；d1 通道被静默打开。
+**是什么。** d0 只改任务资产，evaluator 与 Gate 固定；d1 改产生或选择改动的机制，evaluator 固定；d2 改 verifier、eval contract 或 Gate policy；d2 需要外部锚与人类授权。**外部最近邻。** DGM、HGM、SIFT 的自改代码、RSIHub 的冻结 evaluator 与 split、RSI 综述的 bounded 与 open-ended 区分。**RSI 当前状态。** 递归之桥研究建议 `recursion_degree`；不在 RES-0 schema；M3 默认 d0，诊断策略通道是潜在 d1。**尚缺。** 改动分类表、d1 的外部锚、d2 的禁止或授权规则。**风险。** 把 d 当能力分；误分类；d1 通道被静默打开。
 
 ## 6. 对 RES-1 的输入清单（不是 RES-1 正文）
 
@@ -322,12 +322,12 @@ measurement_failure、UNSCORED、NOT_RUN 与 candidate fail 必须分开；missi
 ## 7. 适用边界与已知缺口
 
 - 本文没有调用模型、没有使用 API key、没有复跑任何 benchmark；外部数字是原作者报告，不是本报告复现。
-- 本文不是系统综述；条目选择偏向 ORSI 的 change-centric 目标，可能漏掉其他评测传统，例如 psychometrics 之外的因果推断与计量经济学实践。
+- 本文不是系统综述；条目选择偏向 RSI 的 change-centric 目标，可能漏掉其他评测传统，例如 psychometrics 之外的因果推断与计量经济学实践。
 - 官方页面会更新，访问日期固定在 2026-11-13；任何引用都必须带版本与日期，不能把本文的页面快照当永久事实。
 - 许可与法律问题只登记，不是法律意见；SWE-bench 的 issue 文本、BFCL 的再分发、RSIGym 的 CC BY-NC 都需要单独核对。
 - 本文不写 RES-1 正文，也不替 owner 做签署；RES-0 仍是 draft，RES-1 只能是新的 spec draft（当前已有 [design draft](../plans/2026-11-13-res1-design.md)）。
 - 本文没有系统检索 GRADE、GSN、UL 4600、ISO 26262 等证据分级与 assurance case 传统；§4.5 的「open gap」只按 §1.1 的四条侦察线与 §4.6 的先例范围读，不能扩展成「这些传统中不存在类似结构」。
-- 本文的「共识」指多个独立来源重复出现的做法，不指正式标准化；「论文建议」指有方法学来源但未成为评测标准；「ORSI 设计建议」全部未实现或只到 demo。
+- 本文的「共识」指多个独立来源重复出现的做法，不指正式标准化；「论文建议」指有方法学来源但未成为评测标准；「RSI 设计建议」全部未实现或只到 demo。
 - 统计概念的定义性核对主要使用百科条目与经典综述，未逐篇读原刊；RES-1 若要引用这些方法，必须回到原刊、标准或监管文本逐条核对，不能把本文的二手摘要当最终依据。
 
 ## 8. 来源

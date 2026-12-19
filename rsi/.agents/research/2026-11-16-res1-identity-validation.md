@@ -16,9 +16,9 @@ Updated: 2026-11-17
 
 ### 0.2 方法
 
-静态核对 [claim schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json) 的 `$defs/verifier`、`$defs/approval_grant` 与根闭合规则，读取 [res1_check 实现](../../packages/orsi-eval-demo/src/res1_check.rs) 的 `parse_approval_grant`、`parse_verifier`、`normalize_*` 与 `request_digest`，并对照 [tests/res1_check.rs](../../packages/orsi-eval-demo/tests/res1_check.rs)、[tests/res1_golden.rs](../../packages/orsi-eval-demo/tests/res1_golden.rs)、[tests/res1_schema.rs](../../packages/orsi-eval-demo/tests/res1_schema.rs)、[评测器 README](../../packages/orsi-eval-demo/README.md)、[checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)、[RES-1 设计草案](../plans/2026-11-13-res1-design.md) 与 [fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md)。
+静态核对 [claim schema](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json) 的 `$defs/verifier`、`$defs/approval_grant` 与根闭合规则，读取 [res1_check 实现](../../crates/rsi-eval-demo/src/res1_check.rs) 的 `parse_approval_grant`、`parse_verifier`、`normalize_*` 与 `request_digest`，并对照 [tests/res1_check.rs](../../crates/rsi-eval-demo/tests/res1_check.rs)、[tests/res1_golden.rs](../../crates/rsi-eval-demo/tests/res1_golden.rs)、[tests/res1_schema.rs](../../crates/rsi-eval-demo/tests/res1_schema.rs)、[评测器 README](../../crates/rsi-eval-demo/README.md)、[checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)、[RES-1 设计草案](../plans/2026-11-13-res1-design.md) 与 [fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md)。
 
-行为探测用当前 `target/debug/orsi-eval-demo` 对 `/tmp` 下的 claim 副本执行 `--res1-check --json`，仓库代码与文档未改。探测确认：`grant_ref` 为 `{}`、三键全 null、只含 `linkage` 三种形态在 v0 fixture 上同 digest；`grant_ref` 缺一键、字符串形态都被接受；d0 的 `approval_mode:"bogus"` 与 `approval_mode:""` 都 exit 0、`valid=true`；`verifier_id:""`、`verifier_id:{}`、`calibration_id:""`、`calibration_id:{}` 都被接受；`approval_mode:true` 与 `max_uses:1.0` 是 typed error；d1 的 `approval_mode:"allow_session"` 产出 `E_D1_APPROVAL_MODE` 与 `change.approval_grant` REJECT cap，但 report 与 digest 仍输出。
+行为探测用当前 `target/debug/rsi-eval-demo` 对 `/tmp` 下的 claim 副本执行 `--res1-check --json`，仓库代码与文档未改。探测确认：`grant_ref` 为 `{}`、三键全 null、只含 `linkage` 三种形态在 v0 fixture 上同 digest；`grant_ref` 缺一键、字符串形态都被接受；d0 的 `approval_mode:"bogus"` 与 `approval_mode:""` 都 exit 0、`valid=true`；`verifier_id:""`、`verifier_id:{}`、`calibration_id:""`、`calibration_id:{}` 都被接受；`approval_mode:true` 与 `max_uses:1.0` 是 typed error；d1 的 `approval_mode:"allow_session"` 产出 `E_D1_APPROVAL_MODE` 与 `change.approval_grant` REJECT cap，但 report 与 digest 仍输出。
 
 ### 0.3 边界
 
@@ -38,11 +38,11 @@ Updated: 2026-11-17
 
 `calibration_id` 位于同一对象（schema:1203），`type: [string, null]`，没有 `minLength`；空串在 schema 合法，缺省或 null 合法。
 
-`grant_ref` 位于 `$defs/approval_grant.properties`（schema:2240），`type: [object, null]`，`required` 为 `grant_id`、`grant_digest`、`grant_version`，三键各为 `string` 且 `minLength: 1`，并带 `unevaluatedProperties: false`；对象闭合，缺省或 null 合法，`x-orsi-status: pending_m2`。
+`grant_ref` 位于 `$defs/approval_grant.properties`（schema:2240），`type: [object, null]`，`required` 为 `grant_id`、`grant_digest`、`grant_version`，三键各为 `string` 且 `minLength: 1`，并带 `unevaluatedProperties: false`；对象闭合，缺省或 null 合法，`x-rsi-status: pending_m2`。
 
-`approval_mode` 位于同一对象（schema:2280），`type: [string, null]`，`enum` 为 `one_shot`、`allow_session`、`policy_amendment`、`standing_policy` 与 `null`，`default: one_shot`，`x-orsi-status: pending_m2`；缺省、null 与显式 `one_shot` 在 checker 的 digest 上等价。
+`approval_mode` 位于同一对象（schema:2280），`type: [string, null]`，`enum` 为 `one_shot`、`allow_session`、`policy_amendment`、`standing_policy` 与 `null`，`default: one_shot`，`x-rsi-status: pending_m2`；缺省、null 与显式 `one_shot` 在 checker 的 digest 上等价。
 
-`approval_grant` 与 `verifier` 两个外层对象也都带 `unevaluatedProperties: false`（schema:2297、:1265）。若实现未知键拒绝，允许键集必须用 schema 声明的完整集合：`verifier` 放行 `vq_status`、`same_source`、`vi_level`、`verifier_id`、`jvr`、`calibration_id`、`visibility_receipt_digest`、`judge`；`approval_grant` 放行 `owner`、`scope`、`rollback_ref`、`max_uses`、`expires_at`、`grant_ref`、`linkage`、`approval_mode`。根另有 `patternProperties "^x-orsi-[a-z0-9-]+$"` 逃生口（schema:298），但该逃生口没有下放到 `verifier` 与 `approval_grant`。
+`approval_grant` 与 `verifier` 两个外层对象也都带 `unevaluatedProperties: false`（schema:2297、:1265）。若实现未知键拒绝，允许键集必须用 schema 声明的完整集合：`verifier` 放行 `vq_status`、`same_source`、`vi_level`、`verifier_id`、`jvr`、`calibration_id`、`visibility_receipt_digest`、`judge`；`approval_grant` 放行 `owner`、`scope`、`rollback_ref`、`max_uses`、`expires_at`、`grant_ref`、`linkage`、`approval_mode`。根另有 `patternProperties "^x-rsi-[a-z0-9-]+$"` 逃生口（schema:298），但该逃生口没有下放到 `verifier` 与 `approval_grant`。
 
 `grant_ref.linkage` 是 `grant_ref` 的兄弟键，不是 `grant_ref` 内部键；它有自己的 enum（`dereferenced`、`self_attested`、`legacy_shape_only`、`null`），标 `pending_m2`，当前 checker 既不校验也不投影。
 
@@ -130,7 +130,7 @@ golden 侧 0 条变化：`res1_golden.rs` 的 `check()` 在 typed error 上直�
 
 ### 3.5 文档同步点
 
-[评测器 README](../../packages/orsi-eval-demo/README.md):318 的「未知键与内层 null 省略，非对象 present 值原样保留」在严格校验后是错误陈述；:767 的「共 144 项」与同段 digest/校验描述需补 enum、三键形状、typed error 与测试计数。[checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md):43 的规则 4 段仍写「不改 grade/finding/`CheckReport` 键集/schema，旧 claim digest 逐字节不变」，需追加 2026-11-16 身份校验段。[设计草案](../plans/2026-11-13-res1-design.md) §3.2 的 verifier「必填内容」与 §7.3 的 ApprovalGrant 映射需区分「schema/canonical 必填」与「active checker 可选但 present 时 typed 校验」。[遗漏审计](2026-11-16-res1-omission-audit.md) 的 N3 由本批关闭、N4 保留；同文 :36、:116、:238 三处需同批更新。[fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md) §5.7 的「不把 grant_ref 三键之外的内容写入 digest」仍是本批边界，但「未知键与内层 null 不改变 digest」的表述在拒绝策略落地后会漂移。
+[评测器 README](../../crates/rsi-eval-demo/README.md):318 的「未知键与内层 null 省略，非对象 present 值原样保留」在严格校验后是错误陈述；:767 的「共 144 项」与同段 digest/校验描述需补 enum、三键形状、typed error 与测试计数。[checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md):43 的规则 4 段仍写「不改 grade/finding/`CheckReport` 键集/schema，旧 claim digest 逐字节不变」，需追加 2026-11-16 身份校验段。[设计草案](../plans/2026-11-13-res1-design.md) §3.2 的 verifier「必填内容」与 §7.3 的 ApprovalGrant 映射需区分「schema/canonical 必填」与「active checker 可选但 present 时 typed 校验」。[遗漏审计](2026-11-16-res1-omission-audit.md) 的 N3 由本批关闭、N4 保留；同文 :36、:116、:238 三处需同批更新。[fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md) §5.7 的「不把 grant_ref 三键之外的内容写入 digest」仍是本批边界，但「未知键与内层 null 不改变 digest」的表述在拒绝策略落地后会漂移。
 
 ## 4. 测试清单
 
@@ -187,9 +187,9 @@ canonical-only 的 `design_match_exception.grant_ref`（schema:3386，仅 `type:
 
 - [遗漏审计](2026-11-16-res1-omission-audit.md)：N3/N4 与测试覆盖缺口。
 - [fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md)：规则 4 的 digest 投影与 §5.7 的排除边界。
-- [claim schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json)：四个身份字段与对象闭合的声明。
+- [claim schema](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json)：四个身份字段与对象闭合的声明。
 - [checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)：规则 4 与 2026-11-16 状态段。
-- [评测器 README](../../packages/orsi-eval-demo/README.md)：`--res1-check` 的输入输出与 digest 投影描述。
+- [评测器 README](../../crates/rsi-eval-demo/README.md)：`--res1-check` 的输入输出与 digest 投影描述。
 - [RES-1 设计草案](../plans/2026-11-13-res1-design.md)：§3.2 verifier 必填内容与 §7.3 ApprovalGrant 映射。
-- [res1_check 实现](../../packages/orsi-eval-demo/src/res1_check.rs)：parse、normalize 与 request_digest。
-- [tests/res1_check.rs](../../packages/orsi-eval-demo/tests/res1_check.rs)、[tests/res1_golden.rs](../../packages/orsi-eval-demo/tests/res1_golden.rs)、[tests/res1_schema.rs](../../packages/orsi-eval-demo/tests/res1_schema.rs)：身份负例、golden 边界与 schema parity 的落点。
+- [res1_check 实现](../../crates/rsi-eval-demo/src/res1_check.rs)：parse、normalize 与 request_digest。
+- [tests/res1_check.rs](../../crates/rsi-eval-demo/tests/res1_check.rs)、[tests/res1_golden.rs](../../crates/rsi-eval-demo/tests/res1_golden.rs)、[tests/res1_schema.rs](../../crates/rsi-eval-demo/tests/res1_schema.rs)：身份负例、golden 边界与 schema parity 的落点。

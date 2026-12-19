@@ -41,6 +41,6 @@ RES-0 的 gain 轴要求 paired delta、per-task、CI、missing 与 coverage，�
 
 - [RES-0：RSI 评测标准 v0](../../../plans/2026-11-08-rsi-eval-standard-v0.md)
 - [RES-0 v0.1 五项决策候选](../../../plans/2026-11-12-res0-v0.1-decisions.md)
-- [评测器 README](../../../../packages/orsi-eval-demo/README.md)
-- [stats 实现](../../../../packages/orsi-eval-demo/src/stats.rs)
-- [stats 测试](../../../../packages/orsi-eval-demo/tests/stats.rs)
+- [评测器 README](../../../../crates/rsi-eval-demo/README.md)
+- [stats 实现](../../../../crates/rsi-eval-demo/src/stats.rs)
+- [stats 测试](../../../../crates/rsi-eval-demo/tests/stats.rs)

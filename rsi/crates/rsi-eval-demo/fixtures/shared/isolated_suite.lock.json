@@ -1,0 +1,8 @@
+{
+  "note": "Expected digests for isolated_suite.json, kept outside the fixture data so an uncoordinated edit of pinned fields (cases and suite provenance flags) is a visible pin mismatch; the fixture-authored notes field is not pinned. This is a fixture-drift lock, not external attestation; editing the fixture and this lock file together is not prevented. Encodings: anchor_manifest_sha256 covers the reference id and the anchor cases' length-prefixed (case_id, split, family, function, args) sequence in fixture order; verifier_receipt_sha256 covers all cases in the same encoding; provenance_sha256 covers source/license/module/verifier, the independent_verifier/same_source/shared_change/anchor_frozen flags, the reference id and all cases; baseline_sha256 and candidate_sha256 are sha256(code). Expected values are not stored here: the Rust verifier parent computes them from the pinned inputs.",
+  "anchor_manifest_sha256": "92e4f9eed969045dc625082f6a97a7159a56febf87e573229189eeff202df403",
+  "verifier_receipt_sha256": "d7e993ed7bf3b8ee7e67e4e00885ba87a3f104d872488b8bdc8febb38b917a1a",
+  "baseline_sha256": "eb5a6f5591a9ffe82f653b07ad5371ed87cbda6ab6b269d0e20df6b6daed1459",
+  "candidate_sha256": "6b2acb721e38388cfeca24dd519952f8f1f2b73688170fa43e0a61b4588ea24b",
+  "provenance_sha256": "3b155d1ba6f60a1eac49664771df32f9fe676a8e701819f0f7e25dd1104f64d2"
+}

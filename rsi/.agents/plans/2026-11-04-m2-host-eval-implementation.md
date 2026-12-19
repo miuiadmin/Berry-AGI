@@ -1,4 +1,4 @@
-# ORSI M2 外部宿主与评测实施规格：Host Adapter 0.2、10 条池与可校验报告
+# RSI M2 外部宿主与评测实施规格：Host Adapter 0.2、10 条池与可校验报告
 
 Type: plan
 Status: draft
@@ -13,11 +13,11 @@ Updated: 2026-11-04
 - M2 占 `db_schema v3`、`projection v3`、`state_digest v3`；M3 规格同批改为 v4，M3 只做 v3 到 v4。ADR-M2-1 为 blocking，裁决人为项目 Owner（黄麟富），裁决日期 2026-11-04，M2.0 以 ADR-M2-1 正式签署；M1 的 v1 与 v2 哈希域不变。
 - 评测结论拆成两个正交字段：`direction` 承载 P1 三值 `directionally_consistent | no_clear_direction | inconclusive`，`decision` 承载候选判定 `accept | reject | needs_more_evidence`。两者有明确合法组合与 Gate 映射，不再共用一套三值词表。
 - 10 条池固定为 train 3、gate 5、sealed 2。M2 主比较只跑 gate 5：baseline 3 次 15 runs，B0 与 B1 各 K 次共 20 或 30 runs，主比较合计 35 或 45 runs；sealed 2 条每条每臂 1 次共 6 个 anchor runs，不计入主比较；train 3 条在 M2 不跑。有效配对 n 等于 5，不写 50 或 60，不写 34pp。
-- 规范化统一为 `ORSI-CANON-1`，不是 RFC 8785 JCS：不做 Unicode NFC，不使用 ECMAScript 数字序列化，只接受安全整数，指标浮点写成十进制字符串。`contract_id`、`report_id`、`report_sha256`、`action_digest`、`capability` digest 与 `manifest_digest` 全部绑定同一套向量。
+- 规范化统一为 `RSI-CANON-1`，不是 RFC 8785 JCS：不做 Unicode NFC，不使用 ECMAScript 数字序列化，只接受安全整数，指标浮点写成十进制字符串。`contract_id`、`report_id`、`report_sha256`、`action_digest`、`capability` digest 与 `manifest_digest` 全部绑定同一套向量。
 - judge 在 M2 只做 advisory，不能影响 task verdict、candidate verdict 或 Gate；`judge_validity` 固定为 `UNVERIFIED`，judge-human gold set 与 FAR/FRR/kappa 是 M2x/P2 门。
 - sealed 在 M2 只能到 `convention`：allowlist、access record、路径不可见与 nonce 检查可做，mount namespace 与独立 key store 的 `verified` 归 M2x。convention 的 sealed 只作泄漏锚点，不计入任何效应估计。
 - live provider 是条件门 G-M9-C。M2a 支持 SecretRef 加 0600 文件或 fd lease，不支持 ambient env；无 key 时 G-M9 记 `blocked`，退出标签为 `M2-instrument`，不得声称 live provider 或 live 证据。
-- 不做 daemon。审批只支持 CLI 同步 ask、never 与 preauthorized grant；headless ask 无 answerer 返回 `ApprovalUnavailable` 并退 4。`orsi serve` 与 out-of-band answerer 归 M2x/M4，并需要 owner。
+- 不做 daemon。审批只支持 CLI 同步 ask、never 与 preauthorized grant；headless ask 无 answerer 返回 `ApprovalUnavailable` 并退 4。`rsi serve` 与 out-of-band answerer 归 M2x/M4，并需要 owner。
 - 当前零 live 证据：未运行任何宿主 CLI、未安装、未 canary、未跑 10 条池、未接 live provider。Claude 证据来自 `999.0.0-restored`，不是官方 2.1.311；本机没有 bwrap，Verified sandbox 与 sealed mount 强制在本机不成立。
 - M2 的退出不是单一布尔值，而是三级标签：`M2-protocol`（协议与对象）、`M2-instrument`（任务池与可校验报告）、`M2-full`（加 live provider）。任何一级缺门都只能停在该级，不得借 10 条基线可重复替代对象冻结、canary、未知事件 fail-closed 与报告可校验。
 
@@ -30,7 +30,7 @@ Updated: 2026-11-04
 | M2a 协议与仪器 | Host Adapter 0.2、typed capability、TraceEvent 归一、tool pairing、Approval/Policy/Secret/Isolation 对象 schema 与 Grant 签发、评测十类对象、10 条池、EvalReport、InstallLedger 最小集、正负 canary、报告负例 | G-M0 到 G-M7（含 G-M5a 到 G-M5d）、G-M9-C、G-M10 的合取；按条件得到 `M2-protocol`、`M2-instrument` 或 `M2-full` |
 | M2x 强制执行与校准 | Grant 消费、四 PEP typed denial、SecretBroker 的 broker_egress、Verified sandbox、network 与 sealed mount/store 强制、judge gold set、daemon/answerer | 单独 spec 与 gate；至少一个 Verified backend；其余平台显式 `unsupported`；不计入 M2 退出 |
 
-- M2x 不是 M2 的子阶段，不在 90 天承诺内。启动 M2x 必须先写 scope-change note，更新 [架构 v1](2026-11-01-orsi-architecture-v1.md) §14 与 [M3 规格](2026-11-04-m3-rsi-loop-implementation.md) 的依赖矩阵，并指定 owner。
+- M2x 不是 M2 的子阶段，不在 90 天承诺内。启动 M2x 必须先写 scope-change note，更新 [架构 v1](2026-11-01-rsi-architecture-v1.md) §14 与 [M3 规格](2026-11-04-m3-rsi-loop-implementation.md) 的依赖矩阵，并指定 owner。
 - M3a 只依赖 M2 的对象 schema 与 EvalReport 接口，可在 `M2-protocol` 后开始；M3b 依赖 `M2-full` 加 M2x，未完成时只能停在 probation。
 - M2 只 observe 宿主内部工具执行、宿主自身 sandbox 与 policy、GUI 或其他客户端对宿主配置的外部写入、模型 provider 真实 usage 与 cost、跨宿主缓存与残留。任何“无 Grant 不执行副作用”的声明只覆盖 Adapter 介导的 effect；host-native effect 只能写 `observe_only` 或要求宿主策略证据。
 
@@ -38,7 +38,7 @@ Updated: 2026-11-04
 
 - 不做 FailureCase、Diagnosis、Attribution、Proposal、AssetRevision、Experience、EffectClaim、Incident、TransferReport、多智能体拓扑、跨宿主分发、签名 key custody。
 - 不做 M2x 的强制执行能力；M2 只冻结 schema、做纯函数校验与可证伪负例，不声称已强制。
-- 不做 daemon、HTTP/SSE、`orsi serve`、out-of-band answerer、团队 PrincipalDirectory/quorum/SoD。
+- 不做 daemon、HTTP/SSE、`rsi serve`、out-of-band answerer、团队 PrincipalDirectory/quorum/SoD。
 - 不做 Verified sandbox、sealed mount namespace、network netns/proxy 强制、broker_egress；这些归 M2x。
 - 不做 judge-human gold set、FAR/FRR/kappa、cross-judge 一致率；M2 只做 advisory judge 的 fail-closed 与 health。
 - 不做跨宿主 upgrade/rollback/revoke、InstallLedger 全量分发、Bundle 签名与撤销；M2 只做单宿主 apply 失败回滚、install.recover 与 uninstall。
@@ -58,9 +58,9 @@ M1.x-H 的 Claude Code observe-only spike 与 M2 并行，但不替代 M2；M1.x
 | M2.0 词表、ADR、schema v3、传输修复 | 2 周 | 冻结对象表、事件族、`state_digest_v3`；M0 四处传输修复；ADR 清单与 blocking 签署 | v2 到 v3 迁移 dry-run 通过；fresh 与 upgraded fingerprint 相等；response 与 notification 解复用；describe 为子集；shutdown 读响应；`env_clear` 与 stderr 有界 |
 | M2.1 协商与 typed capability | 2 周 | Descriptor、CapabilityEntry、NegotiationRecord、detect 与 health、C0 与 C1 | fixture 只过 C0/C1；真实宿主 L1 正 canary；declared/observed/verified 三层分离；all-gap adapter 负例被拒 |
 | M2.2 事件归一与 tool pairing | 3 周 | `event.batch` 或 `events.fetch`、TraceEvent、dedup、native_seq、golden fixture、pairing 投影、FillRate | raw 加 normalized golden 20 份 digest 一致；10 条真实会话 FillRate 总 ≥80%、每族 ≥60%；tool family paired ≥90%；adapter kill -9 后链无污染 |
-| M2.3 评测对象冻结与 EvalReport | 3 周 | TaskCard、EvalContract、PAP、VerifierSpec、JudgeSpec、Split、Exposure、Sealed、EvalReport、ORSI-CANON-1 向量 | contract_id/report_id/report_sha256 可重算；PAP amended/superseded 可执行；未知事件拒绝；两套结论词表的 9 种组合 golden 通过；17 条负例全执行 |
+| M2.3 评测对象冻结与 EvalReport | 3 周 | TaskCard、EvalContract、PAP、VerifierSpec、JudgeSpec、Split、Exposure、Sealed、EvalReport、RSI-CANON-1 向量 | contract_id/report_id/report_sha256 可重算；PAP amended/superseded 可执行；未知事件拒绝；两套结论词表的 9 种组合 golden 通过；17 条负例全执行 |
 | M2.4 10 条池与 sealed allowlist | 3 周 | 20 到 30 条候选 pilot、10 条 3/5/2、oracle/nop、baseline 3 次、SealedAllowlist/SealedAccessRecord、G-M6a/b/c | 10 条全部准入；baseline 可重复或 flip 披露；sealed 路径不可见；越权写 security event 加 UNSCORED |
-| M2.5 InstallLedger、canary、crash、exit | 2 周 | InstallBundle/InstallLedger、apply 顺序、uninstall、正负 canary、kill -9、event.gap、result_unknown、approval.cancelled | 正 canary 通过；卸载后负 canary 不复述；配置哈希回基线；ORSI-owned whole 文件零残留；M2 exit review |
+| M2.5 InstallLedger、canary、crash、exit | 2 周 | InstallBundle/InstallLedger、apply 顺序、uninstall、正负 canary、kill -9、event.gap、result_unknown、approval.cancelled | 正 canary 通过；卸载后负 canary 不复述；配置哈希回基线；RSI-owned whole 文件零残留；M2 exit review |
 
 - M2.6 不再存在。原 M2.6 的强制执行与 live provider 安全负例移到 M2x；M2 的 live provider 只保留 G-M9-C 条件门。
 - M2.0 到 M2.5 是候选排期，不是已批准承诺；M2.0 的 exit review 与 blocking ADR 签署通过后，才锁定后续周次与人员。
@@ -76,7 +76,7 @@ M1.x-H 的 Claude Code observe-only spike 与 M2 并行，但不替代 M2；M1.x
   - M2.0 前 blocking：ADR-M2-1（schema v3 与 M3 v4）、ADR-M2-2（信封保持 v2）、ADR-M2-4（batch/fetch）、ADR-M2-6（capability 词表）、ADR-M2-7（Grant M2 边界）、ADR-M2-9（sandbox 平台矩阵）、ADR-M2-10（InstallLedger 回滚范围）、ADR-M2-11（sealed 最小集）、ADR-M2-12（direction/decision 与 Gate 映射）。
   - M2.2 前 blocking：ADR-M2-3（归一责任）、ADR-M2-5（无原生 id 流的 cursor）。
   - Non-blocking：ADR-M2-8（四 PEP 与八 PEP 的分期，归 M2x）。
-- Kill criteria：K1 迁移任一 kill 点不可恢复或 fingerprint 不等，停止 M2；K2 response 与 notification 无法解复用且 `events.fetch` 不可用，事件流不启动；K3 真实宿主 L1 正 canary 不通过，`M2-protocol` 不退出；K4 oracle 或 nop 不达标且无法替换，G-M6a 不退出；K5 tool family paired 低于 90% 或 gap 不可披露，M2.2 不退出；K6 卸载后负 canary 仍复述且无法区分 ORSI-owned 与宿主缓存，M2.5 不退出；K7 contract_id/report_id/report_sha256 无法独立重算，M2.3 不退出；K8 任何负例出现 secret 落盘、sealed 泄漏或 Grant 伪造成功，M2 不退出并关闭对应能力；K9 all-gap adapter 按字面通过，K5 判失败；K10 judge 影响 task verdict、candidate verdict 或 Gate，M2.3 不退出，judge 只能 advisory。
+- Kill criteria：K1 迁移任一 kill 点不可恢复或 fingerprint 不等，停止 M2；K2 response 与 notification 无法解复用且 `events.fetch` 不可用，事件流不启动；K3 真实宿主 L1 正 canary 不通过，`M2-protocol` 不退出；K4 oracle 或 nop 不达标且无法替换，G-M6a 不退出；K5 tool family paired 低于 90% 或 gap 不可披露，M2.2 不退出；K6 卸载后负 canary 仍复述且无法区分 RSI-owned 与宿主缓存，M2.5 不退出；K7 contract_id/report_id/report_sha256 无法独立重算，M2.3 不退出；K8 任何负例出现 secret 落盘、sealed 泄漏或 Grant 伪造成功，M2 不退出并关闭对应能力；K9 all-gap adapter 按字面通过，K5 判失败；K10 judge 影响 task verdict、candidate verdict 或 Gate，M2.3 不退出，judge 只能 advisory。
 
 ## 2. 版本、迁移与 canonicalization 裁决
 
@@ -104,18 +104,18 @@ M2.0 执行 `db_schema v2` 到 `v3`：新增 M2 投影表、registry 条目、mi
 - 不提供 down migration；失败只走 `migrate --restore` 备份恢复，并输出数据丢失窗口告警。
 - G-M0 必须包含三组测试：fresh v3 建库、v2 升级到 v3、fresh 与 upgraded 的 projection fingerprint 与 `state_digest_v3` 相等；任一组失败即 K1。
 
-### 2.3 ORSI-CANON-1
+### 2.3 RSI-CANON-1
 
-M2 冻结 `ORSI-CANON-1`，作为 `contract_id`、`report_id`、`report_sha256`、`action_digest`、`capability` digest、`manifest_digest` 与 `tree` digest 的唯一规范化。M0 的 `canonical_json` 是它的种子；M2 补跨语言向量与域分隔，不回改 M0 事件哈希域。
+M2 冻结 `RSI-CANON-1`，作为 `contract_id`、`report_id`、`report_sha256`、`action_digest`、`capability` digest、`manifest_digest` 与 `tree` digest 的唯一规范化。M0 的 `canonical_json` 是它的种子；M2 补跨语言向量与域分隔，不回改 M0 事件哈希域。
 
 - 编码：UTF-8，无 BOM，不做 Unicode 归一化（不做 NFC、NFD、NFKC、NFKD）。字符串按原字节解码后的码点保留，禁止隐式替换。
 - 字符串转义：只转义 `"`、`\` 与 U+0000 到 U+001F；短转义用 `\b`、`\f`、`\n`、`\r`、`\t`，其余控制字符用 `\u00XX`；非 ASCII 字符按 UTF-8 原样输出，不转成 `\u`，不转义 `/`。
 - 对象键：按 Unicode 码点升序排序；Rust 用字节序即码点序，TypeScript 必须用码点比较器，禁止用 UTF-16 code unit 默认排序。重复键拒绝。
 - 数字：只接受安全整数，范围 `[-(2^53-1), 2^53-1]`；十进制无前导零、无加号，`-0` 归一为 `0`；非整数、NaN、Infinity、`1e309` 一律拒绝。指标、概率、成本等非整数一律写成 payload 内的十进制字符串，例如 `"0.35"`，不进入数字分支。
 - 数组：保持顺序；对象：不保留插入顺序；null、true、false 用字面量。
-- 域分隔：`orsi.<type>.<version>\n` 前缀，例如 `orsi.eval.contract.v1\n`、`orsi.eval.report.v1\n`、`orsi.action.v1\n`、`orsi.capability.v1\n`、`orsi.manifest.v1\n`。事件链继续用 M0 的 `orsi.event.v1`，不改。
+- 域分隔：`rsi.<type>.<version>\n` 前缀，例如 `rsi.eval.contract.v1\n`、`rsi.eval.report.v1\n`、`rsi.action.v1\n`、`rsi.capability.v1\n`、`rsi.manifest.v1\n`。事件链继续用 M0 的 `rsi.event.v1`，不改。
 - 向量：Rust 与 TS 必须跑同一组至少 12 条向量，覆盖键序、Unicode 无归一化、控制字符转义、负数、零、安全整数边界、非整数拒绝、指标字符串、空对象、空数组、嵌套对象与域分隔。任一侧不一致即 G-M5 失败。
-- 独立重算：Verifier 只读事件区间与 CAS 字节，用 ORSI-CANON-1 重算 `contract_id`、`report_id`、`report_sha256`，不调用 Evaluator 的序列化代码。
+- 独立重算：Verifier 只读事件区间与 CAS 字节，用 RSI-CANON-1 重算 `contract_id`、`report_id`、`report_sha256`，不调用 Evaluator 的序列化代码。
 - `action_digest` 与同一 canonicalization 绑定，覆盖最终执行输入、绝对路径、network、effect_class、`isolation_profile_digest`、`policy_version`；大参数放 CAS，事件只存 `args_ref` 与 `args_sha256`。
 
 ## 3. 架构与所有权
@@ -128,26 +128,26 @@ M2 冻结 `ORSI-CANON-1`，作为 `contract_id`、`report_id`、`report_sha256`�
 - 未知事件、未知 `payload_version`、低 envelope 一律 fail-closed；M0 的 `apply_event` 默认分支静默忽略必须在 M1.0 删除，M2 只能更严格。
 - 能力声明不推断：declared 只用于生成 plan，observed 用于准入，verified 才能用于 apply 与已强制声明；宿主自报、fixture、退出码、stderr 关键词、describe 键集合都不能升级证据等级。
 - 默认 fail-closed：无 Grant 不执行 Adapter 介导的副作用，无 SealedAllowlist 不读 sealed，无 OS 级 enforcement 不声称 Verified，无 answerer 不自动 allow。
-- M2 不声称覆盖宿主内部工具执行；宿主 allow 只记 `host_native` evidence，不能铸造或扩大 ORSI Grant。
+- M2 不声称覆盖宿主内部工具执行；宿主 allow 只记 `host_native` evidence，不能铸造或扩大 RSI Grant。
 
 ### 3.2 组件
 
 | 组件 | crate 或进程 | 职责 | 持久化 |
 |---|---|---|---|
-| Kernel | `orsi-core` | Event v2 追加与链校验、schema v3 与迁移、event_registry、CAS、投影与 `state_digest_v3`、审批三对象、PolicyDecision、预算与 lease | SQLite 加 CAS |
-| Runtime | `orsi-runtime` | 调度与 Executor、Host Adapter 监督、TraceEvent 摄取、Model/Tool Runtime、Workspace/Artifact、恢复 | 只写事件与 CAS |
-| Host Adapter | `orsi-adapter-claude`，独立进程 | 0.2 wire、native 到 canonical 映射（带 `mapping_version`）、raw spool、`approval.requested`、canary、install 观察 | 本地不可变 spool |
-| Evaluator | `orsi-eval`，独立进程 | TaskCard 注册、EvalContract/PAP 冻结、两臂 run driver、Verifier 调用、Judge 客户端、EvalReport 封存 | CAS 加事件 |
-| Verifier | `orsi-verify` | 独立重算事件区间与 CAS manifest、重算 report digest，不是第二权威 | 只读 |
-| CLI | `orsi-cli` | 统一 envelope、退出码、dry-run、幂等键、同步审批、订阅与 cursor | 无 |
+| Kernel | `rsi-core` | Event v2 追加与链校验、schema v3 与迁移、event_registry、CAS、投影与 `state_digest_v3`、审批三对象、PolicyDecision、预算与 lease | SQLite 加 CAS |
+| Runtime | `rsi-runtime` | 调度与 Executor、Host Adapter 监督、TraceEvent 摄取、Model/Tool Runtime、Workspace/Artifact、恢复 | 只写事件与 CAS |
+| Host Adapter | `rsi-adapter-claude`，独立进程 | 0.2 wire、native 到 canonical 映射（带 `mapping_version`）、raw spool、`approval.requested`、canary、install 观察 | 本地不可变 spool |
+| Evaluator | `rsi-eval`，独立进程 | TaskCard 注册、EvalContract/PAP 冻结、两臂 run driver、Verifier 调用、Judge 客户端、EvalReport 封存 | CAS 加事件 |
+| Verifier | `rsi-verify` | 独立重算事件区间与 CAS manifest、重算 report digest，不是第二权威 | 只读 |
+| CLI | `rsi-cli` | 统一 envelope、退出码、dry-run、幂等键、同步审批、订阅与 cursor | 无 |
 | Sandbox 层 | Kernel 加 OS backend | `IsolationProfile`、`EvalExecutionProfile`、`AdapterSandboxProfile`、network PEP、secret lease | profile 与 receipt 事件 |
 
-- M2 不交付 `orsi serve` 或 daemon。审批 answerer 只存在于同一 CLI 进程；进程退出即 pending 过期，不承诺 out-of-band 恢复。
-- `orsi-eval` 与 `orsi-adapter-claude` 是独立进程，不能直接写 SQLite；它们通过 Kernel 命令提交事件与 CAS。
+- M2 不交付 `rsi serve` 或 daemon。审批 answerer 只存在于同一 CLI 进程；进程退出即 pending 过期，不承诺 out-of-band 恢复。
+- `rsi-eval` 与 `rsi-adapter-claude` 是独立进程，不能直接写 SQLite；它们通过 Kernel 命令提交事件与 CAS。
 
 ### 3.3 数据流
 
-1. CLI 发起 `orsi eval run --contract C --dry-run`，Kernel 校验 `contract_id`、预算与 policy，Runtime 生成 run plan。
+1. CLI 发起 `rsi eval run --contract C --dry-run`，Kernel 校验 `contract_id`、预算与 policy，Runtime 生成 run plan。
 2. Runtime 按 Adapter Descriptor spawn 宿主适配器，在 `AdapterSandboxProfile` 内完成 initialize 协商，写 `adapter/negotiated` 与 NegotiationRecord。
 3. Adapter 把宿主原生帧写入本地 raw spool，带 `mapping_version` 归一为 TraceEvent，通过 `event.batch` 或 `events.fetch` 交给 Kernel；Kernel 单 reader 解复用 response 与 notification。
 4. Kernel 校验 schema、按 `(session_id, dedup_key)` 去重、分配全局 seq、写 Event 与投影；缺口写 `trace/gap`，不允许补造事件。
@@ -202,7 +202,7 @@ CapabilityEntry 字段：`capability_id`、`subject`、`host_product`、`runtime
 - 读取规则：plan 可读 declared；admission 只读 observed；apply 与“已强制”声明只读 verified。读取层必须写进 NegotiationRecord 与 policy decision，禁止混层。
 - declared 来自 manifest；observed 来自 detect 与握手；verified 来自正负成对的 canary。declared 只用于生成 plan；事件能力用 C2 的 raw 加 normalized golden 验证；安装与加载面要求 L2；只有带命名负例、backend 与 `profile_digest` 的证据才能记 verified。
 - 事件能力按 family 拆分，禁止一个 `events` 布尔：`event.user`、`event.assistant`、`event.tool`、`event.hook`、`event.approval`、`event.usage`、`event.artifact`、`event.status`，每条带 `schema_version`、`mapping_version`、`fidelity`、`ordering`、`delta_authority`。
-- digest 按 `capability_id` 排序，域分隔 `orsi.capability.v1`，纳入 `layer`、`subject`、`host_product`、`runtime_product`、`state`、`capability_version`、`scope`、`surface`、`install_mode`、`limits`、`constraints`、`permissions` 与 event dialect 的 id、`schema_version`、`mapping_version`、families、`fidelity`、`delta_authority`；排除 `observed_at`、`evidence_ref`、`expires_at` 与描述。
+- digest 按 `capability_id` 排序，域分隔 `rsi.capability.v1`，纳入 `layer`、`subject`、`host_product`、`runtime_product`、`state`、`capability_version`、`scope`、`surface`、`install_mode`、`limits`、`constraints`、`permissions` 与 event dialect 的 id、`schema_version`、`mapping_version`、families、`fidelity`、`delta_authority`；排除 `observed_at`、`evidence_ref`、`expires_at` 与描述。
 - 同一 `capability_id` 的三层条目必须用独立 digest 向量与选择测试覆盖；`plan/apply` 读错层返回 `CapabilityLayerMismatch`。
 
 ### 4.3 TraceEvent 与 delta_authority
@@ -253,7 +253,7 @@ Kernel `Event.seq` 是唯一 cursor；Adapter 的 `seq` 只按 `(session_id, str
 
 Adapter 只能发 `approval.requested`，字段含 `approval_id`、`tool_call_id`（可空）、`action_digest`、`args_ref` 与 `args_sha256`、`resolved_paths`、`network`、`effect_class`、`isolation_profile_digest`、`policy_version`、`scope`、`expires_at`、`available_decisions`、`nonce`；Kernel 生成 ApprovalRequest 并用 `approval.decide` 回传 decision 与 Grant 引用。
 
-- 宿主原生 allow 只记 `host_native` evidence，不能铸造或扩大 ORSI Grant；ORSI Grant 与宿主原生审批是双闸，任一 deny 即 deny。
+- 宿主原生 allow 只记 `host_native` evidence，不能铸造或扩大 RSI Grant；RSI Grant 与宿主原生审批是双闸，任一 deny 即 deny。
 - 宿主 allow 若修改输入或作用域必须使原 `action_digest` 失效：Claude 的 `updatedInput` 与 `updatedPermissions`、Codex 的 `AcceptForSession`、`AcceptWithExecpolicyAmendment`、`ApplyNetworkPolicyAmendment` 都属于这一类，必须重算 digest 并要求新 Grant 或显式确认，不能沿用原审批放行。
 - Codex 协议层把 `TimedOut` 映射为 `Decline`，M2 沿用；重复 decision 返回 `approval.already_decided`；Adapter 崩溃写 `approval/cancelled`；审批不可见时声明 `outcome_only` 或 `unavailable`，不伪造 asked。
 - M2a 只交付 `GrantVerifier` 纯函数：输入 Grant、`action_digest`、`isolation_profile_digest`、`policy_version`、`now`、`used_count`，输出 `allow` 或 typed denial。它做单次与重放校验、过期校验、digest 与 scope 校验；不写 `grant_consumed` 事件，不做四 PEP 强制。
@@ -266,20 +266,20 @@ M2 必须 `env_clear` 后只注入 `PATH`、scratch `HOME`、`LANG` 与显式变
 
 - Adapter 放独立进程组，shutdown 超时按 `SIGTERM` 到 `SIGKILL` 杀整组并 reap；orphan grandchild 按进程组清理；adapter `kill -9` 后在途请求记 `result_unknown`，审批在途记 `approval/cancelled`，事件缺口记 `trace/gap`，Kernel 链 verify 必须通过。
 - 非幂等副作用不自动重试；只有只读 reconcile 或人工补偿；install 崩溃只走 `install.recover`。
-- 宿主内部工具执行不由 ORSI Tool Runtime 强制，ORSI 只能 observe、收集宿主原生策略证据并跑 canary；不能声称 ORSI 沙箱覆盖宿主内部执行。
+- 宿主内部工具执行不由 RSI Tool Runtime 强制，RSI 只能 observe、收集宿主原生策略证据并跑 canary；不能声称 RSI 沙箱覆盖宿主内部执行。
 - `AdapterSandboxProfile` 字段：`adapter_id`、`isolation_profile_id`、`env_allowlist`、`fd_allowlist`、`stderr_limit_bytes`、`process_group`、`network`、`secret_injection_mode`、`profile_digest`。M2 只允许 `secret_injection_mode=fd|file_0600`，`ambient_env` 直接 `SecretModeUnsupported`。
 
 ### 4.8 InstallLedger 最小集与回滚范围
 
-InstallBundle 是不可变计划：`bundle_id`、`bundle_version`、`orsi_version`、`host`、`host_version_range`、`scope`、`policy_snapshot`、`files`（path、sha256、ownership 取 whole/partial/shared、mode、size、kind）、`config_patches`（target、format、pointer、op、before_hash、after_hash、value_ref、precondition）、`content_hash`、`signature`。
+InstallBundle 是不可变计划：`bundle_id`、`bundle_version`、`rsi_version`、`host`、`host_version_range`、`scope`、`policy_snapshot`、`files`（path、sha256、ownership 取 whole/partial/shared、mode、size、kind）、`config_patches`（target、format、pointer、op、before_hash、after_hash、value_ref、precondition）、`content_hash`、`signature`。
 
 InstallLedger 是可追加状态机：`ledger_id`、`bundle_id`、`plan_hash`、`operation_id`、`host_version_actual`、`status`、`files`（sha256_before、sha256_after、ownership、mode_before、mode_after、backup_path、state）、`config_patches`（applied、reverted）、`backup_dir`、`tombstone`、`residuals`、`prev_hash`、`hash`。
 
 - apply 固定顺序：stage 生成全部新文件并逐文件 sha256，verify，promote 用同文件系统 rename 或 copy 加 fsync 加 rename，config CAS 按 pointer 带 expected before hash，read-back，commit 写 applied 与 receipt；任一步失败逆序回滚，禁止先写宿主 settings 再物化。
 - `apply` 失败逆序回滚、`install.recover` 读 journal 续跑或标 `interrupted`、`uninstall` 哈希守卫与 tombstone 属于 M2.5 范围；跨宿主 upgrade/rollback/revoke 与分发归 M4。
 - 幂等键由 `bundle_id`、`bundle_version`、`host`、`scope`、`plan_hash`、`kind` 派生；同键同 payload 返回原 receipt，异 payload 返回 `conflict`。
-- uninstall 逆序：先恢复 `config_patches`，仅当 `current_hash` 等于 `after_hash`，否则记 `residual=modified` 不覆盖；再切 `host_ref` 到禁用并 verify；再删 ownership 为 whole 且 sha256 匹配的文件；再删 ORSI 创建且为空的目录；最后写 tombstone。
-- zero-residue 只能收窄为无 ORSI-owned whole 文件残留、配置按 pointer 恢复、ORSI 创建目录已删；`node_modules`、pnpm store、marketplace cache、keychain、宿主日志、tmp 输出必须登记 `residuals` 与 `purge_after`，不得声称零残留。
+- uninstall 逆序：先恢复 `config_patches`，仅当 `current_hash` 等于 `after_hash`，否则记 `residual=modified` 不覆盖；再切 `host_ref` 到禁用并 verify；再删 ownership 为 whole 且 sha256 匹配的文件；再删 RSI 创建且为空的目录；最后写 tombstone。
+- zero-residue 只能收窄为无 RSI-owned whole 文件残留、配置按 pointer 恢复、RSI 创建目录已删；`node_modules`、pnpm store、marketplace cache、keychain、宿主日志、tmp 输出必须登记 `residuals` 与 `purge_after`，不得声称零残留。
 - 安全表与本文必须一致：M2 有单宿主 apply 失败回滚、install.recover 与 uninstall；M4 才有跨宿主 upgrade/rollback/revoke。
 
 ### 4.9 canary
@@ -299,7 +299,7 @@ canary 只证明加载与触发，不证明行为效应，更不证明统计效�
 - C2 事件回放与去重：raw 加 normalized golden、seq 连续、ack 与背压、gap 报告、重复投递幂等、authoritative delta 与 final 一致、resume 双跑不增事件、未知事件 fail-closed、response 等待期间插入 event.batch、慢消费者、断连重放、伪造 tool_result 与密钥外泄负例。
 - C3 安装卸载与 canary：plan 确定性、apply 幂等、before 与 after 入 ledger、崩溃点注入、uninstall 哈希守卫、managed 策略阻断、hook 崩溃 fail-open、正负 canary。
 - C4 行为评测：在声明的任务集、环境、预算与 judge 下比较候选与基线，报告是 CAS 中的可校验 Artifact。
-- C0 到 C3 由 `orsi-adapter-conformance` 与 fixture 跑；C4 由 `orsi-eval` 跑。fixture 只过 C0/C1，不能替代 C2 到 C4 的 live 证据。
+- C0 到 C3 由 `rsi-adapter-conformance` 与 fixture 跑；C4 由 `rsi-eval` 跑。fixture 只过 C0/C1，不能替代 C2 到 C4 的 live 证据。
 
 ### 4.11 宿主矩阵与证据等级
 
@@ -324,7 +324,7 @@ M2.2 的 10 条真实会话字段填充率必须可复现，定义如下：
 - family 与必填字段：`event.user`（session_id、dedup_key、occurred_at、payload.text_sha256、order_basis）；`event.assistant`（session_id、turn_id、occurred_at、payload.text_sha256、delta_authority）；`event.tool`（tool_call_id、tool_name、started_at、completed_at、status、pairing_status）；`event.hook`（session_id、hook_name、phase、occurred_at、outcome）；`event.approval`（approval_id、action_digest、decision、principal、decided_at）；`event.usage`（model_id、input_tokens、output_tokens、cache_tokens、cost_status）；`event.artifact`（artifact_id、path、sha256、size、produced_by）；`event.status`（session_id、state、reason、occurred_at）。
 - 分母是 session-field cell：10 sessions × 每 family 的必填字段数；分子是非空且可解析的 cell 数。gap 与缺失都算未填充，不排除。
 - 阈值：总体 ≥80%，每 family ≥60%；低于任一阈值 M2.2 不退出。
-- 输入：`fillrate/manifest.json` 记录 10 个 session 的 `host`、`host_version`、`binary_hash`、`raw_spool_sha256`、`mapping_version`、采集时间与采集人；`orsi adapter fillrate --manifest` 输出每族与总体的分子/分母。
+- 输入：`fillrate/manifest.json` 记录 10 个 session 的 `host`、`host_version`、`binary_hash`、`raw_spool_sha256`、`mapping_version`、采集时间与采集人；`rsi adapter fillrate --manifest` 输出每族与总体的分子/分母。
 - 必须在 M2 adapter 上重跑；M1.x-H 的计数只能作对照，不能作 M2.2 退出证据。
 
 ## 5. 对象模型、状态机与 manifest
@@ -333,7 +333,7 @@ M2.2 的 10 条真实会话字段填充率必须可复现，定义如下：
 
 不可变 payload 与状态投影分离：对象本体是内容寻址 payload，`status`、`review`、`verdict`、`used_count` 是 State 投影；追加状态不改 record hash。`status` 只能由事件驱动，不由命令直接写。
 
-所有 digest 用 `ORSI-CANON-1`（§2.3）；`contract_id`、`report_id`、`report_sha256`、`action_digest`、`capability` digest 与 `manifest_digest` 都必须能用独立工具从 CAS 字节重算。`signature` 在 M2 只能 `self_attested`；没有 key custody 与外部锚时不得写 `tamper-evident` 或第三方可验证。
+所有 digest 用 `RSI-CANON-1`（§2.3）；`contract_id`、`report_id`、`report_sha256`、`action_digest`、`capability` digest 与 `manifest_digest` 都必须能用独立工具从 CAS 字节重算。`signature` 在 M2 只能 `self_attested`；没有 key custody 与外部锚时不得写 `tamper-evident` 或第三方可验证。
 
 ### 5.2 宿主对象八类
 
@@ -345,7 +345,7 @@ M2.2 的 10 条真实会话字段填充率必须可复现，定义如下：
 | CanaryReport | suite_version、layer、check、result、evidence_grade、probe_level、host_version、binary_hash、fixture_hash、nonce_digest、observed_at、expires_at、failure_reason | conformance runner 写 `canary/reported` | planned/running/passed/failed/stale/unsupported |
 | TraceEvent | event_id、session_id、run_id、attempt_id、parent_id、seq、stream_id、occurred_at、occurred_at_source、kind、actor、origin、payload、raw_ref、dedup_key、redaction、provenance、trust、capture_completeness、order_basis、delta_authority | Adapter 生成，Kernel 验证入库 | immutable |
 | ToolPairing | tool_call_id、pairing_status、pairing_method、start_event_id、end_event_id、native_tool_id、gap_cause、family | Kernel 投影 | paired/orphan_call/orphan_result/ambiguous/gap |
-| InstallBundle | bundle_id、bundle_version、orsi_version、host、host_version_range、scope、policy_snapshot、files、config_patches、content_hash、signature | 构建器生成，Kernel 冻结 | immutable |
+| InstallBundle | bundle_id、bundle_version、rsi_version、host、host_version_range、scope、policy_snapshot、files、config_patches、content_hash、signature | 构建器生成，Kernel 冻结 | immutable |
 | InstallLedger | ledger_id、bundle_id、plan_hash、operation_id、host_version_actual、status、files、config_patches、backup_dir、tombstone、residuals、prev_hash、hash | Kernel 追加，`install/*` 事件 | planned/applying/applied/failed/rolled_back/interrupted/uninstalled |
 
 ### 5.3 评测对象十类
@@ -363,8 +363,8 @@ M2.2 的 10 条真实会话字段填充率必须可复现，定义如下：
 | SealedAccessRecord | access_id、allowlist_id、run_id、task_id、task_digest、actor、opened_at、close_at、mount_evidence、violation | Kernel 写 security 或 audit 事件 | opened/closed/violation |
 | EvalReport | report_id、schema_version、created_at、contract_id、PAP_sha256、per_trial、per_task、aggregate、reliability、validity、multiplicity、cost、deviations、`direction`、`decision`、`attribution_verdict`、signature、access_class、retention、report_sha256 | Evaluator 写 `eval/report_sealed` | sealed 后不可变 |
 
-- `EvalContract` 的 `contract_id` 由 `sha256(ORSI-CANON-1(payload))` 派生；PAP 只被引用，`alpha`、`MDE`、`stopping_rule`、`analysis_code_sha256` 不得复制进 EvalContract。
-- `EvalReport` 的 `report_core` 排除 `report_sha256` 与 `signature`；`report_id` 为 `sha256("orsi.eval.report.v1\n" + ORSI-CANON-1(report_core))`；`report_sha256` 覆盖 `report_core`；`signature` 覆盖 `report_sha256`，M2 只能 `self_attested`。
+- `EvalContract` 的 `contract_id` 由 `sha256(RSI-CANON-1(payload))` 派生；PAP 只被引用，`alpha`、`MDE`、`stopping_rule`、`analysis_code_sha256` 不得复制进 EvalContract。
+- `EvalReport` 的 `report_core` 排除 `report_sha256` 与 `signature`；`report_id` 为 `sha256("rsi.eval.report.v1\n" + RSI-CANON-1(report_core))`；`report_sha256` 覆盖 `report_core`；`signature` 覆盖 `report_sha256`，M2 只能 `self_attested`。
 - `SplitManifest` 必须支持五分区；RSIHub 只有 train/gate/sealed 三池，M3 需要 confirmation 与 transfer，M2 不把枚举做成不可扩展。
 - `ExposureLedger` 是 `first_read_at` 的唯一家；TaskCard 只放 `initial_exposure_ref`，不重复存 `first_read_at`。
 - `ApprovalGrant` 的 `used` 是 State 投影，payload 存 `max_uses`、`signer_key_id`、`nonce`、`signature`；`used_count` 进入 Grant State 与 digest 输入域。
@@ -475,7 +475,7 @@ G-M5 不再写“九类对象冻结”，改为可枚举 manifest。`M2_OBJECT_M
 
 - 合计 30 类；G-M5 检查 manifest 完整性，不检查一个模糊的“九类”。
 - 静态检查：每个对象必须有 schema 文件、JSON Schema、writer、事件、状态与 digest 输入域；缺一项 `ManifestIncomplete`。
-- `schema_version` 与 `content_hash` 进入 M2 版本的 release manifest；manifest 本身的 digest 用 `orsi.manifest.v1` 域分隔。
+- `schema_version` 与 `content_hash` 进入 M2 版本的 release manifest；manifest 本身的 digest 用 `rsi.manifest.v1` 域分隔。
 
 ### 5.10 安全对象的最小 schema
 
@@ -525,9 +525,9 @@ G-M6 拆成三个门：
 
 | split | arm | repetitions | runs | 是否进主比较 |
 |---|---|---|---|---|
-| gate 5 | baseline（宿主原生，无 ORSI bundle） | 3 | 15 | 否，只作锚点与稳定性 |
-| gate 5 | B0（ORSI bundle，无候选） | K=2 或 3 | 10 或 15 | 是，配对对照 |
-| gate 5 | B1（ORSI bundle，加候选） | K=2 或 3 | 10 或 15 | 是，配对对照 |
+| gate 5 | baseline（宿主原生，无 RSI bundle） | 3 | 15 | 否，只作锚点与稳定性 |
+| gate 5 | B0（RSI bundle，无候选） | K=2 或 3 | 10 或 15 | 是，配对对照 |
+| gate 5 | B1（RSI bundle，加候选） | K=2 或 3 | 10 或 15 | 是，配对对照 |
 | gate 5 主比较合计 | baseline + B0 + B1 | K=2 或 3 | 35 或 45 | 有效配对 n=5（B0 对 B1） |
 | sealed 2 | baseline、B0、B1 各 1 次 | 1 | 6 | 否，只作 anchor |
 | train 3 | 不运行 | 0 | 0 | 否，留给 M3 |
@@ -540,7 +540,7 @@ G-M6 拆成三个门：
 
 ### 6.3 EvalExecutionProfile 与隔离
 
-10 条池包含 `repo_patch`、`workspace_edit`、`container_task`，评测管线必须有可执行的隔离 profile，不能假设宿主内部执行等于 ORSI 强制。
+10 条池包含 `repo_patch`、`workspace_edit`、`container_task`，评测管线必须有可执行的隔离 profile，不能假设宿主内部执行等于 RSI 强制。
 
 - M2 准入池只允许 `EvalExecutionProfile` 为 `iso-eval-container-v1`：`isolation_class=I2`、`backend` 为 `apple_container | docker | podman | firecracker` 之一、`network=none`、`workspace=read_only_base+writable_overlay`、`tests_mount=verify_only`、`credentials=none`、`enforcement=verified`、`profile_digest` 已冻结。
 - `verified` 必须同时有 backend 版本、`profile_digest`、命名负例集、typed denial 与 host 侧 counter；缺一层只能记 `partial` 或 `claimed`。
@@ -554,7 +554,7 @@ G-M6 拆成三个门：
 默认 separate verifier；验证前清空整个 verifier 工作目录，不只删 reward 文件；每条路径重写 reward；reward 缺失、空、非数值、NaN、Infinity、`1e309` 一律 `verifier_failed`，该 trial 记 `UNSCORED` 并进 `measurement_failure`，不进候选失败分母。
 
 - Harbor 先删 reward 文件再执行 test script，退出码不用于判分，最后只按 `reward_json` 或 `reward_text` 解析；shared 模式只 unlink reward 文件；`error_policy` 的 `UNKNOWN` 默认 retry 与 grade 都为 true，是 fail-open 默认，不能照抄。
-- ORSI 对未知错误必须写 `verifier_failed` 或 `measurement_failure` 并记 `UNSCORED`，而不是候选失败；judge 与 verifier 故障不进候选失败分母。
+- RSI 对未知错误必须写 `verifier_failed` 或 `measurement_failure` 并记 `UNSCORED`，而不是候选失败；judge 与 verifier 故障不进候选失败分母。
 - `VerifierSpec` 的 `reward_path` 与 `reward_schema` 是权威，脚本退出码只作辅助；`gradeable=false` 的任务不得进主端点。
 - verifier 重算报告时必须只读 CAS 与事件区间，不调用 Evaluator 的聚合代码。
 
@@ -623,7 +623,7 @@ M2 的安全权威是 Kernel 单 PDP 加有限 PEP 注册表，不是宿主原�
 
 - ApprovalRequest 是证据，ApprovalDecision 是意图，ApprovalGrant 是能力；三对象沿用控制面与安全研究，不新增第二套。
 - Grant 由 Kernel 独占铸造；绑定 `principal`、`action_digest`、`plan_hash`、`scope`、`not_before`、`expires_at`、`max_uses`、`policy_version`、`isolation_profile_digest`、`nonce` 与 `signature`；`signature` 在 M2 只能 `self_attested`。
-- `action_digest` 用 ORSI-CANON-1 覆盖最终执行输入、绝对路径、network、`effect_class`、`isolation_profile_digest`、`policy_version`；大参数放 CAS，事件只存 `args_ref` 与 `args_sha256`。
+- `action_digest` 用 RSI-CANON-1 覆盖最终执行输入、绝对路径、network、`effect_class`、`isolation_profile_digest`、`policy_version`；大参数放 CAS，事件只存 `args_ref` 与 `args_sha256`。
 - Grant 过期、错 `action_digest`、错 profile、跨 revision、重放或已消费必须拒绝；审批等待不持 lease 或事务；decision 与 Grant 签发在同一事务，未记录不得返回。
 - Adapter 可以回传宿主 decision 与更窄 scope 建议，但不能代表 principal、不能写策略、不能决定审批展示内容；display descriptor 由 Kernel 生成。
 - M2a 只发 `approval/grant_issued`；`approval/grant_consumed`、`approval/grant_expired` 与 `approval/revoked` 的运行时归 M2x。`GrantVerifier` 的测试可构造 `used_count>0` 输入，证明重放拒绝，但不写消费事件。
@@ -633,7 +633,7 @@ M2 的安全权威是 Kernel 单 PDP 加有限 PEP 注册表，不是宿主原�
 - v1 单用户，只有一个 human principal；团队双人审批返回 `ApprovalUnavailable`，不自动 allow；delegated 链深不超过 2，模型、Agent、Adapter 永远不能作 principal。
 - headless 的 approval policy 为 `ask | never | preauthorized`：`ask` 无 answerer 返回 `ApprovalUnavailable` 并退 4；`never` 确定性拒绝；`preauthorized` 只接受短 TTL、单次、绑定 `action_digest` 与 scope 的 Grant；无人值守只产 draft。
 - M2 不做审批疲劳与误接受率的用户研究；只能记录审批等待时长、拒绝率与过期率，不能声称可用性。
-- 不做 daemon：审批 answerer 只在同一 CLI 进程；进程退出即 pending 过期，不承诺 out-of-band 恢复。`orsi serve`、HTTP/SSE、持久 pending 与 `approval.decide` 远程端点归 M2x/M4，并需要 owner 与退出 gate。
+- 不做 daemon：审批 answerer 只在同一 CLI 进程；进程退出即 pending 过期，不承诺 out-of-band 恢复。`rsi serve`、HTTP/SSE、持久 pending 与 `approval.decide` 远程端点归 M2x/M4，并需要 owner 与退出 gate。
 - L2 默认跨命令或会话冷却，L3（`TOOL_CONFIG`、`RuntimePolicy`、不可逆、外部副作用、凭据）要求显式 `plan_hash` 二次确认与一次性 double-confirm token；M2 冻结 `cooldown_seconds` 候选值，默认 300 秒。
 
 ### 7.4 SecretBroker 最小集
@@ -786,7 +786,7 @@ M1 的投影表基础上增加：`task_cards`、`eval_contracts`、`paps`、`spl
 
 `state_digest_v3` 覆盖上述全部投影表、`PROJECTOR_VERSION` 与 envelope 分布；orphan 与 exclude 规则在 M2.0 冻结。
 
-- digest 输入是每张表的规范化行集合，按主键排序，行内字段用 ORSI-CANON-1；不包含 `observed_at`、`expires_at` 等易变元数据，除非它们改变状态语义。
+- digest 输入是每张表的规范化行集合，按主键排序，行内字段用 RSI-CANON-1；不包含 `observed_at`、`expires_at` 等易变元数据，除非它们改变状态语义。
 - fresh 与 upgraded 的 `state_digest_v3` 必须相等；不等即 K1。
 - `SchemaTooNew`、`UnsupportedEvent`、`MissingContent` 不改变 digest；非法边与投影失败必须回滚事务，不留下半状态。
 
@@ -848,7 +848,7 @@ CAS 规则沿用 M1：超过 64 KiB 的 payload 先 `put_stream` 并 fsync，再
 
 | 层 | 测试 | 数量或范围 | 证据 |
 |---|---|---|---|
-| 单元 | ORSI-CANON-1 向量、schema、状态机、GrantVerifier、coverage、direction/decision 组合 | 每类至少 1 组，组合 9 种全覆盖 | Rust 与 TS 双跑 |
+| 单元 | RSI-CANON-1 向量、schema、状态机、GrantVerifier、coverage、direction/decision 组合 | 每类至少 1 组，组合 9 种全覆盖 | Rust 与 TS 双跑 |
 | 迁移 | fresh v3、v2→v3、4 kill 点、fingerprint 相等、SchemaTooNew | 4 kill 点加 2 条路径 | 迁移日志与 digest |
 | 传输 | 解复用、ack、fetch、背压、慢消费者、断连重放、通知插入 | 8 类 | golden 与故障注入 |
 | 宿主 | C0/C1、raw/normalized golden 20 份、FillRate、pairing 阈值、all-gap 负例 | 20 份 golden 加 10 会话 | manifest 与脚本输出 |
@@ -877,8 +877,8 @@ CAS 规则沿用 M1：超过 64 KiB 的 payload 先 `put_stream` 并 fsync，再
 - schema v3 与 M3 v4 的边界如果不同批修订，fresh/upgraded fingerprint、`SchemaTooNew` 与重放等价性会冲突；ADR-M2-1 是 blocking，M3 规格必须与本文同批改。
 - 两套结论词表如果继续共用，G-M10 与 M3 Gate 会互相打架；`direction` 与 `decision` 必须分字段，并覆盖 9 种组合。
 - 运行矩阵如果按“全 10 条乘多臂”写，预算、coverage、expected_trials 与有效 n 会算不平；35/45 加 6 anchor 是唯一 M2 口径。
-- 规范化如果继续叫 RFC 8785 却做 NFC 与自定义浮点，跨语言 digest 与 Grant 绑定会分叉；ORSI-CANON-1 必须与 M0 的整数限制一致。
-- 评测容器如果没有 verified backend，10 条池不得准入；用宿主内部执行冒充 ORSI 强制会把 observe 写成 enforce。
+- 规范化如果继续叫 RFC 8785 却做 NFC 与自定义浮点，跨语言 digest 与 Grant 绑定会分叉；RSI-CANON-1 必须与 M0 的整数限制一致。
+- 评测容器如果没有 verified backend，10 条池不得准入；用宿主内部执行冒充 RSI 强制会把 observe 写成 enforce。
 - Live provider 如果没有 fd/file 凭据路径，M2a 的安全门与 G-M9 会互斥；无 key 时必须诚实标 `blocked`。
 - judge 如果没有 gold set 却影响 verdict，会把 false accept 写成确认；M2 只允许 advisory。
 - sealed 如果只有 allowlist 没有 mount 隔离，agent 可能读到 sealed 内容；M2 只作泄漏检查，不作效应估计。
@@ -891,17 +891,17 @@ CAS 规则沿用 M1：超过 64 KiB 的 payload 先 `put_stream` 并 fsync，再
 
 - 不要把宿主产品版本当协议版本，或把产品版本当能力证明；protocol major、capability_version、event dialect 版本与 session format 版本必须分开。
 - 不要用 manifest 自报的布尔或 `BTreeMap` 当 capability；declared 只用于生成 plan，不能用于 apply 或已强制声明。
-- 不要把 fixture 或 `orsi-adapter-fixture` 当真实宿主；fixture 最多证明 C0 与 C1，不能替代 live 会话与 canary。
+- 不要把 fixture 或 `rsi-adapter-fixture` 当真实宿主；fixture 最多证明 C0 与 C1，不能替代 live 会话与 canary。
 - 不要要求 describe 的 capabilities 键集合与 manifest 完全相等；正确口径是 declared 是 manifest 子集，observed 与 verified 另算。
 - 不要把 `event.batch` 直接塞进 M0 的 `wait_response`；它会对 id 不匹配的消息直接 continue，静默丢弃通知。
 - 不要把 delta 当 final，或对 `non_authoritative` 方言做拼接一致性检查；Codex PlanDelta 与 DSH compacted 不保证拼接等于 final。
 - 不要把 `session_id` 当 `run_id`；session 跨多轮与 resume 不变，run 是执行边界，混用会合并重试与 resume。
 - 不要 resume 重复计数；必须标 `origin.replay`，按 native id 与 `dedup_key` 对齐，不重复计 usage 与预算。
 - 不要无 `tool_use_id` 时伪造配对或合成 `tool_result`；只能写显式 gap。
-- 不要把宿主 allow 当 ORSI Grant，或让 Adapter mint 与扩大 Grant；宿主 allow 只记 `host_native` evidence，双闸任一 deny 即 deny。
+- 不要把宿主 allow 当 RSI Grant，或让 Adapter mint 与扩大 Grant；宿主 allow 只记 `host_native` evidence，双闸任一 deny 即 deny。
 - 不要对 Claude `updatedInput`/`updatedPermissions`、Codex `AcceptForSession`/execpolicy amendment 不重算 `action_digest` 就放行。
 - 不要用退出码或 stderr 关键词证明 install 成功或 canary 通过；只能记 `claimed`，`verified` 需要正负 canary 与 nonce 回显。
-- 不要声称 InstallLedger 零残留；shared 与 external 残留必须登记 `residuals` 与 `purge_after`，zero-residue 只能收窄到 ORSI-owned whole 文件与 config pointer。
+- 不要声称 InstallLedger 零残留；shared 与 external 残留必须登记 `residuals` 与 `purge_after`，zero-residue 只能收窄到 RSI-owned whole 文件与 config pointer。
 - 不要直接继承全部环境变量并以 stderr inherit 启动 Adapter；必须 `env_clear`、fd 白名单、stderr 有界脱敏、secret 走 fd 或 0600 文件。
 - 不要在 macOS sandbox-exec 或 DirectProcess 上写 Verified；没有 bwrap 或等价 backend 与命名负例时只能 `claimed` 或 `partial`。
 - 不要把 canary 当行为效应证据；canary 只证明加载与触发，C4 行为评测才是 EvalContract 证据。
@@ -935,19 +935,19 @@ CAS 规则沿用 M1：超过 64 KiB 的 payload 先 `put_stream` 并 fsync，再
 - Codex app-server 与 `exec --json` 的 item id 是否能跨方言对齐；19 个 ThreadItem 变体的 golden 由谁产出，PlanDelta 非权威是否只在注释中成立。（non-blocking，M2.2 前）
 - DSH ACP 的 aborted、blocked、error 到 end_turn 的压平是否可接受；per-prompt 归属缺失与 `serverInfo 0.0.1` 是否需要在 M2 解决。（non-blocking，M2.2 前）
 - InstallLedger 的 adopt、refcount、residual 对账与 rollback 冲突如何设计；M2 单宿主能否证明 M4 的跨宿主零残留。（non-blocking，M2.5 前）
-- 负 canary 如何区分 ORSI-owned 残留与宿主缓存；Claude orphan 7 天、DSH node_modules 与 pnpm store、Codex `hooks.state` 是否都要用新 HOME 复测。（non-blocking，M2.5 前）
+- 负 canary 如何区分 RSI-owned 残留与宿主缓存；Claude orphan 7 天、DSH node_modules 与 pnpm store、Codex `hooks.state` 是否都要用新 HOME 复测。（non-blocking，M2.5 前）
 - 10 条池最终是真实用户任务还是 benchmark proxy；若用 proxy，4 Aider 加 2 到 3 Terminal-Bench 加 1 到 2 SWE-bench 加 1 BigCodeBench 的组合是否可接受。（blocking，M2.4 前）
 - judge-human gold set 是否 M2x 必做；若不做，FAR 与 FRR 与 kappa 留到 P2 是否会让 JudgeSpec 只有可追溯而没有可验证。（non-blocking，M2x 前）
 - approval bridge 的载体是否在 M2x 交付 daemon；control-plane 研究把 daemon 改为 M2 必须交付，但本规格裁决 M2 不做 daemon，M2x 若要做得先写 scope-change。（non-blocking，M2x 前）
 - Verified sandbox 的平台与 backend 从哪来；本机无 bwrap，是否需要在 Linux CI 或容器环境完成 12 类逃逸与 6 sink secret 的命名负例。（blocking for M2x，M2x 前）
 - live provider 的 key 所有权与费用模型；用户自有模型 key 加独立 judge key、只以 SecretRef 与 Lease 进入事件，是否足以通过 M2x 安全门。（blocking for M2x，M2x 前）
 - `SealedAccessRecord` 的 approver 模型；M2 冻结 `access_id`、`mount_evidence` 与 `violation` 三组字段，approver 是否只允许 human principal。（blocking，M2.4 前）
-- ORSI-CANON-1 是否回溯替换其他研究文档（distribution、model gateway、replay、plan execution）中的 JCS 表述；本文与评测研究、M1 规格已同批改，M0 事件哈希域不动。（non-blocking，M2.0 前）
+- RSI-CANON-1 是否回溯替换其他研究文档（distribution、model gateway、replay、plan execution）中的 JCS 表述；本文与评测研究、M1 规格已同批改，M0 事件哈希域不动。（non-blocking，M2.0 前）
 - M2x 的 owner、预算与 exit reviewer 尚未指定；M2x 启动前必须补齐。（blocking for M2x，M2x 前）
 
 ### 10.4 证据缺口
 
-- not-found：仓库没有 M2 实现；`packages/` 只有 M0 的 `orsi-core`、`orsi-cli` 与 `orsi-adapter-fixture`，没有 M2 对象、表、投影、事件或测试。
+- not-found：仓库没有 M2 实现；`crates/` 只有 M0 的 `rsi-core`、`rsi-cli` 与 `rsi-adapter-fixture`，没有 M2 对象、表、投影、事件或测试。
 - not-found：未运行任何宿主 CLI，未安装任何插件，未做 canary；Claude、Codex、DSH 的行为全部来自静态源码阅读，M2 没有 live 证据。
 - not-found：Claude 证据来自 `999.0.0-restored` 还原源码，不是官方 2.1.311；二进制 33 个事件、还原源码 27 个，6 个新事件 schema 未完全掌握。
 - not-found：Codex app-server 与 `exec --json` 的 item id 是否可跨方言对齐未验证；19 个 ThreadItem 变体没有 golden fixture。
@@ -959,36 +959,36 @@ CAS 规则沿用 M1：超过 64 KiB 的 payload 先 `put_stream` 并 fsync，再
 - not-found：没有 live provider adapter、API key、usage 与 cost 样本、cassette；M1 BudgetAuthority 只支持 Tokens 与 WallMs，USD 成本不可核。
 - not-found：没有 judge-human gold set、FAR 与 FRR 与 kappa、cross-judge 一致率、`parse_fail` 与 `abstain` 实测；JudgeSpec 只有字段设计。
 - not-found：没有 sealed 执行层；allowlist、mount namespace、独立 key store、canary sealed task 与 ExposureLedger 都未实现。
-- not-found：没有 ORSI-CANON-1 的 Rust/TS 双实现向量；M0 只有 M0 的整数 canonical JSON 单测。
-- not-found：没有实测 `sd_diff`、ICC、flip rate、任务级方差与 contamination rate；58pp 与 83pp 是解析候选，不是 ORSI 测量。
+- not-found：没有 RSI-CANON-1 的 Rust/TS 双实现向量；M0 只有 M0 的整数 canonical JSON 单测。
+- not-found：没有实测 `sd_diff`、ICC、flip rate、任务级方差与 contamination rate；58pp 与 83pp 是解析候选，不是 RSI 测量。
 - not-found：没有 M2 的 owner、预算、exit review 与 security reviewer；M2.0 到 M2.5 是候选里程碑，不是已批准排期。
 - not-found：Harbor dataset 的 license 未逐题审计；EvoAgentBench README 写 Apache-2.0 而 LICENSE 与 SOURCES 写 MIT，RSIGym 是 CC BY-NC 而 SOURCES 标 NOASSERTION。
 - not-found：没有真实 Claude 2.1.311 的 10 会话 FillRate 报告，也没有 tool pairing 配对率、approval observe 或 adapter kill -9 证据。
 - doc-conflict：M3 规格原先把 schema v3 预留给 RSI 表；本文裁决 M2 v3、M3 v4，已同批修改 M3 规格。
-- doc-conflict：评测研究原文把规范化写成 RFC 8785 JCS 加 NFC；本文裁决 ORSI-CANON-1，已同批修改评测研究。
+- doc-conflict：评测研究原文把规范化写成 RFC 8785 JCS 加 NFC；本文裁决 RSI-CANON-1，已同批修改评测研究。
 
 ### 10.5 来源
 
 | 结论或事实 | 主要来源 | 证据等级 |
 |---|---|---|
-| M2 范围、四层架构、P0 顺序 | [架构 v1](2026-11-01-orsi-architecture-v1.md):252-258 | ORSI 文档 |
-| M1 合同、事件 v2、schema v2、I0/I1 与无 daemon | [M1 规格](2026-11-03-m1-runtime-implementation.md):16,30,302,505-520,566,595 | ORSI 文档 |
-| M3 对象、依赖与 schema v4 | [M3 规格](2026-11-04-m3-rsi-loop-implementation.md):13-14,28-29,52,83,160-171 | ORSI 文档 |
-| TaskCard、EvalContract、PAP、EvalReport、MDE、sealed | [评测与基准设计](../research/2026-11-03-evaluation-benchmark-design.md):94-142,146-190,202-220,244,289 | ORSI 文档 |
-| Host Adapter 0.2、方言、C0-C4、InstallLedger | [Host Adapter 协议](../research/2026-11-02-host-adapter-protocol.md):100-160 | ORSI 文档 |
-| 沙箱、凭据、网络、审批 | [工具运行时与安全](../research/2026-11-02-tool-runtime-security.md):100-150 | ORSI 文档 |
-| 审批三对象、daemon、退出码 | [控制面与产品表面](../research/2026-11-02-control-plane-surfaces.md):95-120 | ORSI 文档 |
-| 单 PDP、PolicyDecision、SecretBroker | [安全与治理](../research/2026-11-03-security-governance.md):95-130 | ORSI 文档 |
-| schema 迁移、备份、fingerprint | [存储与数据生命周期](../research/2026-11-02-storage-durability-lifecycle.md):90-140 | ORSI 文档 |
-| 参考实现与许可证 | [参考项目来源](../../参考项目/SOURCES.md) | 外部事实 |
+| M2 范围、四层架构、P0 顺序 | [架构 v1](2026-11-01-rsi-architecture-v1.md):252-258 | RSI 文档 |
+| M1 合同、事件 v2、schema v2、I0/I1 与无 daemon | [M1 规格](2026-11-03-m1-runtime-implementation.md):16,30,302,505-520,566,595 | RSI 文档 |
+| M3 对象、依赖与 schema v4 | [M3 规格](2026-11-04-m3-rsi-loop-implementation.md):13-14,28-29,52,83,160-171 | RSI 文档 |
+| TaskCard、EvalContract、PAP、EvalReport、MDE、sealed | [评测与基准设计](../research/2026-11-03-evaluation-benchmark-design.md):94-142,146-190,202-220,244,289 | RSI 文档 |
+| Host Adapter 0.2、方言、C0-C4、InstallLedger | [Host Adapter 协议](../research/2026-11-02-host-adapter-protocol.md):100-160 | RSI 文档 |
+| 沙箱、凭据、网络、审批 | [工具运行时与安全](../research/2026-11-02-tool-runtime-security.md):100-150 | RSI 文档 |
+| 审批三对象、daemon、退出码 | [控制面与产品表面](../research/2026-11-02-control-plane-surfaces.md):95-120 | RSI 文档 |
+| 单 PDP、PolicyDecision、SecretBroker | [安全与治理](../research/2026-11-03-security-governance.md):95-130 | RSI 文档 |
+| schema 迁移、备份、fingerprint | [存储与数据生命周期](../research/2026-11-02-storage-durability-lifecycle.md):90-140 | RSI 文档 |
+| 参考实现与许可证 | [参考项目来源](../../references/SOURCES.md) | 外部事实 |
 
 ## 11. 适用边界
 
 - 本文是实施规格，不是已实现能力；M2 的对象、表、事件、阈值与测试都是候选，落地前需 ADR-M2-1 到 ADR-M2-12 的 blocking 签署。
-- 未运行 Claude、Codex、DSH、Harbor、Aider、SWE-bench 或任何 live provider；所有宿主行为是静态阅读，所有统计数字是解析候选，不是 ORSI 测量。
+- 未运行 Claude、Codex、DSH、Harbor、Aider、SWE-bench 或任何 live provider；所有宿主行为是静态阅读，所有统计数字是解析候选，不是 RSI 测量。
 - M2 只覆盖外部宿主观测、评测仪器、10 条池与报告；M2x 的 Grant 消费、四 PEP、Verified sandbox、network 与 sealed 强制不在本文范围，未完成时只能标 `CapabilityUnavailable` 或 `partial`。
 - M2 的 10 条池只作方向性结论；P1 不设 p 门槛，不写统计显著，不写小于 20 到 30pp 的提升；P2 或独立 confirmation 才能做统计声明。
 - M2 的签名、Grant、EvalReport 只能 `self_attested`；没有 key custody、外部锚、团队 quorum 与 OS 级强制时，不得声称 tamper-evident、第三方可验证或 fail-closed 安全门。
 - M2 在 macOS 只能到 sealed `convention` 与通用 sandbox `claimed/partial`；`verified` 需要 Linux 或容器 backend 的命名负例，不能把 M1 的 Partial 追溯改写。
-- 本文与 [M1 规格](2026-11-03-m1-runtime-implementation.md)、[M3 规格](2026-11-04-m3-rsi-loop-implementation.md)、[架构 v1](2026-11-01-orsi-architecture-v1.md) 同批维护；schema 版本、方向词表、运行矩阵、canonicalization 与 M2/M2x 分界以本文为准。
-- 参考项目与第三方资料许可证见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 本文与 [M1 规格](2026-11-03-m1-runtime-implementation.md)、[M3 规格](2026-11-04-m3-rsi-loop-implementation.md)、[架构 v1](2026-11-01-rsi-architecture-v1.md) 同批维护；schema 版本、方向词表、运行矩阵、canonicalization 与 M2/M2x 分界以本文为准。
+- 参考项目与第三方资料许可证见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

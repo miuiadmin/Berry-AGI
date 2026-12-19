@@ -4,7 +4,7 @@ Type: survey
 Status: current
 Updated: 2026-11-06
 
-一句话说明：把「父 Step 如何安全创建、接受、隔离、取消、结算与验收子 Agent」拆成可执行合同，比较 Claude/Codex/DSH/Agno/RSIHub/Harbor 的委派与 handoff 机制，给出 ORSI M4a 的最小候选协议与 M4b 边界；本文是调研，不是 M4 实现。
+一句话说明：把「父 Step 如何安全创建、接受、隔离、取消、结算与验收子 Agent」拆成可执行合同，比较 Claude/Codex/DSH/Agno/RSIHub/Harbor 的委派与 handoff 机制，给出 RSI M4a 的最小候选协议与 M4b 边界；本文是调研，不是 M4 实现。
 
 ## 0. 结论摘要
 
@@ -25,7 +25,7 @@ Updated: 2026-11-06
 
 ## 1. 材料与方法
 
-- ORSI：架构 v1 §5.6/§14、多智能体执行研究、Workspace/Artifact/Handoff 研究、Control Plane、Skill/Experience、M1/M2/M3 规格、M0 代码。
+- RSI：架构 v1 §5.6/§14、多智能体执行研究、Workspace/Artifact/Handoff 研究、Control Plane、Skill/Experience、M1/M2/M3 规格、M0 代码。
 - 参考实现：Claude Code 999.0.0-restored、Codex 0.163.0、DeepSeek Harness 0.2.1-rc.5、Agno 3.1.12、RSIHub d655429、Harbor 0.25.0；只读，不运行。
 - 外部：AutoGen、LangGraph、CrewAI、Akka、structured concurrency、Saga；官方文档与论文。
 - 证据等级：`code-confirmed`、`reference-code-confirmed`、`doc-confirmed`、`paper-reported`、`inference`、`not-found`。
@@ -62,12 +62,12 @@ M4 解决父 Step（`kind=agent`）如何安全创建、接受、隔离、取消
 | Agno `3.1.12` | Team 成员预存在；delegate 是工具调用；coordinate/route/broadcast/tasks | 默认无历史；authorization 随 ContextVar | 无 workspace 隔离；session_state 浅拷贝 | team→member 级联取消，5 秒 drain；expected_attempt 行级 fence；无 Budget | tasks 模式非空 content 即 completed；异常写成文本 | code-confirmed |
 | RSIHub `d655429` | 单控制器；candidate worktree 线性 fork；AgentQueue | 输入副本+action.json；无上下文继承协议 | handoff journal staging/backup/digest/fsync；parent_evaluation 逐文件 sha256；本机文件导入 | 单 controller/trial；多层 USD 限额；flock 仅本机；无跨进程 lease | 两条 digest 路径证明字节；无 Task acceptance | code-confirmed + test-confirmed |
 | Harbor `0.25.0` | Trial 静态展开；无 Agent 树 | separate verifier；无助手上下文继承 | per-trial environment；artifact manifest 只有 path/type/status，无 sha256/size | 单 trial；ErrorPolicy retry/grade；无 job 级美元预算 | reward.txt/json；退出码不判；无结构化 handoff acceptance | code-confirmed |
-| AutoGen / LangGraph / CrewAI / Akka / structured concurrency / Saga | 团队/图/actor；LangGraph recursion limit 默认 10,007 或 10,000；Akka 父停递归停子 | 各框架不统一；无 ORSI ContextPolicy/taint | 无统一 workspace handoff；Saga 用补偿日志 | CancellationToken/CrewAI max_execution_time；structured concurrency 父等子、子失败取消兄弟；Saga 补偿可能失败 | 无结构化 acceptance；依赖用户断言/返回值 | doc-confirmed |
+| AutoGen / LangGraph / CrewAI / Akka / structured concurrency / Saga | 团队/图/actor；LangGraph recursion limit 默认 10,007 或 10,000；Akka 父停递归停子 | 各框架不统一；无 RSI ContextPolicy/taint | 无统一 workspace handoff；Saga 用补偿日志 | CancellationToken/CrewAI max_execution_time；structured concurrency 父等子、子失败取消兄弟；Saga 补偿可能失败 | 无结构化 acceptance；依赖用户断言/返回值 | doc-confirmed |
 
 关键结论：
 
-- Claude/Codex/DSH/Agno 的结果都是文本或结构化 JSON，不是 ORSI HandoffBundle；adapter 必须把它们映射为 typed report Artifact，缺 artifact ref 时 `acceptance=unknown`。
-- Codex 有 tree shutdown，但没有 per-child cancel_ack/lease fencing；不能把它当 ORSI subtree cancel 的完整实现。
+- Claude/Codex/DSH/Agno 的结果都是文本或结构化 JSON，不是 RSI HandoffBundle；adapter 必须把它们映射为 typed report Artifact，缺 artifact ref 时 `acceptance=unknown`。
+- Codex 有 tree shutdown，但没有 per-child cancel_ack/lease fencing；不能把它当 RSI subtree cancel 的完整实现。
 - RSIHub 的 handoff journal 是最强的本机字节证明，但只覆盖本机文件导入，不是跨主机交接。
 - 没有一家同时具备 per-Agent BudgetGrant/reservation、跨进程 lease、结构化 Handoff acceptance、可独立重建的 parent→child 边、四类内核拓扑。
 
@@ -162,7 +162,7 @@ ContextPolicy 必填：`none | seed_prefix | curated`，默认 `none`。none 表
 
 ### 5.2 Workspace handoff 三选一
 
-M1 明确 WorkspaceSpec 只允许 OrsiOwned + Empty/Copy/GitWorktree，禁止 in_place；不做 WorkspaceSnapshot/restore/rewind/merge、MergePolicy、CleanupPolicy。M4 handoff 若要求 base snapshot 匹配，会直接依赖 M1 未实现的对象。因此 M4.0 必须三选一：
+M1 明确 WorkspaceSpec 只允许 RsiOwned + Empty/Copy/GitWorktree，禁止 in_place；不做 WorkspaceSnapshot/restore/rewind/merge、MergePolicy、CleanupPolicy。M4 handoff 若要求 base snapshot 匹配，会直接依赖 M1 未实现的对象。因此 M4.0 必须三选一：
 
 1. 扩展 M1 的 WorkspaceSnapshot/restore/merge/cleanup 与 in_place+shared_read；
 2. 为 `artifact_only` 定义弱 base：`workspace_generation + manifest_digest`，允许 `base_snapshot_id=null`；HandoffReceipt 用 before/after workspace digest，不要求 snapshot id；
@@ -197,7 +197,7 @@ Workspace isolation 与交付模式分开：WorkspaceSpec.isolation 沿用 `in_p
 
 ### 5.4 跨宿主映射
 
-Claude 的 agentToolResult 只有 text content 与 usage；Codex 的 InterAgentCommunication 只有 content/encrypted_content；DSH 的 SubagentResult 有 output/structured/diagnostic/stopReason，structured 仅 JSON Schema 校验；三家都不提供 ORSI Handoff acceptance/receipt。
+Claude 的 agentToolResult 只有 text content 与 usage；Codex 的 InterAgentCommunication 只有 content/encrypted_content；DSH 的 SubagentResult 有 output/structured/diagnostic/stopReason，structured 仅 JSON Schema 校验；三家都不提供 RSI Handoff acceptance/receipt。
 
 Adapter 必须把宿主原生结果映射为 HandoffBundle：能拿 artifact ref 的映射 artifact；只有文本/结构化 JSON 的写为 typed report Artifact 并标 `acceptance=unknown`；text-only handoff 对 required edge 一律 reject 或 result_unknown；adapter conformance 增加三宿主 handoff mode 矩阵与只回文本被拒负例。
 
@@ -216,7 +216,7 @@ Adapter 必须把宿主原生结果映射为 HandoffBundle：能拿 artifact ref
 - 三个不变量：父 Run 终态前所有 owned child Attempt 必须已终态或进入 unfinished_children；取消必须 child-first；cancel_ack 必须带 attempt_id 与 lease fencing，迟到/错 attempt 的 ack 不得把状态改回 cancelled。
 - **cancel_requested 时 Kernel 撤销或冻结 child workspace lease，并 bump generation/fencing**；后续 write/merge/cleanup 返回 `StaleLease`/`PolicyDenied`；新 fence 写进 CancelReceipt。补“cancel 后 write 被拒”负例。
 - CancelReceipt 记录停止、lease/fence 与未完成清理，不删除 workspace/artifact；强制取消不等于成功取消。
-- CancelTarget 带 `owner=orsi_owned|external_adapter|host_native|tool_session` 与 `cancel_mode=process_group|adapter_rpc|cooperative_signal|unsupported`；**只有 ORSI-owned 子进程组允许 SIGTERM→grace→SIGKILL**；外部宿主只发 Adapter cancel RPC 并等 ack；host-native pane 只走 adapter_rpc/cooperative_signal，不支持记 capability_loss；禁止向宿主内部进程发信号。
+- CancelTarget 带 `owner=rsi_owned|external_adapter|host_native|tool_session` 与 `cancel_mode=process_group|adapter_rpc|cooperative_signal|unsupported`；**只有 RSI-owned 子进程组允许 SIGTERM→grace→SIGKILL**；外部宿主只发 Adapter cancel RPC 并等 ack；host-native pane 只走 adapter_rpc/cooperative_signal，不支持记 capability_loss；禁止向宿主内部进程发信号。
 - **in-flight tool**：CancelTarget 的 tool_session 必须有 tool ack/reconcile 步骤；cancel_ack 带 in-flight tool 状态；无 receipt 时 child Attempt 进 `result_unknown`，不得自动重放；补 cancel-during-tool-dispatch failpoint。
 - 超时：Run/Step 各有 wall-clock deadline，与 inactivity timeout 分开；超时先 graceful cancel 后 force，产 `deadline_exceeded`，不自动重试；外部副作用步骤在超时/断线/宿主失联后进 `result_unknown`；非幂等副作用不自动重试；补偿只对 Plan 显式 compensable 的动作，saga log 记录 pivot，补偿可能失败，不承诺 exactly-once。
 
@@ -278,7 +278,7 @@ Adapter 必须把宿主原生结果映射为 HandoffBundle：能拿 artifact ref
 
 - Attempt 八终态互斥：succeeded/failed/cancelled/interrupted/budget_exhausted/deadline_exceeded/capability_denied/result_unknown；accepted/lost 是入口态。Run 用 result_class 承载细节。
 - 文本没有 schema/digest/验收，父级无法区分完成、部分完成、被截断与注入；Claude task-notification、Codex InterAgentCommunication、Agno task result 都是文本；DSH 只有 structured_output 有 schema，RSIHub 有 digest journal 与 parent_evaluation 两条字节证明路径。
-- ORSI 要求 Handoff 同时带 ArtifactRef、验收结果与幂等键；文本只能作为 report Artifact 的一个字段；host 缺 handoff 能力时降级为 typed report Artifact 并标 `acceptance=unknown`；text-only handoff 不能满足 required handoff，否则 reject 或 result_unknown。
+- RSI 要求 Handoff 同时带 ArtifactRef、验收结果与幂等键；文本只能作为 report Artifact 的一个字段；host 缺 handoff 能力时降级为 typed report Artifact 并标 `acceptance=unknown`；text-only handoff 不能满足 required handoff，否则 reject 或 result_unknown。
 
 ### 7.3 验收负例
 
@@ -309,7 +309,7 @@ M4 评测与 M2 共用 TaskCard/EvalContract/EvalReport/PAP/SplitManifest/Exposu
 - M4a/M4b 不得混算：M4a 用执行语义，M4b 用跨宿主资产验收；M4b 另需独立 spec，不能从 v1 一行范围直接开工。
 - 评测不训练模型、不做团队 quorum、不承诺跨 Agent 行为完全等价；能力差异显式降级与披露。
 
-## 9. ORSI 映射与里程碑
+## 9. RSI 映射与里程碑
 
 ### 9.1 对象与归属
 
@@ -354,7 +354,7 @@ M4 评测与 M2 共用 TaskCard/EvalContract/EvalReport/PAP/SplitManifest/Exposu
 - 不要把 fork 的全量对话复制当默认 ContextPolicy；fork 只取 committed prefix，过滤工具调用、reasoning、usage、inter-agent 消息与父本地授权证据。
 - 不要把 seed_prefix 的过滤当 taint 清洗；每块保留 ContentOrigin/authority/integrity/taint，child 按 untrusted data 渲染。
 - 不要继承父 permission mode 字符串，或允许 AgentDescriptor 声明高于父的 capability；子权限只能取交集，默认 deny。
-- 不要把父的一次性 approval 当 session 规则继承，也不要把 host native approval 反推成 ORSI Grant；child 不能 mint Grant。
+- 不要把父的一次性 approval 当 session 规则继承，也不要把 host native approval 反推成 RSI Grant；child 不能 mint Grant。
 - 不要让父 Agent 成为审批 principal 或 approver；父只能转发/路由，principal 只能 human/ci/service/delegated，delegated 链深≤2。
 - 不要把 maxTurns 耗尽、budget_exhausted、interrupt、refusal 或 result_unknown 映射成 succeeded；终态必须互斥且带 reason_code。
 - 不要只发 cancel 信号就标 cancelled；必须等 cancel_ack 或把未停止子列入 unfinished_children；父终态前不得留下无记录的活子。
@@ -430,25 +430,25 @@ M4 评测与 M2 共用 TaskCard/EvalContract/EvalReport/PAP/SplitManifest/Exposu
 
 | 结论或事实 | 主要来源 | 证据等级 |
 |---|---|---|
-| M4 范围、四类拓扑、M4 不阻塞 P0 | `.agents/plans/2026-11-01-orsi-architecture-v1.md:126-133,256-258` | ORSI plan |
-| M4 对象、父子边、admission、拓扑、cancel、budget、acceptance 候选 | `.agents/research/2026-11-03-multi-agent-execution.md:94-98,136-146,156-178,182-195,201-207,219,227,238,240,250-273` | ORSI research |
-| Workspace/Artifact/Handoff 对象与 journal | `.agents/research/2026-11-02-workspace-artifact-handoff.md:96-134` | ORSI research |
-| Approval 三对象与 principal | `.agents/research/2026-11-02-control-plane-surfaces.md:99-105` | ORSI research |
-| M4 资产/迁移条件 | `.agents/research/2026-11-03-skill-experience-lifecycle.md:51,83,127,156,186` | ORSI research |
-| M1 Plan/Attempt/Lease/Workspace/Budget | `.agents/plans/2026-11-03-m1-runtime-implementation.md:12,39-40,151-188,208-222,285-303` | ORSI plan |
-| M2 typed capability/approval/InstallLedger | `.agents/plans/2026-11-04-m2-host-eval-implementation.md:83-96,186-206,252-283,355,375` | ORSI plan |
-| M3 非目标与 M4 后置 | `.agents/plans/2026-11-04-m3-rsi-loop-implementation.md:16,60-98,147-153,173` | ORSI plan |
-| Codex tree shutdown 与取消边界 | `参考项目/codex-0.163.0/codex-rs/core/src/thread_manager/shutdown.rs:156-184`；`core/tests/suite/agent_execution.rs:631-700,744-807` | reference-code-confirmed |
+| M4 范围、四类拓扑、M4 不阻塞 P0 | `.agents/plans/2026-11-01-rsi-architecture-v1.md:126-133,256-258` | RSI plan |
+| M4 对象、父子边、admission、拓扑、cancel、budget、acceptance 候选 | `.agents/research/2026-11-03-multi-agent-execution.md:94-98,136-146,156-178,182-195,201-207,219,227,238,240,250-273` | RSI research |
+| Workspace/Artifact/Handoff 对象与 journal | `.agents/research/2026-11-02-workspace-artifact-handoff.md:96-134` | RSI research |
+| Approval 三对象与 principal | `.agents/research/2026-11-02-control-plane-surfaces.md:99-105` | RSI research |
+| M4 资产/迁移条件 | `.agents/research/2026-11-03-skill-experience-lifecycle.md:51,83,127,156,186` | RSI research |
+| M1 Plan/Attempt/Lease/Workspace/Budget | `.agents/plans/2026-11-03-m1-runtime-implementation.md:12,39-40,151-188,208-222,285-303` | RSI plan |
+| M2 typed capability/approval/InstallLedger | `.agents/plans/2026-11-04-m2-host-eval-implementation.md:83-96,186-206,252-283,355,375` | RSI plan |
+| M3 非目标与 M4 后置 | `.agents/plans/2026-11-04-m3-rsi-loop-implementation.md:16,60-98,147-153,173` | RSI plan |
+| Codex tree shutdown 与取消边界 | `references/codex-0.163.0/codex-rs/core/src/thread_manager/shutdown.rs:156-184`；`core/tests/suite/agent_execution.rs:631-700,744-807` | reference-code-confirmed |
 | Codex PendingSpawn/edge/InterAgentCommunication | `codex-rs/protocol/src/protocol.rs:3033-3042,907-934`；`agent-graph-store/types.rs:4-12`；`spawn_guard.rs:50-110` | reference-code-confirmed |
-| Claude Agent 工具/fork/worktree/取消 | `参考项目/claude-code-999.0.0-restored/src/tools/AgentTool/AgentTool.tsx:269-280,494-541,590-685,951-990`；`runAgent.ts:370-378,520-528`；`sessionStorage.ts:247-257,1451-1462` | reference-code-confirmed |
-| DSH spawn/fork/cleanup/structured | `参考项目/deepseek-harness-0.2.1-rc.5/packages/subagent/...`；`sandbox-policy/src/index.ts:168`；`subagent/src/types.ts:249-278`；`structured.ts:20-35,90-130` | reference-code-confirmed |
-| Agno 级联取消/任务完成 | `参考项目/agno-3.1.12/.../cancel.py:119-131,167-175`；`_task_tools.py:629-650` | code-confirmed |
-| RSIHub handoff journal/parent_evaluation | `参考项目/RSIHub-d655429/.../agent_handoff.py:103-137`；`tests/test_agent_handoff.py:14-61`；`parent_evaluation.py` | code-confirmed + test-confirmed |
-| Harbor trial/artifact/ErrorPolicy | `参考项目/harbor-0.25.0/src/harbor/models/trial/artifact_manifest.py:6-21`；`error_policy.py`；`trial/trial.py` | code-confirmed |
+| Claude Agent 工具/fork/worktree/取消 | `references/claude-code-999.0.0-restored/src/tools/AgentTool/AgentTool.tsx:269-280,494-541,590-685,951-990`；`runAgent.ts:370-378,520-528`；`sessionStorage.ts:247-257,1451-1462` | reference-code-confirmed |
+| DSH spawn/fork/cleanup/structured | `references/deepseek-harness-0.2.1-rc.5/packages/subagent/...`；`sandbox-policy/src/index.ts:168`；`subagent/src/types.ts:249-278`；`structured.ts:20-35,90-130` | reference-code-confirmed |
+| Agno 级联取消/任务完成 | `references/agno-3.1.12/.../cancel.py:119-131,167-175`；`_task_tools.py:629-650` | code-confirmed |
+| RSIHub handoff journal/parent_evaluation | `references/RSIHub-d655429/.../agent_handoff.py:103-137`；`tests/test_agent_handoff.py:14-61`；`parent_evaluation.py` | code-confirmed + test-confirmed |
+| Harbor trial/artifact/ErrorPolicy | `references/harbor-0.25.0/src/harbor/models/trial/artifact_manifest.py:6-21`；`error_policy.py`；`trial/trial.py` | code-confirmed |
 | AutoGen/LangGraph/CrewAI/Akka/structured concurrency/Saga | 官方文档；LangGraph recursion limit 默认 10,007 或 10,000；Akka 父停递归停子；Saga 补偿可能失败 | doc-confirmed |
 
 - `ContextPacketV1`、`HandoffAcceptanceV1`、`HandoffApplyJournal`、`CancelReceipt` 是本文综合用语，不是仓库已存在对象；最近的真实出处见上表。
-- 参考项目只读；许可证见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 参考项目只读；许可证见 [SOURCES.md](../../references/SOURCES.md)。
 
 ## 12. 适用边界
 
@@ -457,7 +457,7 @@ M4 评测与 M2 共用 TaskCard/EvalContract/EvalReport/PAP/SplitManifest/Exposu
 - 不承诺：无界 fan-out、团队 quorum/SoD、跨租户共享、完整分发、模型训练、跨 Agent 行为完全等价、exactly-once 外部副作用、daemon 自动恢复所有未完成 Attempt。
 - handoff 必须是 ArtifactRef + digest + acceptance + idempotency_key；文本只能作 report Artifact 字段；host 缺 handoff 能力时降级并标 acceptance=unknown。
 - 验收必须 verifier 独立产证据 + acceptor 提交；producer/consumer 自检只能 pre-check；consumer_self_accept 与 verifier_not_independent 是 typed denial。
-- 取消必须 child-first、lease fence、等 ack 或记 unfinished_children；进程组 kill 只限 ORSI-owned，host-native 只 cooperative/adapter_rpc。
+- 取消必须 child-first、lease fence、等 ack 或记 unfinished_children；进程组 kill 只限 RSI-owned，host-native 只 cooperative/adapter_rpc。
 - 预算 reservation 五态与 exactly-once settlement 是候选；没有实现前不能声称成本闭合。
 - schema v5 必须在 M3 v4 之后或 M4a 独立分支；M4a「并行探索」不是「并行实现」。
 - 本文不改变 M1/M2/M3 的已冻结范围；所有 M4 字段、状态、阈值与默认值需 ADR 与 owner 签字。

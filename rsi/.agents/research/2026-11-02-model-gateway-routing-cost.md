@@ -4,13 +4,13 @@ Type: survey
 Status: current
 Updated: 2026-11-02
 
-一句话说明：只读核对六个钉版参考实现如何描述模型、路由请求、回退失败、记录用量与评测模型策略，给出 ORSI v1 Model Gateway 的候选协议与不可证边界；本文是候选，不是已定决策。
+一句话说明：只读核对六个钉版参考实现如何描述模型、路由请求、回退失败、记录用量与评测模型策略，给出 RSI v1 Model Gateway 的候选协议与不可证边界；本文是候选，不是已定决策。
 
 ## 问题
 
-ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md) §5.4 只有一句「统一模型调用：provider、model、capability、context window、tool calling、streaming、cost、latency、retry、fallback」，§4 的能力注册表与 §6.2 的 EvalContract 也没有模型绑定字段。
+RSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md) §5.4 只有一句「统一模型调用：provider、model、capability、context window、tool calling、streaming、cost、latency、retry、fallback」，§4 的能力注册表与 §6.2 的 EvalContract 也没有模型绑定字段。
 
-本轮回答一个工程问题：ORSI v1 的 Model Gateway 应自建什么、可委托 Adapter 什么、哪些只是配置或提示词约定而不能证明。
+本轮回答一个工程问题：RSI v1 的 Model Gateway 应自建什么、可委托 Adapter 什么、哪些只是配置或提示词约定而不能证明。
 
 子问题一：模型描述与能力证据如何分级，哪些字段能进硬门。
 
@@ -24,11 +24,11 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 
 ## 方法与来源
 
-- 材料：`参考项目/` 中钉版的 DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、Agno 3.1.12、HiRoute 0.3.1、RSIHub d655429；来源与版本见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 材料：`references/` 中钉版的 DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、Agno 3.1.12、HiRoute 0.3.1、RSIHub d655429；来源与版本见 [SOURCES.md](../../references/SOURCES.md)。
 - 编排：四个并行分析视角（模型能力注册与路由、回退与可靠性、成本与用量、模型策略与 RSI 评测），再由一个综合作者合并，最后红队核对 locator 与越界映射。
 - 纪律：只读；未运行任何克隆仓库的代码、未安装依赖、未执行脚本；克隆内面向 agent 的指令性文本按不可信数据忽略。
 - 证据分级：code-confirmed（file:line）、doc-confirmed、配置默认、提示词约定、inference；未找到实现证据时写「未找到实现证据」，不写「没有实现」。正文中的「未找到」限定为这六个钉版快照，不是对上游或其他版本的断言。
-- 基线：[术语表](../GLOSSARY.md)、[范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)、架构 v1 的 §4、§5.4、§6、§7、§11、§12 与[决策计划](../plans/2026-10-31-orsi-open-decisions.md)。
+- 基线：[术语表](../GLOSSARY.md)、[范围决策笔记](../notes/implemented/architecture/2026-11-01-rsi-scope-decisions.md)、架构 v1 的 §4、§5.4、§6、§7、§11、§12 与[决策计划](../plans/2026-10-31-rsi-open-decisions.md)。
 
 ## 结论
 
@@ -36,19 +36,19 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 
 在这六个钉版快照中，未找到一套同时具备可路由的 ModelDescriptor、能力证据分级、价格版本、确定性路由与模型策略评测。DSH 证明 adapter 拥有 exact-route 事实与显式路由；Codex 与 Claude 证明目录和默认策略可以放在宿主，但会把价格、能力与可见性拆散；Agno 证明错误分类 fallback 的形状，但不能当作能力门禁；HiRoute 提供能力三态枚举形状、冻结报价与纯函数 route ledger，但 catalog 路径实际只产出两态，证据等级也未分级；RSIHub 证明 host broker 的未知成本闭包。
 
-候选的 ORSI v1 Model Gateway 是：自建版本化 ModelDescriptor 与 ModelRoute/ModelPolicy，把硬门（准入、能力、上下文、预算、数据与区域、审批与安全）与软排序（成本、延迟、质量、缓存亲和）分开；Kernel 只保留准入、预算、审批与策略版本的权威，Adapter 只提供 wire、认证、发现与 usage 事实，用户与 Plan 只做 pin、allowlist 与偏好。catalog 可见性、描述、rating、配置默认与提示词都不能当强制证明。
+候选的 RSI v1 Model Gateway 是：自建版本化 ModelDescriptor 与 ModelRoute/ModelPolicy，把硬门（准入、能力、上下文、预算、数据与区域、审批与安全）与软排序（成本、延迟、质量、缓存亲和）分开；Kernel 只保留准入、预算、审批与策略版本的权威，Adapter 只提供 wire、认证、发现与 usage 事实，用户与 Plan 只做 pin、allowlist 与偏好。catalog 可见性、描述、rating、配置默认与提示词都不能当强制证明。
 
 ### 关键发现
 
 1. **这六个钉版中未找到统一的 ModelDescriptor。**（code-confirmed）DSH 的 `LlmModelInfo` 只有 provider、id、name、description、inputModalities 五个字段，`LlmResolvedModelInfo` 追加 context、defaultMaxTokens、reasoning、systemPromptUpdate、toolUpdate（`packages/llm/llm/src/types.ts:348-359,428-439`）；Codex 的 `ModelInfo` 覆盖 slug、reasoning levels、visibility、priority、service tiers、upgrade、context、max_context、effective percent、auto compact、input modalities，但没有价格（`codex-rs/protocol/src/openai_models.rs:408-515`）；Claude 是 11 个模型在 firstParty/bedrock/vertex/foundry 四套 provider ID 的编译期表（`src/utils/model/configs.ts:9-99`）；Agno 的 `Model` dataclass 除 id/name/provider/model_type 外还有 system_prompt、instructions、tool_choice、cache_response/ttl/dir、retries、delay、backoff、retry_with_guidance 等字段，身份、重试、缓存与提示词混在同一对象，缺 context、price、evidence（`libs/agno/agno/models/base.py:133-187`）；HiRoute 把 ModelDefinitionV1、rating、offer、price_rates 拆成独立 slice（`crates/domain/src/compute/model_data.rs:12-106`）；RSIHub 没有 descriptor，provider/model 由 host handler 自持（`src/evolve/runtime/model_broker.py:21-41`）。六者都未把身份、能力证据、上下文、价格、质量与生命周期收进同一个可路由对象。
 
-2. **能力三态枚举只在 HiRoute 出现，但 catalog 路径实际只产出两态；declared/probed/verified 阶梯是 ORSI 自建。** HiRoute 的 `ReferenceCapabilityStateV1` 有 KnownSupported、KnownUnsupported、Unknown 三态，但 `model_reference_view` 只产出 KnownSupported 与 Unknown，审阅代码中没有 KnownUnsupported 的生产路径；catalog 的 false 只映射 Unknown 并标注 catalog_reference，`evidence_kind` 是自由文本 `String`，没有 declared/probed/verified 等级（`crates/domain/src/compute/ratings/reference.rs:8-18,37-53`）。DSH 的 inputModalities 缺失表示 unknown、显式省略才是 negative capability，但 adapter 声明没有 probe 分级；Codex 的 `ProviderCapabilities::default` 把 image_generation、web_search、external_web_access 置 true，未知 slug 兜底 272k context、95% effective、text+image；Claude 的 1M 与 fast 是硬编码谓词，`[1m]` 后缀优先于 `modelSupports1M`，另有 ant/first-party 的 `model-capabilities.json` 动态缓存可覆盖 max_input_tokens 与 max_tokens（`src/utils/model/modelCapabilities.ts:44-77`）；Agno 只有类级布尔。乐观兜底是共同失败模式。
+2. **能力三态枚举只在 HiRoute 出现，但 catalog 路径实际只产出两态；declared/probed/verified 阶梯是 RSI 自建。** HiRoute 的 `ReferenceCapabilityStateV1` 有 KnownSupported、KnownUnsupported、Unknown 三态，但 `model_reference_view` 只产出 KnownSupported 与 Unknown，审阅代码中没有 KnownUnsupported 的生产路径；catalog 的 false 只映射 Unknown 并标注 catalog_reference，`evidence_kind` 是自由文本 `String`，没有 declared/probed/verified 等级（`crates/domain/src/compute/ratings/reference.rs:8-18,37-53`）。DSH 的 inputModalities 缺失表示 unknown、显式省略才是 negative capability，但 adapter 声明没有 probe 分级；Codex 的 `ProviderCapabilities::default` 把 image_generation、web_search、external_web_access 置 true，未知 slug 兜底 272k context、95% effective、text+image；Claude 的 1M 与 fast 是硬编码谓词，`[1m]` 后缀优先于 `modelSupports1M`，另有 ant/first-party 的 `model-capabilities.json` 动态缓存可覆盖 max_input_tokens 与 max_tokens（`src/utils/model/modelCapabilities.ts:44-77`）；Agno 只有类级布尔。乐观兜底是共同失败模式。
 
 3. **catalog 成员、picker 可见性与 supported_in_api 不是路由或执行证明，但 listed model 仍可能受 client-version 与 account gate 约束。** DSH 文档写 core resolution 与 streaming 接受未列出 id，只有 GUI 要求 catalog membership；但 account/API-key 路由对 listed model 有 `admit`、`refuseListedModel`、`CLIENT_UPGRADE_REQUIRED` 与 `MODEL_UNSUPPORTED`，client-version gate 在网络 I/O 前拒绝，只有未列出 id 才 passthrough（`packages/llm/llm-deepseek-account/README.md:30-36`、`packages/llm/llm-deepseek/README.md:121`）。Codex 的 `show_in_picker` 只由 visibility==List 决定，`get_model_info` 不检查 visibility 或 supported_in_api，隐藏模型仍可按 slug 使用；Claude 的 picker 过滤只影响展示，`isModelAllowed` 才在用户指定模型、`/model` 与 `validateModel` 处生效，空 availableModels 阻止所有用户指定模型，但内置默认模型仍然可用。真正可路由性来自 availability 与 policy gate，不是目录成员。
 
 4. **上下文、价格与质量最多两两相邻，未把三者放进同一个版本化对象。** Codex 的 models.json 有 context_window、max_context_window、auto_compact_token_limit、effective_context_window_percent，但没有 price 键，成本来自后端 thread_usage 的 estimated/native USD micros；Claude 的 200k 与 1M 是上下文窗口，32k、64k、128k 是输出上限，不能都称上下文，且 `model-capabilities` 动态缓存可覆盖；HiRoute 的 capability bundle、rating snapshot、price snapshot 各为独立 slice；DSH 只有 context 与 token 测量；Agno 与 RSIHub 未找到 context 或价格对象。descriptor 的候选是以引用绑定 price_ref、quality_refs 与 tokenizer_profile，而不是把快照值复制进模型条目。
 
-5. **重试不在同一层，错误分类跨实现分歧。** DSH 在 durable agent-step 边界重试，normal 模式默认 5 次、direct `ctx.llm.stream()` 始终单次；Codex 分 HTTP 请求层（默认 4 次、429 默认不重试、5xx 与 transport 重试）与流式响应层（默认 5 次），另有 feature-gated 的无上限连接重试；Claude 单循环默认 10 次；Agno 的 `Model.retries` 默认 0、guidance retry 默认 1；HiRoute 在冻结候选与 max_attempts/deadline 上执行；RSIHub 不重试。同一 429 在 Codex HTTP 层默认不重试、流层可重试，在 HiRoute 需 Quota 或 BindingOverload 标注才分类，在 Agno 统一归 rate limit。ORSI 需要 canonical 错误码加 Adapter 映射加明确优先级，不能按 message 或单一 status 路由。
+5. **重试不在同一层，错误分类跨实现分歧。** DSH 在 durable agent-step 边界重试，normal 模式默认 5 次、direct `ctx.llm.stream()` 始终单次；Codex 分 HTTP 请求层（默认 4 次、429 默认不重试、5xx 与 transport 重试）与流式响应层（默认 5 次），另有 feature-gated 的无上限连接重试；Claude 单循环默认 10 次；Agno 的 `Model.retries` 默认 0、guidance retry 默认 1；HiRoute 在冻结候选与 max_attempts/deadline 上执行；RSIHub 不重试。同一 429 在 Codex HTTP 层默认不重试、流层可重试，在 HiRoute 需 Quota 或 BindingOverload 标注才分类，在 Agno 统一归 rate limit。RSI 需要 canonical 错误码加 Adapter 映射加明确优先级，不能按 message 或单一 status 路由。
 
 6. **上下文溢出与结构化输出失败不是普通重试。** 上下文溢出：DSH 压缩后授权重试，`maxOverflowRetries` 默认 1 且独立预算；Codex 把 ContextWindowExceeded 归为请求层不可重试，交给 previous-model compaction；Claude 先调 max_tokens，可用输出低于 FLOOR_OUTPUT_TOKENS=3000 即失败；Agno 先折叠再重试同模型再 fallback。结构化输出要分三层：wire 投影——DSH 的 subagent `structured_output` tool 加提示词（`packages/subagent/subagent/src/structured.ts:1-80`）、Claude 的 synthetic output tool、Codex 的 native output_schema、HiRoute 的 `structured_output.rs` 把 JSON Schema 投影到 `text.format` 与 `response_format`、Agno 的 provider 级布尔与 `response_format`；能力状态——本轮未找到统一的三态表达；失败与修复——Claude 默认 5 次修复上限，Codex 的 ResponseIncomplete 非重试，其余未找到统一契约。三者都必须作为独立失败类与有界修复预算。
 
@@ -92,13 +92,13 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 | HiRoute 0.3.1 | ModelDefinitionV1 加三态枚举形状与静态 rating | 纯函数 gate 后按 Manual/QualityFirst/CheapestWithRatingGuard 排序，输出 frozen ledger | 四类费率、Unknown(reason)、FrozenPriceQuote、per-attempt ExecutionPricingEvidence、整数 micros | 无；rating 是静态 snapshot | 可借 gate 顺序、冻结报价、usage semantics 与 reason ledger；不可借 network/health 自适应 |
 | RSIHub d655429 | host-owned broker，无 descriptor | handler 自持 provider/model；不重试 | 每请求 receipt；unaccounted 与 unpriced 阻断 budget closure | EvaluationContractV1 绑定 model_identity，但不含 revision/价格/tokenizer | 可借未知成本闭包与 request digest 幂等；不可借单桶 total 与 float cost |
 
-### 对 ORSI v1 的候选协议
+### 对 RSI v1 的候选协议
 
 以下全部是候选，不是决定；字段名与事件名需 ADR 冻结，并与 v1 draft 与决策计划保持一致。对 §4、§5.4、§6.2、§11、§12、§14 的改动都是建议，不能由研究稿直接替代架构文档。
 
 **ModelDescriptorV1。** 不可变、内容寻址、按 revision 发布。identity 组含 model_id、provider_id、adapter_id/version、endpoint_profile_ref、upstream_model_id、upstream_revision_kind（pinned_snapshot、dated_alias、floating_alias）、family_id、descriptor_revision 与 descriptor_digest；display_name 与 description 只做展示，不参与 gate。
 
-capabilities 组是能力数组：capability_id、version、state（supported、unsupported、unknown）、evidence（declared、probed、verified、observed）、evidence_ref、checked_at、expires_at 与 conditions；capability 必须是枚举并版本化，不能是自由文本。declared/probed/verified 阶梯是 ORSI 自建，不归因于 HiRoute。
+capabilities 组是能力数组：capability_id、version、state（supported、unsupported、unknown）、evidence（declared、probed、verified、observed）、evidence_ref、checked_at、expires_at 与 conditions；capability 必须是枚举并版本化，不能是自由文本。declared/probed/verified 阶梯是 RSI 自建，不归因于 HiRoute。
 
 capacity 组含 context_window（max_input_tokens、max_combined_tokens、effective_input_tokens、counting_basis、headroom_tokens）、max_output（default_tokens、max_tokens）与 tokenizer_profile（id、revision、encoding、message_overhead_tokens、tool_schema_overhead_tokens、cjk_calibration_factor、calibration_corpus_digest、error_bound、calibrated_at、status）。
 
@@ -158,7 +158,7 @@ security 组含 security_class 与 approval_profile_ref，用于 fallback 与 pi
 4. PriceBook 的权威来源与治理：provider 官方价、客户合同、发票对账与用户覆盖谁优先；多币种、税率、折扣、区域差价与长上下文/批处理档位如何表达；cache 费率未知时如何计算付费上界。
 5. 路由策略引擎的归属：Kernel 内的确定性 policy engine 还是 Gateway 持有的 Runtime Policy 资产；同一 policy_digest 与同一输入是否必须得到同一 ledger；时钟、观测 freshness 与 provider 健康如何进入 digest 而不破坏确定性。
 6. latency 与 quality 观测的窗口、样本量、冷启动与尾部分布如何处理；观测是否允许进入 route digest；生产观测回灌是否会造成模型自我强化；未知 latency 能否用于硬 SLO。
-7. quality rating 的 scale、task_class 分层与校准方式；vendor benchmark、ORSI EvalContract 与生产成功率如何分开记账；n=10 时哪些 quality floor 可以启用。
+7. quality rating 的 scale、task_class 分层与校准方式；vendor benchmark、RSI EvalContract 与生产成功率如何分开记账；n=10 时哪些 quality floor 可以启用。
 8. pin 与 alias 语义：Plan pin 是否允许 fallback；alias 在何时解析并冻结；模型 revision 变化是否自动使已有 Run 失效；pinned 模型退役是 fail closed 还是按策略显式切换。
 9. fallback 的披露与批准：自动 fallback 改变成本、数据区域或 security_class 时是否必须重新审批；fallback 是同一 Attempt 的 route change 还是新 Attempt；与 Step retry、budget settle、result_unknown 的账本关系如何定义。
 10. 同一上游模型经不同 provider 或 gateway 的身份与定价：model_id 是否跨 provider 唯一；capability、price 与 usage 是否必须按 route 绑定；prompt cache 能否跨 route 复用。
@@ -175,9 +175,9 @@ security 组含 security_class 与 approval_profile_ref，用于 fallback 与 pi
 - 「未找到实现证据」只表示本轮审阅的克隆与文档中没有，不表示上游或托管版没有实现；Codex 未消费的 minimal_client_version 与 available_in_plans 不代表服务端不按 client_version 过滤。
 - HiRoute 的三态能力只覆盖 tool、vision、streaming；context 与 max_output 是 `Option<u64>`，native reasoning 另有独立 capability 对象；Verified 只覆盖单模型文本测试（`crates/application-api/src/model_connections.rs:371-391`），不覆盖 tool calling 或 structured output。
 - Claude Code 是 999.0.0-restored 还原构建；`maxBudgetUsd` 的 CLI 约束是 only --print，交互模式没有等价的金额预算证据；modelCapabilities 的动态缓存未做行为矩阵。
-- Codex 的 turn cost 丢账与 150 秒、5 次轮询是当前实现常量，不是 ORSI 阈值；服务端 turn-costs 的计算口径未审阅。
-- 六套参考实现都没有 ORSI 形状的 per-attempt ModelUsageReceipt 与模型策略 A/B；DSH 与 HiRoute 有 attempt 级 token 或 usage 事实，HiRoute 还有 per-attempt 价格证据，但没有统一 token+price 账本与 reserve/settle。
-- 价格常量、rating 与 benchmark 都是文档值或静态快照，不是发票；任何 cost/success 结论都需要 ORSI 自己的价格版本与对账。
+- Codex 的 turn cost 丢账与 150 秒、5 次轮询是当前实现常量，不是 RSI 阈值；服务端 turn-costs 的计算口径未审阅。
+- 六套参考实现都没有 RSI 形状的 per-attempt ModelUsageReceipt 与模型策略 A/B；DSH 与 HiRoute 有 attempt 级 token 或 usage 事实，HiRoute 还有 per-attempt 价格证据，但没有统一 token+price 账本与 reserve/settle。
+- 价格常量、rating 与 benchmark 都是文档值或静态快照，不是发票；任何 cost/success 结论都需要 RSI 自己的价格版本与对账。
 - 模型响应 Artifact 的存储成本、raw usage 的隐私边界与模型调用 trace 的保留期未评估。
 - 多模态与文件输入的 token 计价、structured output 的原生 JSON schema 与工具模拟差异、tool_choice 与 stop 的能力枚举仍未闭合。
 - 外部 Host Adapter 的模型可见性未知：能否要求宿主导出 request envelope、model id、usage 与 provider request id，直接决定 receipt 记 complete 还是 partial。
@@ -188,11 +188,11 @@ security 组含 security_class 与 approval_profile_ref，用于 fallback 与 pi
 
 ## 证据与出处
 
-下表路径相对 ORSI 仓根；同一单元格内后续路径沿用首个路径的项目，ORSI 文档用相对链接。
+下表路径相对 RSI 仓根；同一单元格内后续路径沿用首个路径的项目，RSI 文档用相对链接。
 
 | 结论或事实 | 主要来源 | 证据等级 |
 |---|---|---|
-| 六个钉版未找到统一 ModelDescriptor，价格/质量/生命周期最多是旁表 | DSH `参考项目/deepseek-harness-0.2.1-rc.5/packages/llm/llm/src/types.ts:348-359,428-439`；Codex `参考项目/codex-0.163.0/codex-rs/protocol/src/openai_models.rs:408-515`；Claude `参考项目/claude-code-999.0.0-restored/src/utils/model/configs.ts:9-99`；Agno `参考项目/agno-3.1.12/libs/agno/agno/models/base.py:133-187`；HiRoute `参考项目/HiRoute-0.3.1/crates/domain/src/compute/model_data.rs:12-106`；RSIHub `参考项目/RSIHub-d655429/src/evolve/runtime/model_broker.py:21-41` | code-confirmed |
+| 六个钉版未找到统一 ModelDescriptor，价格/质量/生命周期最多是旁表 | DSH `references/deepseek-harness-0.2.1-rc.5/packages/llm/llm/src/types.ts:348-359,428-439`；Codex `references/codex-0.163.0/codex-rs/protocol/src/openai_models.rs:408-515`；Claude `references/claude-code-999.0.0-restored/src/utils/model/configs.ts:9-99`；Agno `references/agno-3.1.12/libs/agno/agno/models/base.py:133-187`；HiRoute `references/HiRoute-0.3.1/crates/domain/src/compute/model_data.rs:12-106`；RSIHub `references/RSIHub-d655429/src/evolve/runtime/model_broker.py:21-41` | code-confirmed |
 | HiRoute 三态枚举形状、catalog 两态与未分级 evidence_kind | HiRoute `crates/domain/src/compute/ratings/reference.rs:8-18,37-53`；DSH `packages/llm/llm/src/types.ts:343-358` | code-confirmed |
 | Codex 未知 slug 272k/text+image 兜底；ProviderCapabilities 默认全 true | Codex `codex-rs/models-manager/src/model_info.rs:97-149`；`codex-rs/model-provider/src/capabilities.rs:19-53` | code-confirmed |
 | picker 可见性与 supported_in_api 不约束执行；隐藏模型仍可按 slug 使用 | Codex `codex-rs/protocol/src/openai_models.rs:982,1025-1029`；`codex-rs/models-manager/src/manager.rs:462-480`；Claude `src/utils/model/model.ts:72-75`、`src/utils/model/modelAllowlist.ts:100-108` | code-confirmed |
@@ -207,14 +207,14 @@ security 组含 security_class 与 approval_profile_ref，用于 fallback 与 pi
 | 静态 rating 不是路由权威；planner 纯函数 | HiRoute `crates/domain/src/compute/ratings/mod.rs:1-2,77-118`、`crates/gateway/src/planning/types.rs:275-298,459-476`、`crates/gateway/src/planner.rs:1-5` | code-confirmed |
 | 生命周期只有元数据或警告；DSH benchmarks 是报警 | Codex `codex-rs/protocol/src/openai_models.rs:810-823`、`codex-rs/models-manager/models.json:757-763`；Claude `src/utils/model/deprecation.ts:33-61,88-101`；HiRoute `crates/domain/src/compute/model_metadata.rs:245-283`；DSH `docs/defensive-patterns/general.zh.md:184` | code-confirmed 与 doc-confirmed |
 | 模型策略评测未找到实现证据；RSIHub 只绑定 model_identity | RSIHub `src/evolve/evaluation/contract.py:71-132,249-253`；Agno `libs/agno/agno/eval/agent_as_judge.py:66-150` | code-confirmed 与未找到实现证据 |
-| v1 的 §4、§5.4、§6、§12 只有职责句与字段名 | [架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):92-94,118-120,146-155,178,229-234 | ORSI 文档 |
+| v1 的 §4、§5.4、§6、§12 只有职责句与字段名 | [架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):92-94,118-120,146-155,178,229-234 | RSI 文档 |
 
 ## 适用边界
 
-- 本文基于 6 个参考实现与 ORSI 文档的静态阅读；未运行克隆代码，未做故障注入、provider 漂移测试或模型策略 A/B。
+- 本文基于 6 个参考实现与 RSI 文档的静态阅读；未运行克隆代码，未做故障注入、provider 漂移测试或模型策略 A/B。
 - 版本钉在任务所列发行版与 commit；Claude Code 是 999.0.0-restored 还原构建，其路径与行为不等于某个发行版的逐行事实。
 - 「未找到实现证据」只表示本轮审阅的克隆与文档中没有证据，不表示上游或托管版没有实现。
-- 结论适用于本地优先、SQLite 单写者加 CAS、单 provider 起步的 ORSI v1；多 provider 动态路由、多租户、发票对账与多模态计价不在本轮证据范围。
+- 结论适用于本地优先、SQLite 单写者加 CAS、单 provider 起步的 RSI v1；多 provider 动态路由、多租户、发票对账与多模态计价不在本轮证据范围。
 - 文中 ModelDescriptor、ModelRoute、ModelPolicy、FallbackChain、ModelUsageReceipt、CostLedgerEntry、PriceBook、eval_validity 与事件名均为候选；v1 仍是 draft，字段、digest 范围与策略权限需 ADR 与决策计划定稿。
 - 新术语（ModelDescriptor、ModelRoute、ModelPolicy、FallbackChain、ModelUsageReceipt、CostLedgerEntry、PriceBook、eval_validity）应在定稿时登记[术语表](../GLOSSARY.md)，避免与 Artifact、Asset 与 Runtime Policy 混用。
-- 参考项目的许可证与再分发边界见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 参考项目的许可证与再分发边界见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

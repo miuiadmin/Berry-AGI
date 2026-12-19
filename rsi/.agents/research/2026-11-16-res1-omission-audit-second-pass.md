@@ -8,11 +8,11 @@ Updated: 2026-11-17
 
 ## 0. 范围、方法与边界
 
-**审计对象。** 当前未提交的 RES-1 覆盖加固工作树：`git status` 的 14 个已改路径为 2 份实现笔记（checker 与 anchor manifest）、设计草案、4 份 research、根 README、评测器 README、`res1_check.rs` 与 4 个 tests，另有覆盖加固后的未跟踪文件（[覆盖加固](2026-11-16-res1-coverage-hardening.md)、[fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md)、[身份字段校验](2026-11-16-res1-identity-validation.md)、[第一轮遗漏审计](2026-11-16-res1-omission-audit.md)、`.agents/tools/res1-omission-second-pass-workflow.js`、C2 fixture `packages/orsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json`）；本报告是第 5 份未跟踪 research 稿。
+**审计对象。** 当前未提交的 RES-1 覆盖加固工作树：`git status` 的 14 个已改路径为 2 份实现笔记（checker 与 anchor manifest）、设计草案、4 份 research、根 README、评测器 README、`res1_check.rs` 与 4 个 tests，另有覆盖加固后的未跟踪文件（[覆盖加固](2026-11-16-res1-coverage-hardening.md)、[fail-closed 加固](2026-11-16-res1-fail-closed-hardening.md)、[身份字段校验](2026-11-16-res1-identity-validation.md)、[第一轮遗漏审计](2026-11-16-res1-omission-audit.md)、`.agents/tools/res1-omission-second-pass-workflow.js`、C2 fixture `crates/rsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json`）；本报告是第 5 份未跟踪 research 稿。
 
-**方法。** 三路并行 findings 分别覆盖最新批次回归、owner/design 边界与仓库/文档卫生；综合阶段重开 checker、四个测试文件、schema、设计、五份 2026-11-16 研究稿与两份 README，核对行号与逐字引用；用当前 `target/debug/orsi-eval-demo --res1-check --json` 在 `/tmp` 构造 12 份 claim 复核 C2 fixture、非 anchor provenance、C4、`anchor:null` 与 anchor 回归删除后的输出；用 `rg` 静态计数 `#[test]`，并用 `~/.cargo/bin/cargo test ... --list` 核对 157/29/8/44/877/1,038；跑 `cargo fmt --all --check`、`cargo test --workspace --offline` 与 `node .agents/tools/check-docs.mjs --strict`。
+**方法。** 三路并行 findings 分别覆盖最新批次回归、owner/design 边界与仓库/文档卫生；综合阶段重开 checker、四个测试文件、schema、设计、五份 2026-11-16 研究稿与两份 README，核对行号与逐字引用；用当前 `target/debug/rsi-eval-demo --res1-check --json` 在 `/tmp` 构造 12 份 claim 复核 C2 fixture、非 anchor provenance、C4、`anchor:null` 与 anchor 回归删除后的输出；用 `rg` 静态计数 `#[test]`，并用 `~/.cargo/bin/cargo test ... --list` 核对 157/29/8/44/877/1,038；跑 `cargo fmt --all --check`、`cargo test --workspace --offline` 与 `node .agents/tools/check-docs.mjs --strict`。
 
-**计数基线（审计时，机械加固前）。** 工作树实测：`tests/res1_check.rs` 157 项、`tests/res1_schema.rs` 29 项、`tests/res1_golden.rs` 8 个测试函数/166 条 vector（17 negative、12 boundary、15 positive、24 profile、74 re-grade、17 S2 anchor、7 judge）、`tests/res1_anchor_manifest.rs` 44 项；包内 `cargo test -p orsi-eval-demo --offline -- --list` 877 项，workspace 1,038 项（877 + orsi-core 136 + orsi-cli 21 + orsi-adapter-fixture 4）；默认文档面 120 篇/0 告警（含本报告；不含本报告时为 119 篇，见 §4.4）。机械加固后为 `res1_check` 163、`res1_schema` 29、包内 883、workspace 1,044（见 [机械加固 note](../notes/implemented/architecture/2026-11-16-res1-mechanical-hardening.md)）。
+**计数基线（审计时，机械加固前）。** 工作树实测：`tests/res1_check.rs` 157 项、`tests/res1_schema.rs` 29 项、`tests/res1_golden.rs` 8 个测试函数/166 条 vector（17 negative、12 boundary、15 positive、24 profile、74 re-grade、17 S2 anchor、7 judge）、`tests/res1_anchor_manifest.rs` 44 项；包内 `cargo test -p rsi-eval-demo --offline -- --list` 877 项，workspace 1,038 项（877 + rsi-core 136 + rsi-cli 21 + rsi-adapter-fixture 4）；默认文档面 120 篇/0 告警（含本报告；不含本报告时为 119 篇，见 §4.4）。机械加固后为 `res1_check` 163、`res1_schema` 29、包内 883、workspace 1,044（见 [机械加固 note](../notes/implemented/architecture/2026-11-16-res1-mechanical-hardening.md)）。
 
 **边界。** 本报告只读并只新增本文件，不改代码与现有文档；不做 owner 签署，不认证任何证据真实；`valid=true` 与 `effective_grade=C2` 仍只表示机械规则没有 error finding 且未被更严 cap 降级。CLI 探测使用当前工作树的调试二进制，结论只对当前 tree 成立；未做外部 anchor 池、许可以及独立审计核查。
 
@@ -36,7 +36,7 @@ Updated: 2026-11-17
 
 ### 2.1 C2 anchor fixture
 
-**位置与接线。** fixture 在 `packages/orsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json`，由 `tests/res1_schema.rs:33` 的 `include_str!` 引入；正向测试是 `c2_anchor_fixture_matches_active_root_and_checker`（`tests/res1_schema.rs:1906`–`:2041`），断言 13 个根键、schema 声明、`valid=true`、`effective_grade=C2`、`findings=[]`、完整 cap 集 `[profile:C3, verifier.vi_level:C2]`（`:2017`–`:2023`）、`anchor.status=ok`/`anchor.caps=[]`、`anchor.count=29` 等字段（`:2024`–`:2031`）、`caveats.len()==10`（`:2036`）与 digest `92a1891b…`（`:2037`–`:2040`）。
+**位置与接线。** fixture 在 `crates/rsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json`，由 `tests/res1_schema.rs:33` 的 `include_str!` 引入；正向测试是 `c2_anchor_fixture_matches_active_root_and_checker`（`tests/res1_schema.rs:1906`–`:2041`），断言 13 个根键、schema 声明、`valid=true`、`effective_grade=C2`、`findings=[]`、完整 cap 集 `[profile:C3, verifier.vi_level:C2]`（`:2017`–`:2023`）、`anchor.status=ok`/`anchor.caps=[]`、`anchor.count=29` 等字段（`:2024`–`:2031`）、`caveats.len()==10`（`:2036`）与 digest `92a1891b…`（`:2037`–`:2040`）。
 
 **机械自洽。** 实测输出与报告 §1.2 一致；`measured_n=29` 等于 `min_anchor_n=29`，`task_count=29=29+same_code_count(0)`，`point_estimate_pp=0`、`lower_bound_pp=0`、`upper_bound_pp=9.81` 满足 `0≤0≤9.81` 且 `9.81≤margin_pp=10`；`9.81` 是 exact 单侧 95% 零事件上界 `1-0.05^(1/29)=9.81446276772957%` 的两位小数舍入；`prereg.frozen_at=2026-09-01`、anchor `frozen_at=2026-10-01`、`measured_at=2026-11-16`、`expires_at=2027-05-16` 有序；gate 与 anchor 的 `task_set_digest` 不同，`disjoint_from` 对 gate-1 的 `task_overlap_count=0`；2026-11-17 补 gate `provenance_class=real_task` 后，报告 §1.2 的单行紧凑 JSON 与 fixture 逐字段相等。
 
@@ -68,7 +68,7 @@ Updated: 2026-11-17
 
 ### 2.4 计数与全量测试
 
-**静态与编译一致。** `tests/res1_check.rs` 157、`tests/res1_schema.rs` 29、`tests/res1_golden.rs` 8/166、`tests/res1_anchor_manifest.rs` 44；`cargo test -p orsi-eval-demo --offline -- --list` 877、`cargo test --workspace --offline -- --list` 1,038；无 ignored 测试与 doctest 干扰。golden 的 166 由 17/12/15/24/74/17/7 组成，negative/boundary/positive/S2/judge 各有 `cases.len()` 断言（`:476`、`:718`–`:722`、`:1027`、`:1870`、`:2125`），profile 由 `negatives==12`/`positives==12` 固定 24，re-grade 由 `transitions==49`/`==25` 固定 74。
+**静态与编译一致。** `tests/res1_check.rs` 157、`tests/res1_schema.rs` 29、`tests/res1_golden.rs` 8/166、`tests/res1_anchor_manifest.rs` 44；`cargo test -p rsi-eval-demo --offline -- --list` 877、`cargo test --workspace --offline -- --list` 1,038；无 ignored 测试与 doctest 干扰。golden 的 166 由 17/12/15/24/74/17/7 组成，negative/boundary/positive/S2/judge 各有 `cases.len()` 断言（`:476`、`:718`–`:722`、`:1027`、`:1870`、`:2125`），profile 由 `negatives==12`/`positives==12` 固定 24，re-grade 由 `transitions==49`/`==25` 固定 74。
 
 **全量命令。** 当前 tree 的 `cargo fmt --all --check` 返回 0；`cargo test --workspace --offline` 实跑通过 1,038 项，工具链为 cargo 1.99.1 / rustc 1.99.1，与根 README:29 的声明一致。包 README:767/768/773/774 的 157/166/29 与 fixture 描述也与当前值一致。
 
@@ -103,7 +103,7 @@ Updated: 2026-11-17
 | N1 规避披露 + 回归 pin | P1 文档/测试 | 实测带 anchor 回归 `valid=false`/REJECT/exit 1，删除 anchor 后 `valid=true`/C1/exit 0；设计 `:283` 决定 C1，无需改语义 | README 与一条 caveat 写明「删 anchor 会把已测 REJECT 降为 C1」；加一条断言该行为的回归测试 |
 | fixture 测试注释与 `claim_id` 护栏 | P2 文档/测试 | `tests/res1_schema.rs:1936`/`:2025`–`:2029` 无合成属性注释；`claim_id` 只 pin 原值 | 在 `production` 与 29/10/rule pin 旁注明合成用途与 claim 自报；断言 `claim_id` 含 `fixture` |
 | manifest helper 新 warning/cap 断言 | P2 测试 | `tests/res1_anchor_manifest.rs:114`–`:117` 有意省略字段；round-trip 不 assert 新 warning/cap | 断言 `W_ANCHOR_PROVENANCE_MISSING`/`anchor.provenance_missing` 与 `effective_grade=C1`；或补字段后升 C2 并说明 |
-| schema `provenance_class` 注记 | P2 契约 | schema `:694` 只声明枚举，未说明缺省/null 的 cap 语义 | 加 `x-orsi` 注记或 README 声明 schema-valid 与 checker-C2 的分叉 |
+| schema `provenance_class` 注记 | P2 契约 | schema `:694` 只声明枚举，未说明缺省/null 的 cap 语义 | 加 `x-rsi` 注记或 README 声明 schema-valid 与 checker-C2 的分叉 |
 
 ### 3.3 external
 
@@ -143,7 +143,7 @@ Updated: 2026-11-17
 
 ### 4.1 未跟踪文件与临时产物
 
-**工作树。** `git status --short` 是 14 个已改路径加 6 个未跟踪路径（4 份 research、1 个 workflow 脚本、1 个 C2 fixture）；本报告加入后未跟踪为 7。`git diff --check` 干净；未发现 `*.tmp`/`*.bak`/`*.log`/`*.orig`/`.playwright-mcp`；`target/` 与 `参考项目/` 被 `.gitignore` 排除。
+**工作树。** `git status --short` 是 14 个已改路径加 6 个未跟踪路径（4 份 research、1 个 workflow 脚本、1 个 C2 fixture）；本报告加入后未跟踪为 7。`git diff --check` 干净；未发现 `*.tmp`/`*.bak`/`*.log`/`*.orig`/`.playwright-mcp`；`target/` 与 `references/` 被 `.gitignore` 排除。
 
 **一次性脚本。** `.agents/tools/res1-omission-second-pass-workflow.js` 是本轮编排脚本，`.agents/README.md:323` 规定该目录的配套机器件只有 `check-docs.mjs`；它的目标产物就是本报告，产物已生成，脚本已在第三轮审计后删除。`res1-identity-validation-workflow.js` 已不存在，但第一轮遗漏审计 `:272` 仍把它当作已存在文件引用，应改为「当时的脚本（已删除）」。
 
@@ -153,7 +153,7 @@ Updated: 2026-11-17
 
 ### 4.2 计数与阶段标签
 
-**审计时（机械加固前）值。** workspace 1,038、包内 877、`res1_check` 157、`res1_schema` 29、`res1_golden` 8/166、`res1_anchor_manifest` 44、默认文档面 120 篇（不含本报告 119 篇）；根 README:120 的「44 个研究参考」与 `参考项目/` 的 47 个目录减 3 个已装 CLI 一致。审计时这些值与当时的根 README、评测器 README 与 checker note 一致；机械加固后的最终值为 `res1_check` 163、`res1_schema` 29、包内 883、workspace 1,044（后审计修复前快照，见 [机械加固 note](../notes/implemented/architecture/2026-11-16-res1-mechanical-hardening.md)）；2026-11-17 机械项收尾后为 `res1_check` 169、包内 889、workspace 1,050（见后实施审计 §7.2），三处文档已更新到当前值。
+**审计时（机械加固前）值。** workspace 1,038、包内 877、`res1_check` 157、`res1_schema` 29、`res1_golden` 8/166、`res1_anchor_manifest` 44、默认文档面 120 篇（不含本报告 119 篇）；根 README:120 的「44 个研究参考」与 `references/` 的 47 个目录减 3 个已装 CLI 一致。审计时这些值与当时的根 README、评测器 README 与 checker note 一致；机械加固后的最终值为 `res1_check` 163、`res1_schema` 29、包内 883、workspace 1,044（后审计修复前快照，见 [机械加固 note](../notes/implemented/architecture/2026-11-16-res1-mechanical-hardening.md)）；2026-11-17 机械项收尾后为 `res1_check` 169、包内 889、workspace 1,050（见后实施审计 §7.2），三处文档已更新到当前值。
 
 **阶段差。** 第一轮 §4.2:159 的 1,023/862/144 是 fail-closed 批次后、身份与覆盖加固前；全面复盘 `:180` 同值（本轮已标为 fail-closed 批次，并补机械加固后的 1,044/883/163；该计数句现在位于全面复盘 §4.4 Implementation status 的 `:182`，行号随快照段落漂移，按小节名引用更稳）；身份报告 Implementation status 已给 1,034/873/154/28 与覆盖后 1,038/877/157/29。第一轮 §10:278 把 §4.2:159 登记为「覆盖加固批次前快照」，但正文仍以「未提交工作树」现在时呈现，需改为 `fail-closed 批次快照` 或更新成当前值。
 
@@ -180,7 +180,7 @@ Updated: 2026-11-17
 3. 修旧行为句（全面复盘 `:51`/`:154`、C2 readiness `:54`/`:218`、readiness `:48`、consolidation `:399`、fail-closed `:100`、identity `:125`、omission `:122`），或把这些段落翻 historical/superseded 并在段首标快照。
 4. 做 §3.5 的最小批二至四：golden 精确断言、C4/null/caveat/manifest 断言、caveat 维度与措辞、fixture 注释与 `claim_id` 护栏、N1 披露与回归 pin；N4 若要动，仅限 owner 允许的占位/`unversioned` 常量，不钉版本串、不声称跨版本可比。
 5. 跑 `~/.cargo/bin/cargo fmt --all --check`、`~/.cargo/bin/cargo clippy --workspace --all-targets --offline -- -D warnings`、`~/.cargo/bin/cargo test --workspace --offline`（当前 1,038 已通过，改动后重跑）。
-6. 跑 `node .agents/tools/check-docs.mjs --strict`（本报告后 120 篇/0）与显式 `README.md packages/orsi-eval-demo/README.md`；人工核对两份 README 的计数与能力清单。
+6. 跑 `node .agents/tools/check-docs.mjs --strict`（本报告后 120 篇/0）与显式 `README.md crates/rsi-eval-demo/README.md`；人工核对两份 README 的计数与能力清单。
 7. `git diff --check`；确认无临时脚本/临时 claim；提交说明把「checker 语义变化」与「测试/文档变化」分开；覆盖加固批本身无 checker 语义变化，不应把 digest 未变误读成覆盖已闭合。
 
 ## 6. 下一批 workflow 建议
@@ -214,7 +214,7 @@ Updated: 2026-11-17
 - [RES-1 全面复盘](2026-11-16-res1-comprehensive-retrospective.md)：P0/P1/P2 风险登记与陈旧计数。
 - [RES-1 设计草案](../plans/2026-11-13-res1-design.md)：§3.3/§3.4 上限矩阵、§6.2 provenance、§6.4 sealed、§8.1 预算、§9.3 canon、§11.1 导航。
 - [checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)：`--res1-check` 当前实现状态、计数与旧 digest pin。
-- [评测器 README](../../packages/orsi-eval-demo/README.md)：`--res1-check` 输入输出、cap 规则、测试清单与 manifest 契约。
-- [res1_check 实现](../../packages/orsi-eval-demo/src/res1_check.rs)、[res1_check 测试](../../packages/orsi-eval-demo/tests/res1_check.rs)、[res1_golden 测试](../../packages/orsi-eval-demo/tests/res1_golden.rs)、[res1_schema 测试](../../packages/orsi-eval-demo/tests/res1_schema.rs)、[res1_anchor_manifest 测试](../../packages/orsi-eval-demo/tests/res1_anchor_manifest.rs)：本报告引用的代码与断言。
-- [C2 anchor fixture](../../packages/orsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json)、[claim schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json)、[check-docs.mjs](../tools/check-docs.mjs)、[根 README](../../README.md)。
+- [评测器 README](../../crates/rsi-eval-demo/README.md)：`--res1-check` 输入输出、cap 规则、测试清单与 manifest 契约。
+- [res1_check 实现](../../crates/rsi-eval-demo/src/res1_check.rs)、[res1_check 测试](../../crates/rsi-eval-demo/tests/res1_check.rs)、[res1_golden 测试](../../crates/rsi-eval-demo/tests/res1_golden.rs)、[res1_schema 测试](../../crates/rsi-eval-demo/tests/res1_schema.rs)、[res1_anchor_manifest 测试](../../crates/rsi-eval-demo/tests/res1_anchor_manifest.rs)：本报告引用的代码与断言。
+- [C2 anchor fixture](../../crates/rsi-eval-demo/tests/fixtures/res1_claim_c2_anchor_v0.json)、[claim schema](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json)、[check-docs.mjs](../tools/check-docs.mjs)、[根 README](../../README.md)。
 - [readiness review](2026-11-14-res1-readiness-review.md)、[C2 anchor readiness](2026-11-15-res1-c2-anchor-readiness.md)、[claim schema consolidation](2026-11-15-res1-claim-schema-consolidation.md)、[judge authority 实现](2026-11-15-res1-judge-authority-implementation.md)：§4.3 的旧行为句来源。

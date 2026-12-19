@@ -16,13 +16,13 @@ S1 的 schema 决策包已经把 anchor/contamination/judge/verification budget 
 
 ### 0.2 方法与核验
 
-四条线并行：anchor 阈值、contamination probe、judge 校准、R0-R3 verification floor。每条线读 ORSI 设计/证据/P0 与选定参考项目，产出带 `source_path:line`、逐字 quote、formula 与 threshold_proposals 的 findings；独立核验员重开文件行核对。共 41 条 findings：35 confirmed、6 partially_confirmed、0 refuted、0 unreachable。6 条 partial 主要是：把「建议」写成「已规定」、把 `§10.5` 误记为 `§9.5`、把多行规则压缩成一句、以及把 `partial` 的 C3 限制归到错误的行。
+四条线并行：anchor 阈值、contamination probe、judge 校准、R0-R3 verification floor。每条线读 RSI 设计/证据/P0 与选定参考项目，产出带 `source_path:line`、逐字 quote、formula 与 threshold_proposals 的 findings；独立核验员重开文件行核对。共 41 条 findings：35 confirmed、6 partially_confirmed、0 refuted、0 unreachable。6 条 partial 主要是：把「建议」写成「已规定」、把 `§10.5` 误记为 `§9.5`、把多行规则压缩成一句、以及把 `partial` 的 C3 限制归到错误的行。
 
-综合阶段把 findings 合并成 12 条阈值决策（T-01 到 T-12）。本文没有运行参考项目代码，也没有 ORSI pilot 数据；所有样本量都是规划算术，不是复现结果。
+综合阶段把 findings 合并成 12 条阈值决策（T-01 到 T-12）。本文没有运行参考项目代码，也没有 RSI pilot 数据；所有样本量都是规划算术，不是复现结果。
 
 ### 0.3 证据标签与读法
 
-`A` = 仓库/参考项目已有实现或明确文档；`P` = 论文/方法学公式；`D` = ORSI 设计判断；`G` = 缺口。`provisional` = 可先给临时值让流程运行，但必须带 owner 签署、有效期与复核触发；不得写成现行阈值。
+`A` = 仓库/参考项目已有实现或明确文档；`P` = 论文/方法学公式；`D` = RSI 设计判断；`G` = 缺口。`provisional` = 可先给临时值让流程运行，但必须带 owner 签署、有效期与复核触发；不得写成现行阈值。
 
 ### 0.4 边界
 
@@ -49,9 +49,9 @@ S1 的 schema 决策包已经把 anchor/contamination/judge/verification budget 
 
 ### 2.1 anchor
 
-**公式不是阈值。** 零事件单侧 95% 上界 `U(n)=1−0.05^(1/n)`，反解 `n_req(δ)=ceil(ln0.05/ln(1−δ))`：δ=10pp→29、5pp→59、20pp→14、15pp→19；双侧 95% 用 0.025，得 36/72/17/122。TOST 等效 `N=(z_{1−α}+z_{1−β/2})²σ_d²/δ²`，单侧非劣 `N=(z_{1−α}+z_{1−β})²σ_d²/δ²`；σ_d=0.5、δ=10pp、power=0.8 时 215/155，δ=5pp 时 857/619。这些是标准二项区间与样本量公式，不是 ORSI 实测（[决策证据](2026-11-13-res1-decision-evidence.md) §3.1/§3.3）。
+**公式不是阈值。** 零事件单侧 95% 上界 `U(n)=1−0.05^(1/n)`，反解 `n_req(δ)=ceil(ln0.05/ln(1−δ))`：δ=10pp→29、5pp→59、20pp→14、15pp→19；双侧 95% 用 0.025，得 36/72/17/122。TOST 等效 `N=(z_{1−α}+z_{1−β/2})²σ_d²/δ²`，单侧非劣 `N=(z_{1−α}+z_{1−β})²σ_d²/δ²`；σ_d=0.5、δ=10pp、power=0.8 时 215/155，δ=5pp 时 857/619。这些是标准二项区间与样本量公式，不是 RSI 实测（[决策证据](2026-11-13-res1-decision-evidence.md) §3.1/§3.3）。
 
-**5/10 与 29/59 不能混。** 5 是「落在 anchor 集内的回归即触发拒绝」的 tripwire/覆盖下限；10 是「才报族级回归率」的描述边界；两者都是 RES-0 决策 2 的 `D` 待签候选，且与设计 §5.2 的 upper-bound 规则冲突。29/59 是 δ=10pp/5pp 代入公式的结果，不是推荐 anchor 数。`--res1-plan` 已把 C2 前件编码为 `anchor_n≥5 && anchor_n≥required_anchor`；5 条 + 10pp 明确封顶 C1/direction_only，不是 REJECT（[res1_plan.rs](../../packages/orsi-eval-demo/src/res1_plan.rs) 的 `anchor_supports_margin`）。
+**5/10 与 29/59 不能混。** 5 是「落在 anchor 集内的回归即触发拒绝」的 tripwire/覆盖下限；10 是「才报族级回归率」的描述边界；两者都是 RES-0 决策 2 的 `D` 待签候选，且与设计 §5.2 的 upper-bound 规则冲突。29/59 是 δ=10pp/5pp 代入公式的结果，不是推荐 anchor 数。`--res1-plan` 已把 C2 前件编码为 `anchor_n≥5 && anchor_n≥required_anchor`；5 条 + 10pp 明确封顶 C1/direction_only，不是 REJECT（[res1_plan.rs](../../crates/rsi-eval-demo/src/res1_plan.rs) 的 `anchor_supports_margin`）。
 
 **回归规则需要拆开。** 设计 §3.3 写「点估计或置信上界越过预注册非劣边界」即回归，上限矩阵直接给 REJECT；但 `point≤upper`，所以 point-or-upper 在小样本上等价于 upper-bound：0/5 + 10pp 会机械 REJECT，而 §5.2 对同一情形只判 C2 不成立、最高 C1。建议 REJECT 用 point-only（观测到的回归），C2 非劣措辞用 upper-bound（`upper≤δ`）；若 owner 选 point_or_upper，必须把 `point≤δ<upper` 从 REJECT 改判 C1/insufficient，否则 5 条 tripwire 在任何 δ<45.1% 下都自动 REJECT。
 
@@ -63,7 +63,7 @@ S1 的 schema 决策包已经把 anchor/contamination/judge/verification budget 
 
 **C2 probe 门槛。** 对每个声明的 `contamination_type` 分别做 detection probe，`S_LB=BetaInv(0.05;k,n_pos−k+1)`，全命中时 `S_LB=0.05^(1/n_pos)`；`FPR_UB=BetaInv(0.95;k+1,n_neg−k)`，全零命中时 `FPR_UB=1−0.05^(1/n_neg)`。C2 目标 `S_LB≥0.80 ∧ FPR_UB≤0.10`：14/14 给 80.74%，0/29 给 9.81%；更严可选 19/19–29/29；双侧 95% 需 17/17 + 0/36。按 type 分层，不得 pool。
 
-**C3 probe 门槛。** 同公式，目标 `S_LB≥0.90 ∧ FPR_UB≤0.05`；全命中反解 29/29 + 0/59；双侧 36/72。C3 另需每个 sealed run 的 access log/allowlist、canary negative 与独立 operator；self_attested 只能作内部泄漏检查，对外 C3 必须第三方或外部评审。单用户 ORSI 的对外 C3 很可能默认不可达，这一点必须写进证书。
+**C3 probe 门槛。** 同公式，目标 `S_LB≥0.90 ∧ FPR_UB≤0.05`；全命中反解 29/29 + 0/59；双侧 36/72。C3 另需每个 sealed run 的 access log/allowlist、canary negative 与独立 operator；self_attested 只能作内部泄漏检查，对外 C3 必须第三方或外部评审。单用户 RSI 的对外 C3 很可能默认不可达，这一点必须写进证书。
 
 **status 与 cap。** `confirmed`（terminal hit 或 gold 被用）→ REJECT 主端点；`suspected`（非 terminal hit/答案泄漏）或 `unknown` → C1/direction_only；`no_evidence_detected` 只有在每个 declared type 都有已校准 detection probe 的 no_hit 时才允许；缺 receipt 默认 `unknown`；`clean` 永久拒绝。process probe 只报 coverage，不能支撑 `no_evidence_detected`。
 
@@ -94,7 +94,7 @@ S1 的 schema 决策包已经把 anchor/contamination/judge/verification budget 
 - **anchor 家族未裁决**：5/10 是 `D` 待签；29/59 是 δ 选定后的公式结果；§3.3 的 point-or-upper 与 §5.2 的 upper-bound 在 0/5+10pp 上给出 REJECT vs C1 的不同结果。owner 必须先选 A/B/C，并同批统一 §3.3/§5.2/§10.5。
 - **没有 anchor 实测数据**：5 条的检出率 `a/N` 与误拒率 `1−(1−q)^5` 都是假设；q=5%/10%/20% 时误拒约 22.6%/41.0%/67.2%。5 条是高误拒的安全闸门，不是非劣证明。
 - **二值 anchor 的 TOST 无闭式解**：连续端点的 215/155 不能借给二值；若用 exact McNemar，约 20 个 discordant 才有约 80% 条件 power，且无条件 power 还缺 discordance rate。
-- **污染没有外部 probe sensitivity/FPR 标准**：14/14+0/29、29/29+0/59 是 ORSI 设计判断；known-positive/negative fixture 集、分析单位（task/sample/token）、status scope 与 confirmed 的 REJECT 范围都未签。
+- **污染没有外部 probe sensitivity/FPR 标准**：14/14+0/29、29/29+0/59 是 RSI 设计判断；known-positive/negative fixture 集、分析单位（task/sample/token）、status scope 与 confirmed 的 REJECT 范围都未签。
 - **judge 没有 pilot**：human-human κ、FAR/FRR、same_source 偏差、ABSTAIN 保守界都未测；100 对是否改为 118、gate 是否永久关闭未签。
 - **verification floor 没有实体表**：列集合、单位、provided 语义、未签单元格的 fail-closed 都未冻结；`res1-check` 仍未建模 verification_budget/impact_radius。
 - **当前 `valid=true` 不等于 C2/C3**：anchor 回归、contamination、judge authority、verification budget 都还没有进 checker；本包只是阈值输入，不是实现。
@@ -126,5 +126,5 @@ S1 的 schema 决策包已经把 anchor/contamination/judge/verification budget 
 - [RES-1 P0 协议](2026-11-13-res1-p0-protocol.md)
 - [RES-1 决策证据](2026-11-13-res1-decision-evidence.md)
 - [RES-1 剩余决策证据](2026-11-13-res1-open-decisions-evidence.md)
-- [ORSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)
+- [RSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)
 - [res1-check 检查器笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)

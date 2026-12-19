@@ -6,7 +6,7 @@ Updated: 2026-11-01
 
 一句话说明：记录 2026-11-01 取得的前文全文的采集事实、它与图解文章的来源关系、原文关键摘录、文章主张与公开原型的 15 项分歧、原型与 DSH 的能力矩阵、实验数字复算，以及第一轮 survey 的逐条复核状态；本文是证据，不是决策。
 
-本文用「准入研判」指原型代码中的 Eval（含准入闸与模型研判），用「准入闸」指其 Gate；ORSI 的 Eval 是资产质量评测，Gate 是变更审批，两者不是同一体系。
+本文用「准入研判」指原型代码中的 Eval（含准入闸与模型研判），用「准入闸」指其 Gate；RSI 的 Eval 是资产质量评测，Gate 是变更审批，两者不是同一体系。
 
 ## 采集内容
 
@@ -16,7 +16,7 @@ Updated: 2026-11-01
 | B 图解文章《动态图解：DeepSeek 的 Super-agent 架构》 | 赛博禅心，2026-10-31 20:48 北京，页面标注修改于 2026-10-31，<https://mp.weixin.qq.com/s/lcIkBMOKHSvkRYELgkduMg>。本地转录为单行转义文本，解码后约 20.6 KB。它是前文的二次解读，不是独立来源。 |
 | C 知乎三篇回答 | 问题《如何评价Deepseek Harness发布的super-agent构想？》，<https://www.zhihu.com/question/2099984457524572950/answer/2100203710353781466>。回答 1 酱紫君，回答 2 某科学的仙人仉，回答 3 匿名用户。 |
 | D 公开原型 `dsh-superagent-prototype` | commit `6337fc823ce20251c8de8085948165c81aaa701e`，MIT，2026-10-31 20:05:39 +0800，<https://github.com/deepseek-ai/dsh-superagent-prototype>。README 自述 research prototype、非官方产品、发布版经过改编、与内部版本及文章不完全一致、部分设计只是未来方向。 |
-| E DSH 宿主参考实现 | 0.2.1-rc.5，`参考项目/deepseek-harness-0.2.1-rc.5`，只读核对宿主能力。 |
+| E DSH 宿主参考实现 | 0.2.1-rc.5，`references/deepseek-harness-0.2.1-rc.5`，只读核对宿主能力。 |
 | F 第一轮 survey | [DeepSeek Super-agent 架构与原型调研](2026-11-01-deepseek-super-agent-architecture.md)。仅对账作者阅读；独立重推 agent 被明确要求不读。 |
 
 ### 来源关系
@@ -27,7 +27,7 @@ Updated: 2026-11-01
 
 ### 分发边界
 
-前文、图解与知乎全文留在本地临时目录，不随 ORSI 仓库分发。本文只保留小节名、稳定行号与每条 1 到 3 句短引；复现需回到 URL 或本地转录。
+前文、图解与知乎全文留在本地临时目录，不随 RSI 仓库分发。本文只保留小节名、稳定行号与每条 1 到 3 句短引；复现需回到 URL 或本地转录。
 
 ## 采集方式
 
@@ -66,7 +66,7 @@ Updated: 2026-11-01
 
 ## 文章与公开原型的分歧
 
-| 编号 | 文章主张 | 原型实现 | 性质 | 证据 | 对 ORSI 的含义 |
+| 编号 | 文章主张 | 原型实现 | 性质 | 证据 | 对 RSI 的含义 |
 |---|---|---|---|---|---|
 | D1 Router 工具面 | Router 不执行具体任务，甚至可以不配 Bash（前文:53）。 | 主 Session 有 14 个应用工具与 7 个 DSH 宿主工具，`tools.restrict` 保留 `skill`、`bash`、`read`、`read_image`、`job_output`、`job_list`、`job_kill`；去掉 write、web、subagent 等；`noWait` 只拒绝 `sleep`、超过 30 秒的 shell 与超过 5 秒的 job wait。不读代码是提示词规则，不是工具限制。 | adaptation | `src/app/sessions.ts:262-264`、`cordis.patch.yml` 的 router preset、`docs/007-architecture.md:507` | Router 的「轻」不靠删 Bash；候选是按 Session 与 Step 声明能力集，并在策略层与 TraceEvent 中执行与记录。 |
 | D2 Worker 对外交互 | Worker 不直接与人类交互，由 Router 统一回复（前文:70）。 | `orchestrator_ack` 直接以 acknowledgement 回复源会话；answer、result、attention 仍经主 Session；GitHub skill 指示 worker 用 `gh` 回复 review thread。未找到 lark-cli 直接发消息的实现证据。 | contradiction | `src/app/tools/executor.ts:28-39`、`src/core/replies.ts:55-91`、`skills/dsh-superagent-github/SKILL.md:12`、`prompts/worker.md:6` | 外部副作用需要统一出口、幂等键与回执；worker 直接产生的动作必须进 TraceEvent。 |
@@ -74,11 +74,11 @@ Updated: 2026-11-01
 | D4 上下文预算 | Inline 与 Spill 统一管理各类对象，按局部性逐步内联，超限保留续读入口（前文:111-117）。 | 按对象字符常量：评估窗口 Trigger 4000、近邻 1200、其他窗口消息 400、stub 50；assignment 1500、Input Trigger 600；文本页 4000/8000、列表 20/50；依赖宿主 compaction 与 tool-result-pruner；无统一 token 预算。 | adaptation | `src/app/assessment.ts:37`、`src/executor/dsh.ts:112-128`、`src/app/resources.ts:87-92`、`src/app/tools/tool.ts:29-31` | v1 §5.3 已规定 Context Engine 负责预算、来源与可裁剪性；原型把常量散落在工具里，可作实现参照，不是新缺口。 |
 | D5 链式召回 | 对象赋唯一 ID，注入下一跳 ID，模型沿引用图逐跳展开（前文:119-125）。 | 资源页内联对象 id 与 `read`/`next_offset` 指针，Session 可从一个对象走到下一个；没有跳数上限、停止判据、命中率或精度指标。 | omission | `src/app/resources.ts:24-55`、`src/app/cards.ts:9-15`、`docs/007-architecture.md:482-484,575` | 引用图与 ID 已存在；缺的是召回策略与可评测的精度，不能只测延迟。 |
 | D6 Watchdog | 主系统外独立 Watchdog Session，定时驱动，判断 Worker 实质进展与偏航，并可在线修改规则（前文:179-187）。 | 未找到 Agent 级 Watchdog；HealthBoard 与 RetryHealth 是健康展示，effect 重试只重试队列，hourly check 是外部定时任务、可重启并修复；三者都不判断 worker 进展或偏航。全仓 `watchdog` 命中只在传输、遥测与配置的 idle 或 processor watchdog。 | omission | `src/infra/health.ts:15-35`、`src/app/effects.ts:130-159`、`docs/006-deployment.md:133-141`、全仓检索 | 进程内健康检查无法发现自身死亡；heartbeat 与 out-of-process supervisor 属于 runtime 面，模型巡查更像 RSI 任务。 |
-| D7 计算状态环境分离 | 计算上云、状态入库、执行环境留原地、端侧轻量 daemon、BYOM（前文:160-176）。 | 单机单进程：stateDir 进程锁、本地 SQLite WAL、work 目录、tmux 常驻；未找到云端、daemon 或 BYOM 的实现证据。DSH 的 SSH 是反方向：Harness、模型传输与会话存储留在本地，远端机器只提供文件与进程。 | omission | `src/app/runtime.ts:91-104`、`src/app/store.ts:64`、`docs/006-deployment.md:107`、`参考项目/deepseek-harness-0.2.1-rc.5/packages/ssh/ssh/README.md:28,95` | Workspace 已是 v1 §3 对象；ExecutionEnvironment 是候选新增。环境保真与凭据隔离是难点，比把 loop 搬到云上更难。 |
+| D7 计算状态环境分离 | 计算上云、状态入库、执行环境留原地、端侧轻量 daemon、BYOM（前文:160-176）。 | 单机单进程：stateDir 进程锁、本地 SQLite WAL、work 目录、tmux 常驻；未找到云端、daemon 或 BYOM 的实现证据。DSH 的 SSH 是反方向：Harness、模型传输与会话存储留在本地，远端机器只提供文件与进程。 | omission | `src/app/runtime.ts:91-104`、`src/app/store.ts:64`、`docs/006-deployment.md:107`、`references/deepseek-harness-0.2.1-rc.5/packages/ssh/ssh/README.md:28,95` | Workspace 已是 v1 §3 对象；ExecutionEnvironment 是候选新增。环境保真与凭据隔离是难点，比把 loop 搬到云上更难。 |
 | D8 角色模型 | Router 可用较轻量模型，Worker 通常配最强模型（前文:55,68）。 | `eval.model` 与 `executor.model` 都可配置，默认 null，默认都继承同一 DSH profile 模型；只在新建 Session 且无选择时注入。 | partial 与 adaptation | `src/policy.ts:83-97`、`src/app/role-models.ts:15-20`、`docs/006-deployment.md:26`、`docs/003-execution.md:143` | 角色模型是经验策略；候选是做成可配置、可评测的 Model Gateway 角色策略，不写死默认。 |
 | D9 受理链 | 过滤只有两级：程序 Fast Path 与 LLM Slow Path（前文:86-89）。 | 受理形式化为长链：Source scope、admission table、Eval（gate 加 assessment）、Decision、Mandate、Ticket、Assignment、Outbox receipt；Policy version 覆盖规则、accept mode 与 Source 策略。 | extension | `src/policy.ts:116-118,191-240`、`docs/001-domain.md:33-37`、`docs/002-authorization.md:20,56-75,107-141` | 过滤通过不等于授权。v1 §3 已有 12 个对象；Grant/Mandate、Subscription、Delivery/Ownership、policy_version 是候选新增，需架构评审，不是 v1 的既定缺口。 |
 | D10 订阅与所有权 | Thread 与 Worker 多对多订阅；后续事件程序直通；所有跨任务信息在 Router 汇总（前文:53,99-105）。 | 订阅是 Ticket 与 Thread 的关系；Intake 按 Thread subscriptions 扇出到 Ticket，明确不授予新权限；只有无人拥有的 Trigger 进 Eval；人员 follow-up 到达 Ticket 后由该 Ticket 的 Executor 决定，主 Session 只能 stop；三个出口是 handback、工单结束或停止时 letGo、面板 Evaluate again；bot 消息不因被订阅而跳过 Eval，仍独立进入。 | adaptation 与 extension | `docs/001-domain.md:37`、`src/core/intake.ts:34-58`、`src/core/tickets.ts:288-308`、`docs/002-authorization.md:19-32,44`、`docs/007-architecture.md:109` | 所有权比路由更难；候选是显式的 Input、Delivery、Ownership 状态机，区分上下文投递与权限。 |
-| D11 异步 ReAct | 耗时工具改为异步 `start()` 与 `stop()`，后台完成作为新事件投递（前文:144-148）。 | 未找到名为 `start`/`stop` 的应用工具；依赖 DSH job：worker 与 router preset 的前台 shell 5 秒转后台；`job_output`、`job_list`、`job_kill` 由宿主提供。 | adaptation | `cordis.patch.yml:38-74,168-172`、`src/app/sessions.ts:61-62`、`docs/003-execution.md:31-39`、DSH `packages/jobs/tool-jobs/src/index.ts` | 全双工是宿主能力；ORSI 在 Step 边界定义 steering 与 async 语义是候选，待评审，不能假定宿主一致。 |
+| D11 异步 ReAct | 耗时工具改为异步 `start()` 与 `stop()`，后台完成作为新事件投递（前文:144-148）。 | 未找到名为 `start`/`stop` 的应用工具；依赖 DSH job：worker 与 router preset 的前台 shell 5 秒转后台；`job_output`、`job_list`、`job_kill` 由宿主提供。 | adaptation | `cordis.patch.yml:38-74,168-172`、`src/app/sessions.ts:61-62`、`docs/003-execution.md:31-39`、DSH `packages/jobs/tool-jobs/src/index.ts` | 全双工是宿主能力；RSI 在 Step 边界定义 steering 与 async 语义是候选，待评审，不能假定宿主一致。 |
 | D12 投机执行 | 结果未定时按环境信号在后台提前尝试，有价值交付、无价值丢弃（前文:127-133）。 | 只有先研判后接单：observe 记录 would-accept，auto 可自动接单，dropped 报告静默收尾；未找到在被请求前先做后台工作的实现证据。 | omission | `src/policy.ts:55-57`、`docs/002-authorization.md:91-101`、`docs/003-execution.md:95` | 投机 Step 需要独立预算、lease、cancel 与 artifact provenance；被丢弃的后台工作必须计价并纳入评测。 |
 | D13 100 词 | IM 单次回复不超过 100 词（前文:156）。 | `IM_WORDS=100`；AcknowledgementSchema 对所有信道的 ack 强制；Feishu reply 在 Outbox 与 channel 两处强制；GitHub 普通评论不受限；中文按 `Intl.Segmenter` 的 word 计数。 | adaptation | `src/infra/text.ts:1-16`、`src/app/tools/tool.ts:16-17`、`src/app/outbox.ts:29`、`src/sources/feishu-channel.ts:22` | 输出策略应按 Channel 与消息类型声明；回复长度合规是可评测指标。 |
 | D14 策略即数据 | 语义层由 LLM 按提示词策略判断，提示词是自然语言扩展点（前文:89）。 | 语义层结构化：enabled rules、每条 rule 的 instruction、assessment schema、accept mode；Policy section 由 settings 生成；Policy version 覆盖 rules 与 mode。 | extension | `src/policy.ts:40-61,116-118`、`src/app/assessment.ts:21-34`、`docs/002-authorization.md:91-101`、`docs/004-prompts.md:36,59` | policy 应是版本化数据；rule 与 policy 变更应走资产评测与门禁（候选）。 |
@@ -100,7 +100,7 @@ Updated: 2026-11-01
 | 计算与状态分离 | §5.1（前文:162-164） | 未找到实现证据：单机单进程 SQLite | 部分：append-only Session 日志与本地持久化后端 | 只有持久化 seam，无云端无状态计算 |
 | 执行环境分离与 BYOM | §5.2（前文:166-177） | 未找到实现证据；work 目录在本机 | 反方向：SSH 让 Harness 留在本地、文件与进程去远端；无自动 provisioning、reconnect 或 replay | 不是端侧 daemon 的同构实现 |
 | Watchdog | §6（前文:179-187） | 未找到 Agent 级实现；HealthBoard、RetryHealth 与 hourly check 不等于 Watchdog | 未找到 Agent 级实现；只有 schedule 定时提醒与 guard 重复提醒 | 两仓均未找到实现证据 |
-| 长程记忆 | §8.1 开放问题（前文:224-226） | 未找到实现证据；`memory.ts` 是测试用内存仓储 | 未找到内建实现；扩展手册把 Memory 列为 section provider 加 tool 的自建组合（`参考项目/deepseek-harness-0.2.1-rc.5/docs/cookbook/extension-cookbook.md:126`） | 未来方向 |
+| 长程记忆 | §8.1 开放问题（前文:224-226） | 未找到实现证据；`memory.ts` 是测试用内存仓储 | 未找到内建实现；扩展手册把 Memory 列为 section provider 加 tool 的自建组合（`references/deepseek-harness-0.2.1-rc.5/docs/cookbook/extension-cookbook.md:126`） | 未来方向 |
 | Session 持久化与崩溃恢复 | §5.1（前文:162-164） | 已实现（本地）：SQLite WAL 加 resume 中断 Assignment | 已实现（本地）：append-only 日志、单写者、崩溃重建 interrupted turn | 持久化已实现，云端分离未实现 |
 | 调度优先级、抢占与预算 | 未直接主张；只讲 Router 批处理与直通 | 部分：maxWorkers 默认 3，人消息可用额外 1 个 slot；launch FIFO；无优先级与抢占；未找到任务级 token 或费用预算 | 部分：每 owner 最多 10 个 job，满额失败；agent loop 有 maxParallelToolCalls 与 cancel/steer；无内建 turn budget | 两侧都只有局部并发控制 |
 | 权限、审批与 sandbox | §8.4 提出风险，未给权限模型 | 部分：allowlist、admission、Mandate、revalidation；但两个 preset 以 danger-full-access 与 operator OS 用户运行 | 部分：sandbox 约束文件效果，allow/deny/ask 审批 | 授权逻辑可参照，执行隔离不足 |
@@ -161,7 +161,7 @@ Updated: 2026-11-01
 | 10 | 恢复是进程级重启加提示词 | confirmed | 未 settled 的运行中 Assignment 重启并注入 recovery note；已 settled 保留 Session。 |
 | 11 | 授权单位是文本 Mandate | confirmed | scope 可经 ticket 读取；explicit assignment 不含 scope 与 intent_evidence。 |
 | 12 | 注意力治理是三道代码闸加提示词 | corrected | 准入分强度与 accept mode；Decision 代码含 legacy reopen；100 词范围精确到 ack 与 Feishu；全双工由宿主 job 代偿；异步默认状态可能是版本或口径差异，未定。 |
-| 13 | 原型 Eval 与 Gate 和 ORSI 同名不同义 | confirmed | 跨文档引用必须加「准入研判/准入闸」或 Admission/Assess 限定。 |
+| 13 | 原型 Eval 与 Gate 和 RSI 同名不同义 | confirmed | 跨文档引用必须加「准入研判/准入闸」或 Admission/Assess 限定。 |
 
 ## 未覆盖代码面
 
@@ -180,11 +180,11 @@ Updated: 2026-11-01
 - 效应量修正：对优先委派臂 p50 约快一成、p95 约低四成六、token 约 2.15 倍；对中性臂 p50 约快四成、token 约 3.84 倍。7.2 的 6.4 到 1.6 秒与其自身数据不一致，40 条每分钟约 93% 利用率。
 - 五个模块不在同一抽象层：第 2 至 4 节是 runtime 结构，第 5 节是部署属性，第 6 节是运维控制回路；公开原型只实现前三类中的一部分，仍能作为产品运行。
 - 来源判定：图解文章是二次解读，重叠数字是同源转述一致，不是独立复核；前文是原始措辞来源，但仍是 article-only。
-- ORSI 映射修正：v1 §3 已有 12 个对象；Grant/Mandate、Subscription、Delivery/Ownership、policy_version、ExecutionEnvironment 是候选新增，需架构评审；Context Engine 已在 v1 §5.3，原型的字符常量是参照不是缺口；RSI 的可版本化资产面包含 prompt 与 skills，但没有 EvalContract、Proposal ledger、Gate 与 Rollback。
+- RSI 映射修正：v1 §3 已有 12 个对象；Grant/Mandate、Subscription、Delivery/Ownership、policy_version、ExecutionEnvironment 是候选新增，需架构评审；Context Engine 已在 v1 §5.3，原型的字符常量是参照不是缺口；RSI 的可版本化资产面包含 prompt 与 skills，但没有 EvalContract、Proposal ledger、Gate 与 Rollback。
 
 ## 适用边界
 
-- 本文是证据与复核文档，不是决策文档；对 ORSI 的含义均为候选参照，不构成已定选择。
+- 本文是证据与复核文档，不是决策文档；对 RSI 的含义均为候选参照，不构成已定选择。
 - 前文、图解与知乎是 article-only 与 practitioner 材料；前文数字只说明作者报告了什么，图解数字是二手转述，不升级为事实。
 - 前文 URL、作者与编辑时间来自 2026-11-01 的页面读取；全文不随仓库分发，本文只保留短引与行号。
 - 图解发布于 2026-10-31 20:48、修改于 2026-10-31；前文编辑于 2026-11-01 10:43；「前文独有」与「图解独有」只对当前文本成立。

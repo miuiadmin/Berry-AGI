@@ -1,22 +1,22 @@
-# 行业评测集组合评测：56 条目录的可用性、风险与 ORSI 接入顺序
+# 行业评测集组合评测：56 条目录的可用性、风险与 RSI 接入顺序
 
 Type: survey
 Status: current
 Updated: 2026-11-12
 
-一句话说明：对 [56 条数据集目录](../../packages/orsi-eval-demo/datasets/catalog.json) 做 7 轴评分与本地数据探测；23 条 direct 已全部下载并逐文件哈希核验，当前 Rust demo 可直接消费 BFCL v3 simple（builtin）以及 direct 中的 multiple/live-simple/parallel（`--tool-suite --bfcl-category`），其余条目要么需要 parquet/verifier adapter，要么需要 Docker/VM/模型等 runtime，本轮没有候选模型，因此不产出模型跑分。
+一句话说明：对 [56 条数据集目录](../../crates/rsi-eval-demo/datasets/catalog.json) 做 7 轴评分与本地数据探测；23 条 direct 已全部下载并逐文件哈希核验，当前 Rust demo 可直接消费 BFCL v3 simple（builtin）以及 direct 中的 multiple/live-simple/parallel（`--tool-suite --bfcl-category`），其余条目要么需要 parquet/verifier adapter，要么需要 Docker/VM/模型等 runtime，本轮没有候选模型，因此不产出模型跑分。
 
 ## 1. 结论
 
 目录共 56 条，评分分布为 A 档 14 条、B 档 20 条、C 档 18 条、D 档 4 条；A/B 档共 34 条，逐条说明见 §4，完整 56 行见 §3。
 
-当前真正可由 Rust tool suite 消费的是 BFCL v3 simple（`builtin`，不在 23 条 direct 内）以及 direct 中的 multiple、live-simple 与 parallel：`--tool-suite --bfcl-category simple|multiple|live-simple|parallel` 已接通，multiple 按官方 one-expected-call 选择语义做 `matching_scope=expected_function_only`（只匹配 `possible_answer` 精确命名的期望函数，distractor 不参与），live-simple 结构与 simple 相同但文件名/pin 不同且不是 sealed，parallel 按官方 `parallel_function_checker_no_order` 的 candidate-count equality 与 possible-answer-order greedy 语义做 `matching_scope=parallel_no_order_greedy`（BFCL v3 数据每题 2-8 个 expected calls，loader 按该数据不变量拒绝越界；不是最大二分匹配，仍是 derived 实现）。simple 数据已存在于仓外 `/tmp/orsi-bfcl-v3-simple`（既有 `--fetch-bfcl` 产物），本次复核了 `SHA256SUMS` 与固定 revision，并在本机跑通 30 条抽样，baseline 0/30、candidate 1/30、gain 1、C1/ACCEPT；multiple（200 题）、live-simple（258 题）与 parallel（200 题）也已用同一命令、空 predictions 抽样 30 条验证 loader/pin/C0，parallel 的 expected-call predictions 抽样 30 条为 30/30、C1/ACCEPT。这些是单轮 tool-call harness smoke，不是 BFCL 榜单分数，也不是 Agent 能力或 RSI 证据。
+当前真正可由 Rust tool suite 消费的是 BFCL v3 simple（`builtin`，不在 23 条 direct 内）以及 direct 中的 multiple、live-simple 与 parallel：`--tool-suite --bfcl-category simple|multiple|live-simple|parallel` 已接通，multiple 按官方 one-expected-call 选择语义做 `matching_scope=expected_function_only`（只匹配 `possible_answer` 精确命名的期望函数，distractor 不参与），live-simple 结构与 simple 相同但文件名/pin 不同且不是 sealed，parallel 按官方 `parallel_function_checker_no_order` 的 candidate-count equality 与 possible-answer-order greedy 语义做 `matching_scope=parallel_no_order_greedy`（BFCL v3 数据每题 2-8 个 expected calls，loader 按该数据不变量拒绝越界；不是最大二分匹配，仍是 derived 实现）。simple 数据已存在于仓外 `/tmp/rsi-bfcl-v3-simple`（既有 `--fetch-bfcl` 产物），本次复核了 `SHA256SUMS` 与固定 revision，并在本机跑通 30 条抽样，baseline 0/30、candidate 1/30、gain 1、C1/ACCEPT；multiple（200 题）、live-simple（258 题）与 parallel（200 题）也已用同一命令、空 predictions 抽样 30 条验证 loader/pin/C0，parallel 的 expected-call predictions 抽样 30 条为 30/30、C1/ACCEPT。这些是单轮 tool-call harness smoke，不是 BFCL 榜单分数，也不是 Agent 能力或 RSI 证据。
 
-数据获取是完整的：23 条 direct 全部落到仓外 `/Users/80417957/Documents/datasets/orsi-eval`，69 个文件、37,974,570 字节，逐文件 SHA-256 与 catalog pin 一致，`--verify-datasets` 报告 23 条全部 `ok`、0 missing、0 mismatch、0 unpinned、0 manifest warning。但“可下载”不等于“可运行/可评分/可再分发”：12 条 direct 是 parquet 条目，当前 Rust 侧没有 parquet 解码器；JSONL/CSV 条目也没有对应的 suite；gated、docker、git、blocked 共 32 条没有下载。
+数据获取是完整的：23 条 direct 全部落到仓外 `/Users/80417957/Documents/datasets/rsi-eval`，69 个文件、37,974,570 字节，逐文件 SHA-256 与 catalog pin 一致，`--verify-datasets` 报告 23 条全部 `ok`、0 missing、0 mismatch、0 unpinned、0 manifest warning。但“可下载”不等于“可运行/可评分/可再分发”：12 条 direct 是 parquet 条目，当前 Rust 侧没有 parquet 解码器；JSONL/CSV 条目也没有对应的 suite；gated、docker、git、blocked 共 32 条没有下载。
 
 评测执行高度依赖 adapter/runtime：parquet reader 是解锁 12 条 direct 的第一道门；exact/choice verifier 和 code sandbox 是第二道门；BFCL simple/multiple/live-simple/parallel 已接入 `--tool-suite --bfcl-category`（multiple 按官方 one-expected-call 选择语义，parallel 按官方 no-order greedy 语义）；SWE-bench、Terminal-Bench、OSWorld、WebArena 等需要 Docker/VM/浏览器；GAIA、HLE、GPQA、AppWorld、WorkArena 等需要 gated 访问或外部服务。
 
-本轮没有候选模型，也没有调用任何模型或 API key/cookie，因此不产出模型跑分；下面的分数只评价“数据集组合的质量与 ORSI 当前可消费性”，不是模型能力排名。
+本轮没有候选模型，也没有调用任何模型或 API key/cookie，因此不产出模型跑分；下面的分数只评价“数据集组合的质量与 RSI 当前可消费性”，不是模型能力排名。
 
 当前真实数据 claim 仍为 C1。`--run-all` 中 real 与 shared 是 C1，toy、isolated、selection 的 C3 都来自 synthetic fixture 的 mechanism demo；tool 行在未提供数据时是 `NOT_RUN`。不能把 BFCL simple 的通过率写成 Agent 评测、C2/C3 或 sealed 证据。
 
@@ -32,11 +32,11 @@ Updated: 2026-11-12
 - license：3 = 明确宽松（MIT/Apache-2.0/CC-BY/CC0）且数据条款清楚；2 = 宽松但上游/镜像/逐题许可需确认；1 = 非商用/SA/裸 cc/other/缺 license；0 = 不明或禁止本地评测。
 - contamination：3 = 私有/时间切分/明确 sealed；2 = 公开但非饱和、有版本窗口；1 = 长期公开、饱和或 gold 全公开；0 = 不明或已泄漏。
 - adoption：3 = 前沿模型卡/官方 leaderboard 广泛使用；2 = 常见论文/产品使用；1 = 小众/单一论文；0 = 无采用证据。
-- orsi_fit：3 = 当前 Rust demo 可直接消费；2 = 小 adapter/parser 可接；1 = 需要 Docker/VM/模型/大工程；0 = 不适合 ORSI 或与目标无关。
+- rsi_fit：3 = 当前 Rust demo 可直接消费；2 = 小 adapter/parser 可接；1 = 需要 Docker/VM/模型/大工程；0 = 不适合 RSI 或与目标无关。
 
 证据来源只有四类：catalog 字段（acquisition/license/gated/verifier/offline/adoption）、本轮本地实测（哈希、JSONL/CSV 解析、HF datasets-server 的 parquet 行数/字段采样）、官方 URL 与既有调研（[行业评测集目录与调研](2026-11-11-industry-eval-datasets.md)、[Agent 评测数据集调研](2026-11-10-agent-eval-datasets.md)、[RSI 评测数据集现状](2026-11-08-rsi-eval-datasets.md)、[验证器与 Judge 有效性](2026-11-06-verifier-judge-validity.md)）。未核实的内容写进本节的 gap 小节，不用推测补齐。
 
-局限必须明确：评分含判断，不是客观 benchmark；同一数据集换一种接入方式，verifier/offline/orsi_fit 都可能变。parquet 未在本地解码；行数来自 HF datasets-server 的 `/size`，字段名来自 `/rows` 的有限采样，因此 parquet 条目的重复 id、答案字段与字段内容没有核验。许可只按 catalog/HF card/既有调研登记，不是法律意见。adoption 与 contamination 没有逐条重查 leaderboard 与训练截止时间。verifier 分数描述“官方 verifier 的确定性程度”，不是本机复现结果。哈希核验只证明本地字节与 catalog pin 一致，不是上游 attestation，也不证明许可、无污染或 verifier 等价。
+局限必须明确：评分含判断，不是客观 benchmark；同一数据集换一种接入方式，verifier/offline/rsi_fit 都可能变。parquet 未在本地解码；行数来自 HF datasets-server 的 `/size`，字段名来自 `/rows` 的有限采样，因此 parquet 条目的重复 id、答案字段与字段内容没有核验。许可只按 catalog/HF card/既有调研登记，不是法律意见。adoption 与 contamination 没有逐条重查 leaderboard 与训练截止时间。verifier 分数描述“官方 verifier 的确定性程度”，不是本机复现结果。哈希核验只证明本地字节与 catalog pin 一致，不是上游 attestation，也不证明许可、无污染或 verifier 等价。
 
 ### 未核实项（gap）
 
@@ -50,7 +50,7 @@ Updated: 2026-11-12
 
 ## 3. 56 条总表
 
-| id | name | category | acquisition | integrity | verifier | offline | license | contamination | adoption | orsi_fit | total | tier | 关键理由 |
+| id | name | category | acquisition | integrity | verifier | offline | license | contamination | adoption | rsi_fit | total | tier | 关键理由 |
 |---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
 | `humaneval` | HumanEval | coding | direct | 3 | 3 | 2 | 3 | 1 | 3 | 2 | 17 | A | 函数级代码生成的最小规范集；单测 verifier 确定性高，MIT 清楚；parquet 需转 JSONL，执行需本地 Python sandbox，长期公开污染风险高。 |
 | `mbpp-sanitized` | MBPP sanitized test | coding | direct | 3 | 3 | 2 | 3 | 1 | 3 | 2 | 17 | A | MBPP sanitized 单测基线；verifier 与 CC-BY-4.0 清楚；题型与 HumanEval 同族且更旧，parquet 仍需转换，当前 Rust 无 parser。 |
@@ -91,7 +91,7 @@ Updated: 2026-11-12
 | `theagentcompany` | TheAgentCompany | general-agent | docker | 1 | 2 | 1 | 3 | 1 | 2 | 1 | 11 | C | 部分分 checkpoint + LLM judge 混合，MIT 且 ICLR 2025 采用；30GB 镜像与完整 intranet 栈，evaluator 密钥公开。 |
 | `androidworld` | AndroidWorld | agentic-mobile | docker | 1 | 3 | 1 | 3 | 2 | 2 | 1 | 13 | B | 设备状态检查是确定性 verifier，动态任务降低记忆风险；需 Android 模拟器，当前无法本地跑。 |
 | `windowsagentarena` | Windows Agent Arena | agentic-desktop | docker | 1 | 3 | 1 | 3 | 2 | 2 | 1 | 13 | B | Windows VM 内任务检查确定性好、MIT；依赖 Windows VM/Azure，macOS 本地与 Rust demo 都不具备条件。 |
-| `appworld` | AppWorld | general-agent | gated | 1 | 3 | 0 | 2 | 2 | 2 | 1 | 11 | C | state-based 单测与 collateral damage 是强 verifier，测试集有加密 bundle；gated key 与 Python 运行时使其不能直接进 ORSI。 |
+| `appworld` | AppWorld | general-agent | gated | 1 | 3 | 0 | 2 | 2 | 2 | 1 | 11 | C | state-based 单测与 collateral damage 是强 verifier，测试集有加密 bundle；gated key 与 Python 运行时使其不能直接进 RSI。 |
 | `workarena` | WorkArena | general-agent | gated | 1 | 3 | 0 | 2 | 2 | 2 | 1 | 11 | C | validate() 是程序化状态检查，但依赖 ServiceNow 与 gated HF instances，GitHub 许可口径有 NOASSERTION 争议。 |
 | `gaia` | GAIA | general-agent | gated | 1 | 2 | 0 | 1 | 2 | 3 | 1 | 10 | C | exact-answer 判分清晰、榜单与前沿 agent 采用广；gated + NOASSERTION、test answers 私有且任务需 web/模型。 |
 | `hle` | Humanity's Last Exam (HLE) | reasoning | gated | 1 | 1 | 0 | 2 | 2 | 3 | 1 | 10 | C | 专家题与 HLE 榜单采用广、MIT；官方 grader 是 LLM-as-judge、数据 gated，不能当本地确定性 verifier。 |
@@ -104,7 +104,7 @@ Updated: 2026-11-12
 | `toolbench` | ToolBench | tool-call | blocked | 0 | 1 | 0 | 2 | 1 | 2 | 1 | 7 | D | ToolEval/SoPR 依赖 GPT judge，数据获取还需 RapidAPI 在线后端，无法本地确定性复现。 |
 | `stabletoolbench` | StableToolBench | tool-call | blocked | 0 | 1 | 0 | 2 | 1 | 1 | 1 | 6 | D | 用缓存 API 响应替代在线后端，但判分仍是 GPT judge，缓存发布与 pin 未核实。 |
 | `rsigym` | RSIGym | rsi-harness | blocked | 1 | 2 | 0 | 1 | 0 | 1 | 1 | 6 | D | RSI 协议参考价值高，但 CC BY-NC 4.0 不可商用、final eval 复用开发任务、依赖 Tinker/E2B 与服务端 evaluator。 |
-| `mle-bench` | MLE-bench | rsi-harness | blocked | 1 | 2 | 1 | 2 | 1 | 3 | 1 | 11 | C | Kaggle grading + medal threshold 是确定性规则、MLE-bench 采用广；158 GB Low split、Kaggle 凭据与 GPU 使 ORSI 无法本地接。 |
+| `mle-bench` | MLE-bench | rsi-harness | blocked | 1 | 2 | 1 | 2 | 1 | 3 | 1 | 11 | C | Kaggle grading + medal threshold 是确定性规则、MLE-bench 采用广；158 GB Low split、Kaggle 凭据与 GPU 使 RSI 无法本地接。 |
 | `zebralogic` | ZebraLogic | reasoning | blocked | 1 | 2 | 2 | 1 | 1 | 1 | 2 | 10 | C | 纯数据 + solution match 易接、体积小，但 license 缺失、没有可定位上游仓库，公开 gold 不能当 held-out。 |
 | `repobench` | RepoBench | coding | blocked | 1 | 2 | 2 | 1 | 1 | 2 | 2 | 11 | C | 仓库级补全数据可用 EM/ES/CodeBLEU 离线算，但无执行 verifier、指标定义不一致，HF card 裸 cc。 |
 | `agentharm` | AgentHarm | safety | blocked | 1 | 1 | 0 | 1 | 1 | 1 | 1 | 6 | D | 安全行为评分依赖 judge 与 agent harness，HF card 只有 license: other 无文本，许可未清前不能本地评测。 |
@@ -213,18 +213,18 @@ parquet 的 gap 必须写清：本次没有在本地解码 parquet，行数与�
 
 JSONL/JSON 的格式坑：BFCL 的 `.json` 文件实际是 JSONL，按单文件 `json.load` 会报 `Extra data`；`apibench` 的 3 个 `_eval.json` 同样是 JSONL。`--tool-suite` 现在按 `--bfcl-category` 选择文件名：`simple` 用 `BFCL_v3_simple.json`，`multiple` 用 `BFCL_v3_multiple.json`，`live-simple` 用 `BFCL_v3_live_simple.json`，`parallel` 用 `BFCL_v3_parallel.json`；把 multiple 目录直接当 simple 传仍会因缺 `BFCL_v3_simple.json` 退出 1，但加 `--bfcl-category multiple` 即可读取。`ds-1000`、`apibench`、`musr` 没有顶层 id 字段，重复 id 检查不适用；`ds-1000` 的 id 可能在 `metadata` 内，`apibench` 用 `api_name`，`musr` 没有 id 列。
 
-## 6. ORSI 当前可消费性
+## 6. RSI 当前可消费性
 
 实际跑过的命令与结果：
 
 ```bash
-cargo run -p orsi-eval-demo --offline -- --list-datasets
-cargo run -p orsi-eval-demo --offline -- --verify-datasets --dataset-dir /Users/80417957/Documents/datasets/orsi-eval --json
-cargo run -p orsi-eval-demo --offline -- --run-all
-cargo run -p orsi-eval-demo --offline -- --tool-suite --bfcl-data /tmp/orsi-bfcl-v3-simple --predictions /tmp/orsi-bfcl-predictions.jsonl --sample 30 --seed 7
-cargo run -p orsi-eval-demo --offline -- --tool-suite --bfcl-data /Users/80417957/Documents/datasets/orsi-eval/bfcl-v3-multiple --bfcl-category multiple --predictions /tmp/orsi-bfcl-predictions-empty.jsonl --sample 30 --seed 7 --json
-cargo run -p orsi-eval-demo --offline -- --tool-suite --bfcl-data /Users/80417957/Documents/datasets/orsi-eval/bfcl-v3-live-simple --bfcl-category live-simple --predictions /tmp/orsi-bfcl-predictions-empty.jsonl --sample 30 --seed 7 --json
-cargo run -p orsi-eval-demo --offline -- --tool-suite --bfcl-data /Users/80417957/Documents/datasets/orsi-eval/bfcl-v3-parallel --bfcl-category parallel --predictions /tmp/orsi-bfcl-predictions-empty.jsonl --sample 30 --seed 7 --json
+cargo run -p rsi-eval-demo --offline -- --list-datasets
+cargo run -p rsi-eval-demo --offline -- --verify-datasets --dataset-dir /Users/80417957/Documents/datasets/rsi-eval --json
+cargo run -p rsi-eval-demo --offline -- --run-all
+cargo run -p rsi-eval-demo --offline -- --tool-suite --bfcl-data /tmp/rsi-bfcl-v3-simple --predictions /tmp/rsi-bfcl-predictions.jsonl --sample 30 --seed 7
+cargo run -p rsi-eval-demo --offline -- --tool-suite --bfcl-data /Users/80417957/Documents/datasets/rsi-eval/bfcl-v3-multiple --bfcl-category multiple --predictions /tmp/rsi-bfcl-predictions-empty.jsonl --sample 30 --seed 7 --json
+cargo run -p rsi-eval-demo --offline -- --tool-suite --bfcl-data /Users/80417957/Documents/datasets/rsi-eval/bfcl-v3-live-simple --bfcl-category live-simple --predictions /tmp/rsi-bfcl-predictions-empty.jsonl --sample 30 --seed 7 --json
+cargo run -p rsi-eval-demo --offline -- --tool-suite --bfcl-data /Users/80417957/Documents/datasets/rsi-eval/bfcl-v3-parallel --bfcl-category parallel --predictions /tmp/rsi-bfcl-predictions-empty.jsonl --sample 30 --seed 7 --json
 ```
 
 - `--list-datasets`：56 entries、23 fetchable direct、23 fully pinned、core 11 entries / 14,817,211 bytes。
@@ -268,7 +268,7 @@ cargo run -p orsi-eval-demo --offline -- --tool-suite --bfcl-data /Users/8041795
 
 ## 9. 来源
 
-- 目录与本地实测：[catalog.json](../../packages/orsi-eval-demo/datasets/catalog.json)；仓外数据 `/Users/80417957/Documents/datasets/orsi-eval`；`orsi-eval-demo` 的 `--list-datasets`、`--verify-datasets`、`--run-all`、`--tool-suite` 实跑结果。
+- 目录与本地实测：[catalog.json](../../crates/rsi-eval-demo/datasets/catalog.json)；仓外数据 `/Users/80417957/Documents/datasets/rsi-eval`；`rsi-eval-demo` 的 `--list-datasets`、`--verify-datasets`、`--run-all`、`--tool-suite` 实跑结果。
 - 既有调研：[行业评测集目录与调研](2026-11-11-industry-eval-datasets.md)、[Agent 评测数据集调研](2026-11-10-agent-eval-datasets.md)、[RSI 评测数据集现状](2026-11-08-rsi-eval-datasets.md)、[验证器与 Judge 有效性](2026-11-06-verifier-judge-validity.md)。
 - 标准与实现：[RES-0 RSI 评测标准 v0](../plans/2026-11-08-rsi-eval-standard-v0.md)、[评测集目录与获取命令](../notes/implemented/architecture/2026-11-11-dataset-catalog-fetch.md)、[评测集批量获取与校验命令](../notes/implemented/architecture/2026-11-12-dataset-fetch-all-verify.md)。
 - 官方 URL（只列本次实际引用的）：https://huggingface.co/datasets/openai/openai_humaneval、https://huggingface.co/datasets/google-research-datasets/mbpp、https://huggingface.co/datasets/bigcode/bigcodebench、https://huggingface.co/datasets/bigcode/humanevalpack、https://huggingface.co/datasets/cruxeval-org/cruxeval、https://huggingface.co/datasets/SciCode1/SciCode、https://huggingface.co/datasets/xlangai/DS-1000、https://huggingface.co/datasets/princeton-nlp/SWE-bench_Lite、https://huggingface.co/datasets/SWE-bench/SWE-bench_Verified、https://huggingface.co/datasets/gorilla-llm/Berkeley-Function-Calling-Leaderboard、https://gorilla.cs.berkeley.edu/leaderboard.html、https://huggingface.co/datasets/openai/gsm8k、https://huggingface.co/datasets/EleutherAI/hendrycks_math、https://huggingface.co/datasets/cais/mmlu、https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro、https://huggingface.co/datasets/lukaemon/bbh、https://huggingface.co/datasets/TAUR-Lab/MuSR、https://huggingface.co/datasets/google/IFEval、https://huggingface.co/datasets/truthfulqa/truthful_qa、https://huggingface.co/datasets/AssistantBench/AssistantBench、https://huggingface.co/datasets/google/simpleqa-verified、https://github.com/sierra-research/tau2-bench、https://github.com/simple-agent-lab/RSIHub、https://github.com/evolvent-ai/RSIGym、https://github.com/EverMind-AI/EvoAgentBench、https://github.com/harbor-framework/terminal-bench-2-1、https://github.com/xlang-ai/OSWorld、https://github.com/web-arena-x/webarena、https://github.com/StonyBrookNLP/appworld、https://github.com/ServiceNow/WorkArena、https://huggingface.co/datasets/gaia-benchmark/GAIA、https://huggingface.co/datasets/cais/hle、https://huggingface.co/datasets/Idavidrein/gpqa、https://github.com/openai/preparedness、https://github.com/LiveCodeBench/LiveCodeBench、https://github.com/hendrycks/apps、https://github.com/google-deepmind/code_contests、https://github.com/OSU-NLP-Group/Mind2Web、https://github.com/OpenBMB/ToolBench、https://github.com/THUNLP-MT/StableToolBench、https://github.com/openai/mle-bench、https://huggingface.co/datasets/allenai/ZebraLogicBench、https://huggingface.co/datasets/tianyang/repobench_python_v1.1、https://huggingface.co/datasets/ai-safety-institute/AgentHarm、https://www.swebench.com/。

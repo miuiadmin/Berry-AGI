@@ -4,11 +4,11 @@ Type: survey
 Status: current
 Updated: 2026-11-03
 
-一句话说明：只读核对 RSIHub、RSI 框架、skill 优化、记忆/经验系统与宿主轨迹，回答 ORSI 在 Observe 之后、Propose 之前如何记录失败、解释失败、归因到组件、评测诊断质量并把经验写回；本文是候选协议，不是已定决策。
+一句话说明：只读核对 RSIHub、RSI 框架、skill 优化、记忆/经验系统与宿主轨迹，回答 RSI 在 Observe 之后、Propose 之前如何记录失败、解释失败、归因到组件、评测诊断质量并把经验写回；本文是候选协议，不是已定决策。
 
 ## 问题
 
-[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md) §6 已定义 RSI 闭环：Observe → Diagnose → Propose → Evaluate → Gate → Apply → Monitor → Rollback；Diagnose 做失败分类、归因、置信度，区分提示词缺口、缺技能、工具误用、上下文丢失、验证缺口、流程低效；Propose 生成候选资产变更并记录 hypothesis、predicted_effect、风险与成本；Proposal ledger 记录 component、hypothesis、predicted_effect、diff、cost、verdict、run_id、evidence；Experience library 记录 cue、lesson、evidence、confidence、scope、owner、expires_at、supersedes；单次单类型 mutation 才允许资产级归因，bundle 必须显式标注；每个任务从 H0 重启，库只作参考。已有研究覆盖 RSI 生态、P0 统计、记忆/上下文、评测与回放；本轮只补四个问题：
+[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md) §6 已定义 RSI 闭环：Observe → Diagnose → Propose → Evaluate → Gate → Apply → Monitor → Rollback；Diagnose 做失败分类、归因、置信度，区分提示词缺口、缺技能、工具误用、上下文丢失、验证缺口、流程低效；Propose 生成候选资产变更并记录 hypothesis、predicted_effect、风险与成本；Proposal ledger 记录 component、hypothesis、predicted_effect、diff、cost、verdict、run_id、evidence；Experience library 记录 cue、lesson、evidence、confidence、scope、owner、expires_at、supersedes；单次单类型 mutation 才允许资产级归因，bundle 必须显式标注；每个任务从 H0 重启，库只作参考。已有研究覆盖 RSI 生态、P0 统计、记忆/上下文、评测与回放；本轮只补四个问题：
 
 - 子问题一：失败如何观测与分类，如何区分症状、原因、下游症状与缺失数据，如何避免把症状当根因。
 - 子问题二：证据如何分级、置信度如何分轴、LLM 诊断能到哪一级，如何避免把模型自评当证据。
@@ -17,7 +17,7 @@ Updated: 2026-11-03
 
 ## 方法与来源
 
-- 材料：`参考项目/` 中钉版的 RSIHub d655429、ModularRSI ed1e545、RSI-Anything 8ba44cd、RSIAgent 4d7ef43、RSIGym c84f25d、rrsi be50316、Hermit 0.1.0、ReviewBench 228f2a8、EvoOntology c94389b、JevAgentHarness f293219、HarnessOfHarness 077bf42、Life-Harness 4844bbb、agentic-harness-engineering 182ea06、autoresearch 228791f、skillopt 0.2.0、spec-kit 1.2.5、superpowers 7.0.1、skillcorpus 0.4.0、skillsgate 0.1.6、book-to-skill 1.4.0、hindsight 1.1.0、everos 1.5.1、memos 2.0.34、hl_mem 1.1.7、hypermem 15c7009、memorax 0.1.21、everme 0.33.14、evermind-plugins 3318dc1、evermembench e10b3d5、DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、Harbor 0.25.0；版本与许可证见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 材料：`references/` 中钉版的 RSIHub d655429、ModularRSI ed1e545、RSI-Anything 8ba44cd、RSIAgent 4d7ef43、RSIGym c84f25d、rrsi be50316、Hermit 0.1.0、ReviewBench 228f2a8、EvoOntology c94389b、JevAgentHarness f293219、HarnessOfHarness 077bf42、Life-Harness 4844bbb、agentic-harness-engineering 182ea06、autoresearch 228791f、skillopt 0.2.0、spec-kit 1.2.5、superpowers 7.0.1、skillcorpus 0.4.0、skillsgate 0.1.6、book-to-skill 1.4.0、hindsight 1.1.0、everos 1.5.1、memos 2.0.34、hl_mem 1.1.7、hypermem 15c7009、memorax 0.1.21、everme 0.33.14、evermind-plugins 3318dc1、evermembench e10b3d5、DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、Harbor 0.25.0；版本与许可证见 [SOURCES.md](../../references/SOURCES.md)。
 - RSIHub：读 `src/evolve/trace_analysis.py`、`evaluation/{contract,results,diagnostics,evidence,execution,run_plan}.py`、`agent_evidence.py`、`library/analyze/{ahe,failure_patterns,artifact_rubric,trajectory_only}.py`、`library/reflect/credit.py`、`library/rollout/{parent_evaluation,failure_focused}.py`、`library/gate/*`、`tests/test_evaluation_diagnostics.py`、`tests/test_diagnostics_recipe_conformance.py`。
 - RSI 框架：读 ModularRSI `self_evo/{router,confirm,editor_memory,review_verdict,clustering}.py`、`trajectory_analysis.py`；RSI-Anything、RSIAgent、RSIGym、rrsi `history.py`、Hermit `trainer/`、ReviewBench `docs/{METHODOLOGY,JUDGING}.md`、EvoOntology `SKILL.md`、JevAgentHarness `research/scripts/stage2_failure_audit.py`、Life-Harness `life_evolve/{profile,SCHEMAS}.md`、Harness² `core/prompts.py`。
 - Skill/经验：读 skillopt `optimizer/skill_aware.py`、`evaluation/gate.py`、`docs/sleep/RESULTS.md`；spec-kit `presets/`；superpowers `skills/`；skillcorpus `curate/{quality,safety}.py`；skillsgate catalog/scan；Hindsight `retain/reflect`、`consolidation.py`；hl_mem `010_experience_constraints.sql`、`docs/v0291-behavioral-eval-report.md`；EverOS/EverMem/MemOS 的 experience/lesson 字段。
@@ -34,7 +34,7 @@ Updated: 2026-11-03
 
 本轮读取的参考实现中未找到统一失败词表、逐编辑因果估计、诊断 gold 与置信度校准。RSIHub 同时存在 Harbor case outcome、canonical TrialResult 六态、evaluation diagnostics 的 category+owner+actionable、trace 的 terminal_cause+agent_mechanism+causal_status、AHE 五态 verdict 与 preflight 12 类；跨层只有 owner 与 outcome 可对齐。规则归因是单标签首次命中，`_trace_mechanism` 从不返回 `not_attributed_to_agent`，但 cluster 的 actionable 恰好用该值判断，导致任何失败 cluster 都被标可行动。诊断输入普遍是截断快照：RSIHub 只保留最后 4 条 message、8 次 tool call、8 个 observation、32 个 event；AHE 又丢弃 artifacts/judgments；artifact 引用没有 sha256。缺失字段常被强制映射为 0 或失败：Harbor 缺失 reward 记 0，Claude 为缺失 tool_result 合成 error 占位，artifact_rubric 把没有 judgments 渲染成「没有 rubric judgments」。经验固化多数是追加式清单：RSIHub playbook 只有 id/text/status/credit/gens，没有 cue、scope、owner、expires_at、supersedes，也没有读取方；Harness² 的 cue/lesson/evidence/confidence + NO_ENTRY 最接近准入纪律；hl_mem 的 support/status/reliability 最接近生命周期，但没有 expires_at。
 
-因此 ORSI Diagnosis v0 的候选是五层记录：FailureCase 只记观察，Diagnosis 只记解释与不确定性，ProposalHypothesis 只记可证伪预测，Attribution 只记效应与混杂，ExperienceEntry 只记已被证据支持的 cue→lesson。失败词表固定八类加 `unknown`，另设独立 `fault_domain`；证据分 E0-E4，置信度分 symptom/category/root_cause/attribution 四轴；E3 只允许已执行的单变量干预，匹配成功/失败与 K 次重复最高 E2；task verdict 只由 candidate-owned、gradeable 的确定性检查产出；trial missing 仍按 P0 固定分母记 0，只有 coverage 不足才整次 UNSCORED；Experience 必须有 scope、owner、expires_at、supersedes、contraindications 与负经验；诊断质量必须有 gold set、分轴一致性、校准与人工复核；diagnoser 与 proposer 必须分离。
+因此 RSI Diagnosis v0 的候选是五层记录：FailureCase 只记观察，Diagnosis 只记解释与不确定性，ProposalHypothesis 只记可证伪预测，Attribution 只记效应与混杂，ExperienceEntry 只记已被证据支持的 cue→lesson。失败词表固定八类加 `unknown`，另设独立 `fault_domain`；证据分 E0-E4，置信度分 symptom/category/root_cause/attribution 四轴；E3 只允许已执行的单变量干预，匹配成功/失败与 K 次重复最高 E2；task verdict 只由 candidate-owned、gradeable 的确定性检查产出；trial missing 仍按 P0 固定分母记 0，只有 coverage 不足才整次 UNSCORED；Experience 必须有 scope、owner、expires_at、supersedes、contraindications 与负经验；诊断质量必须有 gold set、分轴一致性、校准与人工复核；diagnoser 与 proposer 必须分离。
 
 ### 关键发现
 
@@ -50,17 +50,17 @@ Updated: 2026-11-03
 
 6. **宿主与评测框架的失败词表也不统一，只有少数粗类重叠。**（代码强制）DSH 用 7 种 turn end reason 加结构化 `LlmFailure`；Codex 用 `TurnStatus` 加 `TurnError.codexErrorInfo`；Claude 用 result subtype 加 `is_error` 与 stop_reason；Harbor 用 8 类 `FailureCause`。没有两家共享完整 cause code 表；cancelled/timeout 等少数粗类语义重叠，但 category/failure_cause 不可互操作（`deepseek-harness-0.2.1-rc.5/packages/core/session/src/types.ts:202-230`、`codex-0.2.1-rc.5/codex-rs/app-server-protocol/src/protocol/v2/shared.rs:76-128`、`claude-code-999.0.0-restored/src/entrypoints/sdk/coreSchemas.ts:1399-1450`、`harbor-0.25.0/src/harbor/models/trial/error_policy.py:14-43`）。
 
-7. **诊断质量没有被当成可评分对象。**（not-found + paper）参考实现只测不变式与输出形状；本轮读取范围内未找到诊断准确率、置信度校准、judge-human agreement 或人工诊断复核数据。外部证据表明 LLM 归因本身很弱：Who&When 在多 agent 系统上定位责任 agent 最好 53.5%，定位决定性 step 最好 14.2%；TRAIL 最强模型只有 11%。这些是多 agent/长 trace 的结果，不能直接外推单 agent coding；ORSI 的「LLM judge 默认最高 E2」是 inference，需要自己的 gold 校准（`paper`：https://arxiv.org/abs/2505.00212、https://arxiv.org/abs/2505.08638，访问 2026-11-03）。
+7. **诊断质量没有被当成可评分对象。**（not-found + paper）参考实现只测不变式与输出形状；本轮读取范围内未找到诊断准确率、置信度校准、judge-human agreement 或人工诊断复核数据。外部证据表明 LLM 归因本身很弱：Who&When 在多 agent 系统上定位责任 agent 最好 53.5%，定位决定性 step 最好 14.2%；TRAIL 最强模型只有 11%。这些是多 agent/长 trace 的结果，不能直接外推单 agent coding；RSI 的「LLM judge 默认最高 E2」是 inference，需要自己的 gold 校准（`paper`：https://arxiv.org/abs/2505.00212、https://arxiv.org/abs/2505.08638，访问 2026-11-03）。
 
-8. **效应测量单位是 candidate 或 bundle，不是 edit。**（代码强制 + 文档声明）RSIHub 的 AHE 为每个 change 单独算 verdict，但共享同一对 before/after rollout；rrsi 明说 bundle 内每条 edit 共享一次 ΔS；Life-Harness 写 scores belong to whole bundles；Harness² 优先判 confounded。ORSI 必须把 `ASSET` 与 `BUNDLE` 做成由 Proposal 结构机械派生的值，而不是诊断器自报（`RSIHub library/analyze/ahe.py:649-691`、`rrsi-be50316/rrsi/history.py:36-40`、`Life-Harness-4844bbb/evolution/life_evolve/profile.py:243-245`、`harness2-1cfe254/harness2/core/prompts.py:1126-1131`）。
+8. **效应测量单位是 candidate 或 bundle，不是 edit。**（代码强制 + 文档声明）RSIHub 的 AHE 为每个 change 单独算 verdict，但共享同一对 before/after rollout；rrsi 明说 bundle 内每条 edit 共享一次 ΔS；Life-Harness 写 scores belong to whole bundles；Harness² 优先判 confounded。RSI 必须把 `ASSET` 与 `BUNDLE` 做成由 Proposal 结构机械派生的值，而不是诊断器自报（`RSIHub library/analyze/ahe.py:649-691`、`rrsi-be50316/rrsi/history.py:36-40`、`Life-Harness-4844bbb/evolution/life_evolve/profile.py:243-245`、`harness2-1cfe254/harness2/core/prompts.py:1126-1131`）。
 
-9. **LLM 诊断只应产出候选解释与证据引用，不能单独触发 FAIL 或资产级归因。**（代码强制 + paper）RSIHub AHE debugger 的固定标题输出不被结构化解析或校验，只存 md；trajectory_only judge 的 0-10 分不参与评分或门禁；无外部反馈的自纠错负结果说明模型自评不可靠。ORSI 的 LLM judge 默认最高 E2，必须引用可解析 locator（`RSIHub library/analyze/ahe.py:320-338,367-396,459-503`、`library/analyze/trajectory_only.py:59-77,151-208`、https://arxiv.org/abs/2310.01798，访问 2026-11-03）。
+9. **LLM 诊断只应产出候选解释与证据引用，不能单独触发 FAIL 或资产级归因。**（代码强制 + paper）RSIHub AHE debugger 的固定标题输出不被结构化解析或校验，只存 md；trajectory_only judge 的 0-10 分不参与评分或门禁；无外部反馈的自纠错负结果说明模型自评不可靠。RSI 的 LLM judge 默认最高 E2，必须引用可解析 locator（`RSIHub library/analyze/ahe.py:320-338,367-396,459-503`、`library/analyze/trajectory_only.py:59-77,151-208`、https://arxiv.org/abs/2310.01798，访问 2026-11-03）。
 
-10. **Harness² 的 cue/lesson 与 NO_ENTRY 最接近 ORSI 的准入纪律，但经验库粒度是 per-(benchmark, substrate, k, seed, tag)，不是 per-run。**（代码强制）`cue` 是情境形状，`lesson` 是可复用做法，证据不足写 NO_ENTRY；rubric 明确不进入 improver 的 evidence。引用 `prompts.py:1133-1160` 只能支持 cue/lesson/NO_ENTRY，不能支持「per-run 空库」或「grader verdict 禁止进库」的绝对断言（`harness2-1cfe254/harness2/core/prompts.py:1126-1160`、`harness2/cli/_common.py:75-87`、`docs/BENCHMARKS.md:62`）。
+10. **Harness² 的 cue/lesson 与 NO_ENTRY 最接近 RSI 的准入纪律，但经验库粒度是 per-(benchmark, substrate, k, seed, tag)，不是 per-run。**（代码强制）`cue` 是情境形状，`lesson` 是可复用做法，证据不足写 NO_ENTRY；rubric 明确不进入 improver 的 evidence。引用 `prompts.py:1133-1160` 只能支持 cue/lesson/NO_ENTRY，不能支持「per-run 空库」或「grader verdict 禁止进库」的绝对断言（`harness2-1cfe254/harness2/core/prompts.py:1126-1160`、`harness2/cli/_common.py:75-87`、`docs/BENCHMARKS.md:62`）。
 
-11. **hl_mem 的 blind review 仍未完成，不能把 sentinel 9/9 当成 blind review 9/9。**（文档声明）行为报告显示 `behavior.sentinel_9x9` 通过 9/9，但 `behavior.blind_review_9` 状态是 blocked（3 stale + 3 stable + 3 boundary 待人工盲核）。ORSI 的 gold/人工复核设计必须把「未完成的 blind review」标为缺口，而不是引用为质量证据（`hl_mem-1.1.7/docs/v0291-behavioral-eval-report.md:44-45`）。
+11. **hl_mem 的 blind review 仍未完成，不能把 sentinel 9/9 当成 blind review 9/9。**（文档声明）行为报告显示 `behavior.sentinel_9x9` 通过 9/9，但 `behavior.blind_review_9` 状态是 blocked（3 stale + 3 stable + 3 boundary 待人工盲核）。RSI 的 gold/人工复核设计必须把「未完成的 blind review」标为缺口，而不是引用为质量证据（`hl_mem-1.1.7/docs/v0291-behavioral-eval-report.md:44-45`）。
 
-12. **M0 的 Event 信封没有 `proposal_id`，而 v1 §7 的 envelope 已经包含 `conditions`。**（代码强制 + ORSI 文档）M0 的 Proposal 事件把 id 放在 payload；新增 `proposal_id` 要同批改 `types.rs`、schema、projection、replay 校验与 v1 schema 迁移，不是只改 §12。v1 §7 已含 conditions、supersedes、expires_at、valid_from/valid_to、content_hash、eval_refs、derived_from；ExperienceEntry 只需补 contraindications、transfer_status、polarity、use_log、outcome_refs，不能把 conditions 列为新增（`packages/orsi-core/src/types.rs`、`M0 note`、`v1:168-176`）。
+12. **M0 的 Event 信封没有 `proposal_id`，而 v1 §7 的 envelope 已经包含 `conditions`。**（代码强制 + RSI 文档）M0 的 Proposal 事件把 id 放在 payload；新增 `proposal_id` 要同批改 `types.rs`、schema、projection、replay 校验与 v1 schema 迁移，不是只改 §12。v1 §7 已含 conditions、supersedes、expires_at、valid_from/valid_to、content_hash、eval_refs、derived_from；ExperienceEntry 只需补 contraindications、transfer_status、polarity、use_log、outcome_refs，不能把 conditions 列为新增（`crates/rsi-core/src/types.rs`、`M0 note`、`v1:168-176`）。
 
 ### 跨系统诊断矩阵
 
@@ -74,7 +74,7 @@ Updated: 2026-11-03
 | SkillOpt | SKILL_DEFECT 与 EXECUTION_LAPSE 二分 | support_count 等于 batch size；无校准 | 整 skill；held-out gate | slow update prose 加 meta skill | disjoint val/test；gate-off 0.554→0.026 单 seed |
 | EvoOntology | Content/Tool/Schema × 问题性质 | 竞争解释；critical_error 仍是 LLM | 一个 Candidate 一个主假设 | lifecycle active；无 expires/supersedes | 匿名 A/B、unique case_ids |
 | ReviewBench / MAST / TRAIL | 外部 gold；MAST 14 类 3 组；TRAIL 148 条人工标注 | 人工审计、κ、judge-human 一致率 | 不适用 | 不适用 | ReviewBench 219 PR + leave-producer-out；MAST κ=0.88；TRAIL best 11% |
-| ORSI v0 | 八类加 fault_domain 双轴 | E0-E4 加四轴 confidence 加 capture_gap | ASSET/BUNDLE/CONFOUNDED 机械派生 | 完整 envelope 加 contraindications 加负经验 | gold set、P/R、ECE、diagnoser shadow、sealed/judge 隔离 |
+| RSI v0 | 八类加 fault_domain 双轴 | E0-E4 加四轴 confidence 加 capture_gap | ASSET/BUNDLE/CONFOUNDED 机械派生 | 完整 envelope 加 contraindications 加负经验 | gold set、P/R、ECE、diagnoser shadow、sealed/judge 隔离 |
 
 ### 候选协议：RSI Diagnosis v0
 
@@ -88,7 +88,7 @@ Updated: 2026-11-03
 
 **证据等级与四轴置信度。** EvidenceRef：ref_id、source_kind=deterministic_check|trace_event|artifact_hash|user_statement|model_judge|human_adjudication|external_doc、grade、locator、quote、sha256、stance=supports|refutes|neutral、captured_by、independent、collected_at。E0 是无 locator 的断言，不可用；E1 是单次观察，必须给精确 seq、path:line 或 hash；E2 是两个以上独立 run/task 的一致观察，或确定性复现；E3 是受 EvalContract 约束的已执行单变量干预，同任务配对基线/候选；E4 是干预后预测效应出现且 rollback 恢复，或人工 gold 裁决。匹配成功/失败、K 次重复、trace diff 最高 E2，不能支撑 E3；只有 executed_paired 才允许 `causal_claim=true`，EvidenceRef 记录 intervention_id 与对照臂。四轴置信度按轴封顶：symptom 在确定性检查 E1 下可 high；category 需 E2+ 或 E3；root_cause 需 E3/E4 或 human gold；attribution 需 E3/E4 executed paired 且关键 confounder 受控。`unknown` 只作用于被 blocks_root_cause 影响的轴，不连带降低已确定的 symptom。`calibration_ref` 为空时禁止写数字概率；校准报告 ECE/Brier 与 reliability diagram，三档 confidence 报每档准确率、单调性与 AURC。
 
-**诊断方法。** 规则只输出 symptom_code、onset、owner_hint、missing_slots，允许 primary+secondary 与 unclassified，不得直接产出根因；不要首次命中的单标签优先级。Trace diff 定位 first_deviation_seq，必须配同任务、同代码、同能力的匹配成功对照或 K 次重复，只给 E1/E2，只能生成假设。LLM judge 只生成候选解释与结构化 evidence_refs，必须引用可解析 locator，默认最高 E2，不能单独触发 FAIL 或资产级归因；Who&When/TRAIL 的跨域负结果只作 inference，需要 ORSI 自己的 gold 校准。Ablation 优先 single-edit A/B；bundle 不超过 3 且预算允许时做 leave-one-out；更大 bundle 只报联合效应；子集消融要实际执行，不能离线分摊；符号不一致或交互显著判 confounded。Counterfactual 只有执行过的 paired A/B 写 executed_paired；只回放 certified artifacts 写 executed_replay_only；trace diff 写 divergence_only；LLM 想象写 llm_hypothesis；没有干预写 none。人工复核作为 E4 gold 或争议裁决；高风控变更、低置信诊断、证据覆盖不足、component 冲突、新 failure cluster、拟写 Experience 必须复核；复核包只给 FailureCase、Diagnosis、evidence_refs、alternatives、missing_data，不给候选分数、提案理由、另一臂、gold、sealed。每条诊断至少一条 E1；root_cause high 至少一条 E3/E4，否则只能 low/medium。
+**诊断方法。** 规则只输出 symptom_code、onset、owner_hint、missing_slots，允许 primary+secondary 与 unclassified，不得直接产出根因；不要首次命中的单标签优先级。Trace diff 定位 first_deviation_seq，必须配同任务、同代码、同能力的匹配成功对照或 K 次重复，只给 E1/E2，只能生成假设。LLM judge 只生成候选解释与结构化 evidence_refs，必须引用可解析 locator，默认最高 E2，不能单独触发 FAIL 或资产级归因；Who&When/TRAIL 的跨域负结果只作 inference，需要 RSI 自己的 gold 校准。Ablation 优先 single-edit A/B；bundle 不超过 3 且预算允许时做 leave-one-out；更大 bundle 只报联合效应；子集消融要实际执行，不能离线分摊；符号不一致或交互显著判 confounded。Counterfactual 只有执行过的 paired A/B 写 executed_paired；只回放 certified artifacts 写 executed_replay_only；trace diff 写 divergence_only；LLM 想象写 llm_hypothesis；没有干预写 none。人工复核作为 E4 gold 或争议裁决；高风控变更、低置信诊断、证据覆盖不足、component 冲突、新 failure cluster、拟写 Experience 必须复核；复核包只给 FailureCase、Diagnosis、evidence_refs、alternatives、missing_data，不给候选分数、提案理由、另一臂、gold、sealed。每条诊断至少一条 E1；root_cause high 至少一条 E3/E4，否则只能 low/medium。
 
 **Attribution。** 字段：attribution_id、proposal_id、asset_refs[{id,type,digest}]、mutation_types[]、bundle{id,size,explicit}、baseline{tree_digest,run_id,contract_id,origin,run_at}、candidate{tree_digest,run_id,contract_id,run_at}、task_set{digest,split,task_ids,repetitions,seed_namespace,exposure}、method、effect{metric,unit,baseline,candidate,delta,per_task[],ci,null_band,cost_delta,regressions[],unexplained_regressions[],prediction_match,direction}、counterfactual_status、confounders[]、evidence[]、confidence{label,basis,cap_reason,calibration_ref}、scope、verdict、supersedes。归因单位由 Proposal 结构机械派生：恰好一个 Asset 且一种 mutation type 才是 ASSET；否则一律 BUNDLE；bundle 必须显式列 components 与 asset digests，bundle effect 不得复制给任何单个 Asset；交互或符号不一致判 CONFOUNDED。方法枚举：single_edit_ab、leave_one_out、subset_ablation、module_lock、parent_child_paired、bundle_only、trace_diff、prediction_credit，并登记成本。verdict 枚举：ASSET_EFFECT、BUNDLE_EFFECT、CONFOUNDED、NO_EFFECT、HARMFUL、REGRESSION、UNVERIFIED；HARMFUL/REGRESSION 必须映射到 Gate 拒绝或回滚，不能只写在报告里。状态机 `pending → measured → adjudicated → superseded`；`measured → insufficient`；adjudicated 只表示按规则计算，不表示 ASSET_EFFECT。
 
@@ -116,7 +116,7 @@ Updated: 2026-11-03
 - §6.2 增加 E0-E4、四轴 confidence、capture_gap 与 `not_captured ≠ absent`；明确「缺 trial 仍按固定分母记 0」「只有 coverage 不足才整次 UNSCORED」「诊断置信度不是概率」。
 - §6.2 增加 DiagnosisContract 与 diagnoser_binding，把诊断器版本、taxonomy 版本、gold 版本、judge 绑定与 exposure ledger 纳入契约；EvalContract 仍只管评测；增加 diagnoser-proposer 分离规则。
 - §6.2 增加 Experience 的准入、过期、冲突、负经验、stale、检索与回滚规则；明确 NO_ENTRY 合法，active 需要两条独立失败 + 匹配成功对照 + held-out 单类型干预，或确定性机制复现。
-- §6.3 增加「先判层，再判类」：先确定 ORSI 自身 harness、外部宿主 harness、runtime、tool runtime、environment、evaluator、task spec 中的哪一层，再选六类缺口；跨层失败先开问题单，不生成 harness Proposal。
+- §6.3 增加「先判层，再判类」：先确定 RSI 自身 harness、外部宿主 harness、runtime、tool runtime、environment、evaluator、task spec 中的哪一层，再选六类缺口；跨层失败先开问题单，不生成 harness Proposal。
 - §7 的 Memory envelope 已含 conditions/supersedes/expires_at/valid_from/valid_to/content_hash/eval_refs/derived_from；ExperienceEntry 新增 contraindications、transfer_status、polarity、use_log、outcome_refs，并定义 kind=experience 的具体化。
 - §11 增加轨迹与经验都是 untrusted input、sealed/gold 访问边界、诊断与经验人工复核、经验污染与回滚、诊断器与 judge 健康度。
 - §14 的 M3 增加：至少一条真实失败产生 FailureCase 与 Diagnosis 且有 gold/人工复核；至少一个 Proposal 在评测前写入 falsifier 与 predicted_effect；至少一次 Attribution 记录 method、bundle 大小、confounder 状态与 verdict；至少一条 ExperienceEntry 达到 active 且 evidence_refs 可解析；至少一次 bundle 被正确判为 BUNDLE_EFFECT 或 CONFOUNDED；至少一次缺失数据被标 UNVERIFIED 或 UNSCORED；不变式测试（failure_id 稳定、actionable 可达、not_captured 不产生 FAIL、bundle 不产生单资产 verdict、diagnosis revision 不可变、evidence locator 可解析、sealed 不出现在 proposer/judge/Experience、Experience 过期/取代后不再检索、诊断器升级无回退）。
@@ -165,7 +165,7 @@ Updated: 2026-11-03
 ### 证据缺口
 
 - 本轮未找到诊断 gold set、诊断准确率、置信度校准或 judge-human agreement；所有质量指标都是候选口径。
-- 本轮未找到单条目同时具备 cue/lesson/evidence/confidence/scope/owner/expires_at/supersedes 的参考实现；ORSI 的 ExperienceEntry 是组合设计。
+- 本轮未找到单条目同时具备 cue/lesson/evidence/confidence/scope/owner/expires_at/supersedes 的参考实现；RSI 的 ExperienceEntry 是组合设计。
 - 没有 bundle 内逐 edit 的 LOO 或 Shapley 实现；AHE/rrsi 都是共享 rollout 或 ΔS。
 - 没有 refuted diagnosis ledger；没有诊断器 shadow/canary 的实机数据。
 - 没有 judge 漂移与健康度指标；没有 poisoned experience 检测与回滚实验。
@@ -194,16 +194,16 @@ Updated: 2026-11-03
 | 效应单位是 candidate/bundle，不是 edit | RSIHub `library/analyze/ahe.py:649-691`、rrsi `history.py:36-40`、Life-Harness `profile.py:243-245`、Harness² `prompts.py:1126-1131` | code-confirmed + doc-confirmed |
 | Harness² 经验库粒度与 rubric 边界 | `harness2/cli/_common.py:75-87`、`docs/BENCHMARKS.md:62` | code-confirmed + doc-confirmed |
 | hl_mem sentinel 9/9、blind review blocked | `hl_mem-1.1.7/docs/v0291-behavioral-eval-report.md:44-45` | doc-confirmed |
-| v1 §7 envelope 已含 conditions/supersedes/expires_at | [架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):168-176 | ORSI 文档 |
-| M0 Event 无 proposal_id | ORSI `packages/orsi-core/src/types.rs`、[M0 note](../notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md):32 | code-confirmed |
-| P0 四轴、固定分母、MDE 与不能声称的效应 | [P0 协议](2026-11-01-p0-protocols.md):44-58 | ORSI 文档 |
-| 单变量 mutation 才允许归因 | [记录与重放](2026-11-02-recording-replay-determinism.md):107、[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):156 | ORSI 文档 |
+| v1 §7 envelope 已含 conditions/supersedes/expires_at | [架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):168-176 | RSI 文档 |
+| M0 Event 无 proposal_id | RSI `crates/rsi-core/src/types.rs`、[M0 note](../notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md):32 | code-confirmed |
+| P0 四轴、固定分母、MDE 与不能声称的效应 | [P0 协议](2026-11-01-p0-protocols.md):44-58 | RSI 文档 |
+| 单变量 mutation 才允许归因 | [记录与重放](2026-11-02-recording-replay-determinism.md):107、[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):156 | RSI 文档 |
 
 ## 适用边界
 
-- 本文基于参考实现、论文与 ORSI 文档的静态阅读；未运行诊断、归因、标注或 Experience 复用实验。
+- 本文基于参考实现、论文与 RSI 文档的静态阅读；未运行诊断、归因、标注或 Experience 复用实验。
 - 版本钉在任务所列发行版与 commit；外部论文以 2026-11-03 访问的版本为准；论文结论不能直接外推单 agent coding。
 - 「not-found」只表示本轮读取范围内未找到证据，不表示上游或未来版本没有实现。
-- 结论适用于本地优先、单用户、单 harness 起步的 ORSI M3；跨租户、云端标注平台与大规模诊断流水线不在本轮证据范围。
+- 结论适用于本地优先、单用户、单 harness 起步的 RSI M3；跨租户、云端标注平台与大规模诊断流水线不在本轮证据范围。
 - 文中 FailureCase、Diagnosis、Attribution、EvidenceRef、ProposalHypothesis、ExperienceEntry、DiagnosisContract、E0-E4、四轴 confidence、ASSET/BUNDLE/CONFOUNDED/HARMFUL/REGRESSION 均为候选；v1 仍是 draft，字段、状态词表与 M3 门槛需 ADR 定稿并登记[术语表](../GLOSSARY.md)。
-- 参考项目的许可证与再分发边界见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 参考项目的许可证与再分发边界见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

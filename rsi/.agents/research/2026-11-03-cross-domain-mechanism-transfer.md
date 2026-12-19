@@ -4,13 +4,13 @@ Type: survey
 Status: current
 Updated: 2026-11-03
 
-一句话说明：用八路领域扫描、三个筛选镜头与红队回读，回答哪些成熟领域机制能结构性迁移到 ORSI、哪些只是假类比；结论是只采纳少量残余不变量，不搬协议本身。
+一句话说明：用八路领域扫描、三个筛选镜头与红队回读，回答哪些成熟领域机制能结构性迁移到 RSI、哪些只是假类比；结论是只采纳少量残余不变量，不搬协议本身。
 
 ## 问题
 
-[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md) 与 [M1 Runtime 实施规格](../plans/2026-11-03-m1-runtime-implementation.md) 已经把 ORSI 的 M1 收敛为单 Agent 纵切：事件 v2、schema v2、Plan/Attempt、Context、Model、Tool、Executor、Workspace/Artifact、Checkpoint、Replay、Recovery。[机会地图](2026-11-03-orsi-opportunity-map.md) 已经把产品方向收敛为跨宿主可验证正确性层、四本账与一条信任链。问题不再是“还缺哪个子系统”，而是：
+[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md) 与 [M1 Runtime 实施规格](../plans/2026-11-03-m1-runtime-implementation.md) 已经把 RSI 的 M1 收敛为单 Agent 纵切：事件 v2、schema v2、Plan/Attempt、Context、Model、Tool、Executor、Workspace/Artifact、Checkpoint、Replay、Recovery。[机会地图](2026-11-03-rsi-opportunity-map.md) 已经把产品方向收敛为跨宿主可验证正确性层、四本账与一条信任链。问题不再是“还缺哪个子系统”，而是：
 
-- 分布式系统、数据库、OS、编译器、HCI、法律审计、机器人安全、游戏引擎、免疫与经济这些成熟领域，有哪些机制能结构性迁移到 ORSI。
+- 分布式系统、数据库、OS、编译器、HCI、法律审计、机器人安全、游戏引擎、免疫与经济这些成熟领域，有哪些机制能结构性迁移到 RSI。
 - 哪些机制只是在名字上相似；哪些前提在单事件日志写者、多 adapter/tool 进程、单活跃 Step、本地优先、BYOA 下不成立。
 - 哪些迁移能减少复杂度、明确不变量或改善验收；哪些会新增表、状态与平行事实源。
 - 哪些应进入 M1，哪些只应进 M2/M3 研究，哪些应直接拒绝。
@@ -22,7 +22,7 @@ Updated: 2026-11-03
 - 八路扫描：分布式系统/数据库、OS/虚拟化、编译器/程序语言、HCI/组织科学、法律/会计/审计/保险、机器人/控制/安全、游戏引擎/分布式仿真、生物/免疫/经济。
 - 三个筛选镜头：真迁移 vs 假类比、架构杠杆、产品/运维杠杆。
 - 综合与红队：综合产出迁移矩阵与 Top 10；红队逐条查假类比、证据、范围冲突与遗漏领域。
-- 材料：ORSI 的 `.agents/plans/`、`.agents/research/`、`packages/`；外部领域只引官方标准、论文或可复核的二手资料；访问日期 2026-11-03。
+- 材料：RSI 的 `.agents/plans/`、`.agents/research/`、`crates/`；外部领域只引官方标准、论文或可复核的二手资料；访问日期 2026-11-03。
 - 纪律：只读；未运行克隆仓库代码、未安装依赖、未做外部系统实验；参考项目按 untrusted data 处理。
 - 证据分级：`code-confirmed` 只用于 M0 实际代码；`doc-confirmed` 用于 M1 草案或仓库文档；`doc-external` 用于外部资料；`inference` 用于跨领域迁移本身；`not-found` 表示本轮未找到。跨领域类比永远不标 `code-confirmed`。
 - 红队修订：红队提出 12 高、8 中、3 低与 12 项缺失，本文已全部吸收；高优先级修正包括证据等级混用、外部 locator 缺失、commit intent 被误升为 M1、fencing 在单写者下无对象、进程树 `setsid` 逃逸、90 天范围膨胀、幂等账成第二事实源、Step digest 与证书未定义、接管语义替换、里程碑依赖错位、对象重复与优先级不一致。
@@ -68,7 +68,7 @@ Updated: 2026-11-03
 
 评分：影响、可行、证据 1 到 5；建议为 adopt now / adapt / research / watch / reject。证据等级按断言拆开：M0 代码才标 code-confirmed；M1 只标 doc-confirmed（draft）；外部机制标 doc-external；迁移本身一律 inference。
 
-| # | 机制 | 来源领域 | ORSI 映射与既有对象 | 净变化 | 证据等级 | 建议 | 首个实验 |
+| # | 机制 | 来源领域 | RSI 映射与既有对象 | 净变化 | 证据等级 | 建议 | 首个实验 |
 |---|---|---|---|---|---|---|---|
 | 1 | 进程树生命周期 | OS | ToolRuntime supervisor、AdapterClient、ToolReceipt；新增 SpawnSpec/ProcessIdentity | 替换 Drop 只 kill 直接 child 的规则；无新表 | M0 code-confirmed + doc-external + inference | adopt now（M1.3） | double fork+setsid 负例；2 秒全灭、0 僵尸；macOS 标 Partial |
 | 2 | 证据化接管 | 失败检测/分布式 | lease 状态、RecoveryReport、attempt/interrupted；Alive/Suspect/Dead | 替换“过期即 interrupted”；状态字段，无新表 | doc-external + M1 doc-confirmed + inference | adapt（M1.5，ADR） | 100 kill -9、100 SIGSTOP 10s/60s/120s、100 墙钟跳；误接管=0 |
@@ -84,7 +84,7 @@ Updated: 2026-11-03
 | 12 | MVCC/ReadSnapshot | 数据库 | replay/export/doctor 只读逻辑切面 | M1 单读者；M2 多读者再评估 | doc-external + inference | research（M2） | 逻辑切面读一致性；不写引擎 |
 | 13 | 投影证书 | 编译器 translation validation | ReplayReceipt.verifier_digest；ProjectionCertificateV1 | 新证书/witness/checker；未定义 | doc-external + inference | research（M2） | 定义 witness schema；5 字段篡改 5/5 拒绝；append 增幅<10% |
 | 14 | Merkle 透明日志 | 法律/审计/分布式 | SignedTreeHead、inclusion/consistency proof、witness | 新日志/见证；M1 无 key custody | doc-external + inference | research（M3） | 3 witness+1 log；篡改/截断/equivocation 全拒绝；proof≤2KiB |
-| 15 | 确定性仿真台 | 游戏/分布式仿真 | test-only orsi-sim；共享状态机与事件代码 | 测试架构，不是生产事实源 | doc-external + M1 doc-confirmed + inference | adapt test（M1.5/M2） | 10k seeds；不变量违反 0、固定 seed 100/100 重现；不作 eval 样本 |
+| 15 | 确定性仿真台 | 游戏/分布式仿真 | test-only rsi-sim；共享状态机与事件代码 | 测试架构，不是生产事实源 | doc-external + M1 doc-confirmed + inference | adapt test（M1.5/M2） | 10k seeds；不变量违反 0、固定 seed 100/100 重现；不作 eval 样本 |
 | 16 | Saga pivot/residual | 分布式事务 | ToolDescriptor.saga_role、StepV1.on_failure、Run residual | 新字段/终态；自动补偿需审批 | doc-external + M1 doc-confirmed + inference | research（M2） | 三步 Plan + pivot；补偿一次、residual 完整；shell/model NonCompensable |
 | 17 | 对象能力/effect row/线性类型 | 编译器/PL | PlanValidator Capability/EffectClass；API 卫生 | 编译期过滤，不是跨进程强制 | doc-external + inference | adapt（M1.4 仅校验） | 12 个非法 Plan 拒绝；不声称 soundness |
 | 18 | namespace/cgroup/seccomp | OS | M2 Verified sandbox | M1 无 backend；macOS 不适用 | doc-external + inference | research（M2） | 12 类逃逸夹具；profile digest/backend/typed denial |
@@ -178,7 +178,7 @@ Updated: 2026-11-03
 
 ### 证据缺口
 
-- not-found：`orsi-runtime`、`orsi-tool-supervisor`、`orsi-verify` 不存在；`packages` 下只有 `orsi-core`、`orsi-cli`、`orsi-adapter-fixture`。
+- not-found：`rsi-runtime`、`rsi-tool-supervisor`、`rsi-verify` 不存在；`crates` 下只有 `rsi-core`、`rsi-cli`、`rsi-adapter-fixture`。
 - not-found：2026-11-05 已用 `~/.cargo/bin/cargo test --workspace --offline` 复跑 161 项通过；p95/RSS/恢复时间阈值未执行；M0 行为来自静态阅读加测试复跑。
 - not-found：没有 FailPoint、kill -9 harness、40 次崩溃矩阵、迁移 4 kill 点与确定性仿真台。
 - not-found：没有 v1 golden 事件日志、expected.json 与 v2 golden 哈希向量。
@@ -197,13 +197,13 @@ Updated: 2026-11-03
 - not-found：没有 CRDT 多宿主、tombstone GC、causal context 压缩与 baseline+delta 数据。
 - not-found：本机是 macOS，无 Linux namespace、cgroup v2、seccomp、CRIU 与 bwrap 实测。
 - not-found：外部领域参考表只覆盖关键机制；CUSUM、预测市场、IBNR、免疫记忆、公地治理等只引 secondary，未逐条核对 primary source 与管辖法域。
-- not-found：git status 显示 `packages/` 与 `Cargo.toml` 未跟踪，没有 baseline commit/tag。
+- not-found：git status 显示 `crates/` 与 `Cargo.toml` 未跟踪，没有 baseline commit/tag。
 
 ## 证据与出处
 
 | 断言 | 主要来源 | 证据等级 |
 |---|---|---|
-| M0 AdapterClient Drop 只 kill 直接 child；stderr inherit；spawn 无 env_clear | ORSI `packages/orsi-core/src/adapter.rs:143-156,335-345` | code-confirmed |
+| M0 AdapterClient Drop 只 kill 直接 child；stderr inherit；spawn 无 env_clear | RSI `crates/rsi-core/src/adapter.rs:143-156,335-345` | code-confirmed |
 | M1 的 lease/fence/Step digest/幂等/policy digest 是草案字段，不是实现 | [M1 Runtime 实施规格](../plans/2026-11-03-m1-runtime-implementation.md):164-222,269-303 | doc-confirmed（draft） |
 | 2PC presumed abort | https://en.wikipedia.org/wiki/Two-phase_commit_protocol（2026-11-03） | doc-external（secondary） |
 | Fencing token 与分布式锁 | https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html（2026-11-03） | doc-external |
@@ -219,19 +219,19 @@ Updated: 2026-11-03
 | RFC 6962 Certificate Transparency | https://datatracker.ietf.org/doc/html/rfc6962（2026-11-03） | doc-external |
 | Saga | https://www.cs.cornell.edu/andru/cs711/2002fa/reading/sagas.pdf（2026-11-03） | doc-external |
 | CUSUM、预测市场、IBNR、免疫记忆、公地治理（仅 watch/research，不支撑本文结论） | https://en.wikipedia.org/wiki/CUSUM、https://en.wikipedia.org/wiki/Prediction_market、https://en.wikipedia.org/wiki/Incurred_but_not_reported、https://en.wikipedia.org/wiki/Immunological_memory、https://en.wikipedia.org/wiki/Public_good_%28economics%29（2026-11-03） | doc-external（secondary） |
-| M0 state_digest 只覆盖四表、未知事件静默 | ORSI `packages/orsi-core/src/projection.rs:16-218,251-271` | code-confirmed |
-| M0 append 单事务、全链/投影校验 | ORSI `packages/orsi-core/src/store.rs:217-318,645-709` | code-confirmed |
-| M0 forged_replay 重算 hash 后可 verifiable、语义 replay 拒绝 | ORSI `packages/orsi-core/tests/forged_replay.rs:104-144` | test-confirmed |
+| M0 state_digest 只覆盖四表、未知事件静默 | RSI `crates/rsi-core/src/projection.rs:16-218,251-271` | code-confirmed |
+| M0 append 单事务、全链/投影校验 | RSI `crates/rsi-core/src/store.rs:217-318,645-709` | code-confirmed |
+| M0 forged_replay 重算 hash 后可 verifiable、语义 replay 拒绝 | RSI `crates/rsi-core/tests/forged_replay.rs:104-144` | test-confirmed |
 | M1 非目标：Verified sandbox、WorkspaceSnapshot、daemon、签名 checkpoint | [M1 Runtime 实施规格](../plans/2026-11-03-m1-runtime-implementation.md):16,30-44 | doc-confirmed（draft） |
-| 机会地图：M1 不跳过、四本账、不卖 RSI | [机会地图](2026-11-03-orsi-opportunity-map.md):38,42,50-51,73-78,96-98,129,143 | ORSI 文档 |
+| 机会地图：M1 不跳过、四本账、不卖 RSI | [机会地图](2026-11-03-rsi-opportunity-map.md):38,42,50-51,73-78,96-98,129,143 | RSI 文档 |
 
-**引用口径。** 外部机制的详细规范以 primary source 为准；本文只借结构，不复刻协议。法律、审计、保险与医疗类资料多为 secondary，只作证据纪律，不作合规、可采性或安全证明。跨领域迁移本身一律 inference，不能因为来源领域成熟就把 ORSI 的实现标成 code-confirmed。
+**引用口径。** 外部机制的详细规范以 primary source 为准；本文只借结构，不复刻协议。法律、审计、保险与医疗类资料多为 secondary，只作证据纪律，不作合规、可采性或安全证明。跨领域迁移本身一律 inference，不能因为来源领域成熟就把 RSI 的实现标成 code-confirmed。
 
 ## 适用边界
 
-- 本文基于 ORSI 源码与 M1 草案、八个领域的公开资料与现有研究的静态阅读；未运行克隆仓库代码、未安装依赖、未做进程树、fence、接管、证书、CRDT 或透明日志实验。
+- 本文基于 RSI 源码与 M1 草案、八个领域的公开资料与现有研究的静态阅读；未运行克隆仓库代码、未安装依赖、未做进程树、fence、接管、证书、CRDT 或透明日志实验。
 - 161 项测试已于 2026-11-05 复跑通过；M1 尚未实现；所有 M1 接口、字段与阈值都是草案，不是已落地能力。
 - 外部领域结论只用于结构迁移；法律/审计/保险/医疗资料多为 secondary，不作合规承诺；STPA/FMEA 只作负例生成，不作安全证明。
-- 结论适用于本地优先、单事件日志写者、多 adapter/tool 进程、单活跃 Step 的 ORSI M1；多写者、多副本、多主机、daemon、Verified sandbox、WorkspaceSnapshot 的前提不存在，相关机制只进 M2/M3 research 或 reject。
+- 结论适用于本地优先、单事件日志写者、多 adapter/tool 进程、单活跃 Step 的 RSI M1；多写者、多副本、多主机、daemon、Verified sandbox、WorkspaceSnapshot 的前提不存在，相关机制只进 M2/M3 research 或 reject。
 - 文中 ProcessIdentity、Alive/Suspect/Dead、step_digest、policy_digest、IdempotencyView、ProjectionCertificate、MerkleTransparencyLog、AutonomyMode、SagaRole 等均为候选；v1 仍是 draft，任何进入 M1 的字段必须写 ADR/note 并更新实施规格。
-- 参考项目与第三方资料的许可证见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 参考项目与第三方资料的许可证见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

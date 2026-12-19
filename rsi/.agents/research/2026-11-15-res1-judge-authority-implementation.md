@@ -40,7 +40,7 @@ Updated: 2026-11-16
 
 - **J-11 judge 形状错误。** `judge` 非 object、`advisory_only`/`same_source` 非 bool 时是 typed `CheckError`，不产出报告，CLI exit 1。**设计已规定**：schema 要求 `judge` 为 object/null、两个字段为 bool（`res1-claim-1.schema.json:1213`–`1231`），且这与 `anchor` 的「null 当缺省、非对象是 typed error」解析范式一致（`res1_check.rs:1762`–`1771`）。
 
-- **J-12 `verifier_id`、`calibration_id` 与 calibration 内部字段。** checker 仍不把 `calibration` 内容当作判据；但 2026-11-16 的 digest identity hardening 已把 present 且非 null 的 `verifier_id`/`calibration_id` 投影进 `request_digest`（与 `approval_mode`、`grant_ref` 同批），所以“身份字段不进 digest”的旧说法已被取代。`calibration` 的 gold_set/metrics/thresholds 仍不进 digest、不产生 finding/cap；`calibration` 标 `pending_s2`，没有签署阈值（`res1-claim-1.schema.json` judge 的 `x-orsi-status`）。
+- **J-12 `verifier_id`、`calibration_id` 与 calibration 内部字段。** checker 仍不把 `calibration` 内容当作判据；但 2026-11-16 的 digest identity hardening 已把 present 且非 null 的 `verifier_id`/`calibration_id` 投影进 `request_digest`（与 `approval_mode`、`grant_ref` 同批），所以“身份字段不进 digest”的旧说法已被取代。`calibration` 的 gold_set/metrics/thresholds 仍不进 digest、不产生 finding/cap；`calibration` 标 `pending_s2`，没有签署阈值（`res1-claim-1.schema.json` judge 的 `x-rsi-status`）。
 
 **严重度。** `judge.authority` 的 REJECT 在 C 链与 D 链都取 rank 6，`judge.same_source` 的 C1 在 improvement 取 rank 3、对 diagnostic 返回 `None` 被 `effective_grade` 忽略（`res1_check.rs:397`–`408`、`:3443`–`3458`）；因此前两个 REJECT 家族中立、后一个 C1 只对 improvement 生成。
 
@@ -76,7 +76,7 @@ Updated: 2026-11-16
 
 **checker note。** 在 [checker note](../notes/implemented/architecture/2026-11-14-res1-check-validator.md) 的 Decision 段补 judge 解析、`E_JUDGE_AUTHORITY`、`judge.authority` REJECT 与 `judge.same_source` C1；把 Consequences 里「contamination、judge、…未建模」（第 32 行）改为「contamination、…未建模，judge authority 已机械实现」；更新第 30 行的 116 项计数为实际值，并顺带修正第 38 行 `tests/res1_schema.rs` 的 21 项旧计数（实际当前是 27 项）；append 一条实现状态，不删除旧句。
 
-**README。** 修改 [评测器 README](../../packages/orsi-eval-demo/README.md) 的第 3 行总述、`--res1-check` 小节简介（约第 316 行）、第 318 行输入字段清单（补「可选 `verifier.judge` 的 `advisory_only`/`same_source`」与旧 claim 兼容说明）、第 332 行 cap 规则边界（把 judge 从「不含」名单移出并写 judge 两维）、第 377 行边界陈述，以及第 760 行以后的 `src/res1_check.rs`/`tests/res1_check.rs`/`tests/res1_golden.rs` 清单与计数。
+**README。** 修改 [评测器 README](../../crates/rsi-eval-demo/README.md) 的第 3 行总述、`--res1-check` 小节简介（约第 316 行）、第 318 行输入字段清单（补「可选 `verifier.judge` 的 `advisory_only`/`same_source`」与旧 claim 兼容说明）、第 332 行 cap 规则边界（把 judge 从「不含」名单移出并写 judge 两维）、第 377 行边界陈述，以及第 760 行以后的 `src/res1_check.rs`/`tests/res1_check.rs`/`tests/res1_golden.rs` 清单与计数。
 
 **设计 §3.3。** 把执行状态（`2026-11-13-res1-design.md:271`）里的 judge 从「未建模」名单移到已实现列表，写明只实现了 `advisory_only` 与 `same_source` 两个可读信号、judge 产生 verdict 仍不可机械检测；若 owner 同意 `judge.same_source` 的 cap，同批补 §3.3 矩阵行与维度名，否则 README 只描述 §5.8 的规则而不声称矩阵完整。
 
@@ -101,7 +101,7 @@ Updated: 2026-11-16
 
 ## Implementation status（2026-11-15）
 
-实现已按本文落地到 `packages/orsi-eval-demo/src/res1_check.rs` 与两个测试文件：judge 可选解析（`judge: null` 等同缺省）、`E_JUDGE_AUTHORITY` findings、`judge.authority` REJECT 与 `judge.same_source` C1 caps、present-only digest 投影、defeater `target_ref` 对 `/verifier/judge/advisory_only` 的可寻址性，以及无 judge 旧 claim 的 pinned digest（`0cf90557…`）与 fixture digest（`a1e0a3fc…`）回归。
+实现已按本文落地到 `crates/rsi-eval-demo/src/res1_check.rs` 与两个测试文件：judge 可选解析（`judge: null` 等同缺省）、`E_JUDGE_AUTHORITY` findings、`judge.authority` REJECT 与 `judge.same_source` C1 caps、present-only digest 投影、defeater `target_ref` 对 `/verifier/judge/advisory_only` 的可寻址性，以及无 judge 旧 claim 的 pinned digest（`0cf90557…`）与 fixture digest（`a1e0a3fc…`）回归。
 
 与规格的差异与边界：
 
@@ -119,12 +119,12 @@ Updated: 2026-11-16
 - [RES-1 设计草案 §3.3 上限矩阵与执行状态](../plans/2026-11-13-res1-design.md)
 - [J1 judge 校准报告](2026-11-15-res1-judge-calibration.md)
 - [RES-1 claim envelope 检查器笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)
-- [res1-claim-1 schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json)
-- [checker 源码](../../packages/orsi-eval-demo/src/res1_check.rs)
-- [checker 测试](../../packages/orsi-eval-demo/tests/res1_check.rs)
-- [golden 测试](../../packages/orsi-eval-demo/tests/res1_golden.rs)
-- [schema 测试](../../packages/orsi-eval-demo/tests/res1_schema.rs)
-- [评测器 README](../../packages/orsi-eval-demo/README.md)
+- [res1-claim-1 schema](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json)
+- [checker 源码](../../crates/rsi-eval-demo/src/res1_check.rs)
+- [checker 测试](../../crates/rsi-eval-demo/tests/res1_check.rs)
+- [golden 测试](../../crates/rsi-eval-demo/tests/res1_golden.rs)
+- [schema 测试](../../crates/rsi-eval-demo/tests/res1_schema.rs)
+- [评测器 README](../../crates/rsi-eval-demo/README.md)
 - [S2 阈值包](2026-11-14-res1-s2-thresholds.md)
 - [claim schema 决策包](2026-11-14-res1-claim-schema-decision.md)
 - [验证器与 Judge 有效性研究](2026-11-06-verifier-judge-validity.md)

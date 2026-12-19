@@ -19,7 +19,7 @@ Status: implemented — 把 `--tool-suite` 的递归字面 matcher 改为官方 
 
 ## Consequences
 
-- `/tmp/orsi-bfcl-v3-simple` 400 条：literal round-trip oracle 394/400（simple_89/94/96/260/337 的 per-key list 字面形状与 simple_363 的 short 名失败），schema-valid derived oracle 400/400，semantic mismatch 6；`dataset.expressible_cases=400`。schema name + scalar dict values 的 400 条 predictions 得 400/400；sample 30/seed 0（含 simple_260）得 30/30，而 literal oracle 同样本 29/30。
+- `/tmp/rsi-bfcl-v3-simple` 400 条：literal round-trip oracle 394/400（simple_89/94/96/260/337 的 per-key list 字面形状与 simple_363 的 short 名失败），schema-valid derived oracle 400/400，semantic mismatch 6；`dataset.expressible_cases=400`。schema name + scalar dict values 的 400 条 predictions 得 400/400；sample 30/seed 0（含 simple_260）得 30/30，而 literal oracle 同样本 29/30。
 - 对验收变体逐条对照官方 Python 模拟：numeric-string 392/400、int-as-float 398/400、empty-sentinel 397/400、string-case 399/400、string-punct 398/400，失败 ID 与官方模拟完全一致；underscore-name 变体本仓 399/400，而按不转换的模型模拟是 233/400，差异是本仓按 finding 显式同时接受 dotted 与 underscored schema 名（已写入 false-accept caveat）。
 - sample 30/seed 7 的真实 saved candidate 仍是 1/30、gain 1、C1/ACCEPT；空 predictions 仍 0/30、C0/REJECT。修正没有改变这两个验收结论，但去掉了 dict/type/string 方向的 false accept 与 false reject 通道。
 - 仍不是官方 BFCL AST checker：不解析 Python/Java/JS call 文本，不模拟 per-model `underscore_to_dot` 策略，不递归处理 dict value 内的 nested dict，也不做数组以外的一层以上 nested type check；报告只写 `derived_expected_call_match`。本笔记写作时 matcher 只覆盖 simple 单 call；multiple 与 parallel 的后续接入见 [BFCL tool suite 扩到 multiple、live-simple 与 parallel 类别](2026-11-12-bfcl-category-expansion.md)。
@@ -28,8 +28,8 @@ Status: implemented — 把 `--tool-suite` 的递归字面 matcher 改为官方 
 
 ## Related
 
-- [BFCL tool-call matcher 实现](../../../../packages/orsi-eval-demo/src/tool_suite.rs)
-- [tool_call 测试](../../../../packages/orsi-eval-demo/tests/tool_call.rs)
-- [orsi-eval-demo README](../../../../packages/orsi-eval-demo/README.md)
+- [BFCL tool-call matcher 实现](../../../../crates/rsi-eval-demo/src/tool_suite.rs)
+- [tool_call 测试](../../../../crates/rsi-eval-demo/tests/tool_call.rs)
+- [rsi-eval-demo README](../../../../crates/rsi-eval-demo/README.md)
 - [Agent 评测数据集调研](../../../research/2026-11-10-agent-eval-datasets.md)
 - [RES-0 评测标准](../../../plans/2026-11-08-rsi-eval-standard-v0.md)

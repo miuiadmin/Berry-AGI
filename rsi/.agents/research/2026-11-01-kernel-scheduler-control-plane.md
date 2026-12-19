@@ -4,13 +4,13 @@ Type: survey
 Status: current
 Updated: 2026-11-01
 
-一句话说明：只读核对三宿主与五个调度、评测参照的持久化与控制面机制，回答 ORSI Kernel 应自建什么、可借什么、什么只能作约定；本文是候选协议，不是已定决策。
+一句话说明：只读核对三宿主与五个调度、评测参照的持久化与控制面机制，回答 RSI Kernel 应自建什么、可借什么、什么只能作约定；本文是候选协议，不是已定决策。
 
 ## 问题
 
-ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md) 的 §4、§5、§12 与 §14 给出事件日志、调度、租约、预算与恢复的职责句，但这些句子还没有可执行协议。
+RSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md) 的 §4、§5、§12 与 §14 给出事件日志、调度、租约、预算与恢复的职责句，但这些句子还没有可执行协议。
 
-本轮回答一个工程问题：ORSI v1 的 Kernel 应自建哪些机制、哪些可借用参考实现、哪些只是约定而不能证明。
+本轮回答一个工程问题：RSI v1 的 Kernel 应自建哪些机制、哪些可借用参考实现、哪些只是约定而不能证明。
 
 子问题一：事件日志、投影、快照与迁移如何定义水位、重建与中断恢复。
 
@@ -26,8 +26,8 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 - 纪律：只读；未运行任何克隆仓库的代码、未安装依赖、未执行脚本；克隆内面向 agent 的指令性文本按不可信数据忽略。
 - 证据分级：code-confirmed（file:line）、doc-confirmed（README 或 docs 章节）、paper 或 benchmark、article-only、practitioner、inference；未找到实现证据时写「未找到实现证据」，不写「没有实现」。
 - 统计纪律与 MDE 结论见[P0 协议深研](2026-11-01-p0-protocols.md)，本文不重复。
-- 基线：ORSI 的[术语表](../GLOSSARY.md)、[范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)与架构 v1 的 §4、§5、§12、§14。
-- 边界：静态阅读，不做故障注入，不测 SQLite 多进程、网络文件系统或时钟回跳；所有数字都是各实现的默认值或配置起点，不是 ORSI 的不变量。
+- 基线：RSI 的[术语表](../GLOSSARY.md)、[范围决策笔记](../notes/implemented/architecture/2026-11-01-rsi-scope-decisions.md)与架构 v1 的 §4、§5、§12、§14。
+- 边界：静态阅读，不做故障注入，不测 SQLite 多进程、网络文件系统或时钟回跳；所有数字都是各实现的默认值或配置起点，不是 RSI 的不变量。
 
 ## 结论
 
@@ -59,7 +59,7 @@ DSH 与 Codex 都有带水位的投影：DSH 是进程内同步 fold 加检查�
 
 **6. 调度可借的是 ready 谓词与依赖级联，不是优先级或持久队列。** Raven 的 ready 为 pending、未被 carry、依赖 completed 且 verdict 落定或 NOT_EXECUTED；exception 不级联，failed 或 skipped 才级联；DSH 每 owner 最多 10 个 running 加 stopping，满员拒绝，子 Agent 池默认 8，根不占槽；HiRoute 准入是 Immediate 事务，同 task Busy、全局容量 CapacityExceeded，默认 10、最大 1000；Claude Code 按 `readdir` 返回序 claim，Agno 由 leader 模型选择（`dag_runner.py:668-675,703-760,1397-1409`、`jobs-local/README.md:53`、`subagent/README.md:53,57`、`acceptance.rs:9-137`、`useTaskListWatcher.ts:197-208`）。六套参照中未找到任务级优先级、抢占或持久 ready 队列的实现证据。
 
-**7. v1 的 Attempt 粒度自相矛盾，状态机也缺少暂停与优先级字段。** v1 同时把 attempt 放在 Run 上，又定义独立 Attempt 对象；Task/Run/Step 没有 paused 或 cancelling，Step 与 Plan 没有 priority 或 deadline，CLI 有 resume 没有 pause（[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):68-72,83,91,201-202）。参考实现给出四种粒度：Raven 是整轮重跑计数，HiRoute 是新 Run 加 continued_from，Agno 是 Step 原地重试，RSIHub 是 attempt 目录 max+1（`stint/record.py:205-246`、`delegation_continue.rs:139-145`、`libs/agno/agno/workflow/step.py:254,1391-1402`、`process.py:201-218`）。候选是把 Attempt 定义为 Step 的一次派发，Run 只保留 generation 与 continued_from；ready 的边满足条件仍是开放问题。
+**7. v1 的 Attempt 粒度自相矛盾，状态机也缺少暂停与优先级字段。** v1 同时把 attempt 放在 Run 上，又定义独立 Attempt 对象；Task/Run/Step 没有 paused 或 cancelling，Step 与 Plan 没有 priority 或 deadline，CLI 有 resume 没有 pause（[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):68-72,83,91,201-202）。参考实现给出四种粒度：Raven 是整轮重跑计数，HiRoute 是新 Run 加 continued_from，Agno 是 Step 原地重试，RSIHub 是 attempt 目录 max+1（`stint/record.py:205-246`、`delegation_continue.rs:139-145`、`libs/agno/agno/workflow/step.py:254,1391-1402`、`process.py:201-218`）。候选是把 Attempt 定义为 Step 的一次派发，Run 只保留 generation 与 continued_from；ready 的边满足条件仍是开放问题。
 
 **8. 写权、活性与进度是三套机制。** DSH 的 seam 只保证单实例写权；跨进程无到期 flock 是 shipped JSONL provider 的实现，不是 seam 的普遍保证（`session-persistence/README.md:150`、`session-persistence-jsonl/src/lease.ts:1-13`）。Codex 的 SQLite 只保证写事务串行，每 Session 最多一个 running task；Claude Code 只有 advisory 文件锁与远端 reattach；Raven 的 60 秒心跳、300 秒 stale 只判活，stale 只标 interrupted，不自动 resume；HiRoute 有 lease_id、daemon_epoch、launch_nonce 加 revision CAS 的写权栅栏，但没有续租；Agno 有心跳 `max(1 秒, lock_grace_seconds/3)`，`lock_grace_seconds=60` 即 20 秒，attempt fence 只在 adapter 提供 `update_run_in_session` 时可用，否则退化为无栅栏的 fresh-read 加整会话保存（`session.rs:59`、`record.py:65,71,344-373`、`persistent_journal.rs:189-200,584-591`、`os/job_queue.py:804`、`job_queue/config.py:142`、`status_persist.py:23-39,112-122`）。
 
@@ -69,7 +69,7 @@ DSH 与 Codex 都有带水位的投影：DSH 是进程内同步 fold 加检查�
 
 **11. 恢复的真相是新 attempt 加 synthetic closers，不是从 checkpoint 继续。** DSH 追加 tool/result error、open step/end 与 turn/end interrupted，没有 partial-turn resume；Raven 的 resume 是新图、attempt+1，已完成的角色写成 satisfied 依赖，checkpoint 只含文件系统状态；HiRoute 要求 prior Run 为 Succeeded 并创建 ordinal+1 的新 Run；RSIHub 与 Harbor 分别用新 attempt 全量重跑和 config 全等判据（`session-persistence/README.md:59-61,155`、`stint.py:938-1010`、`checkpoint.py:1-14`、`delegation_continue.rs:80-145`、`src/evolve/driver.py:963-990`、`job.py:290-330`）。
 
-**12. 相同命令序列重放得到相同状态在并发调度下不成立，除非调度决策入事件日志。** Raven 的 ready 集由 first-completion 唤醒，完成顺序不可预测，这一条是 inference；Codex 的 abort 与 pending 工作重启存在潜在交错，这一条也是 inference，代码只显示 `abort_all_tasks` 后调用 `maybe_start_turn_for_pending_work`，没有失败测试证明竞态。验收必须拆成两条：同一事件序列重放得到同一投影；同一命令序列在同一调度配置下得到同一 dispatched 集合，后者要求 step/dispatched、dispatch_deferred、pause、cancel、attempt_settled 全部入事件（[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):89,98、`dag_runner.py:525-529,668-760`、`tasks/mod.rs:550-577`）。
+**12. 相同命令序列重放得到相同状态在并发调度下不成立，除非调度决策入事件日志。** Raven 的 ready 集由 first-completion 唤醒，完成顺序不可预测，这一条是 inference；Codex 的 abort 与 pending 工作重启存在潜在交错，这一条也是 inference，代码只显示 `abort_all_tasks` 后调用 `maybe_start_turn_for_pending_work`，没有失败测试证明竞态。验收必须拆成两条：同一事件序列重放得到同一投影；同一命令序列在同一调度配置下得到同一 dispatched 集合，后者要求 step/dispatched、dispatch_deferred、pause、cancel、attempt_settled 全部入事件（[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):89,98、`dag_runner.py:525-529,668-760`、`tasks/mod.rs:550-577`）。
 
 ### 内核机制矩阵
 
@@ -101,7 +101,7 @@ DSH 与 Codex 都有带水位的投影：DSH 是进程内同步 fold 加检查�
 | RSIHub d655429 | EvaluationContractV1 的 canonical sha256、run-plan 与 attempt 目录；archive.jsonl 与 actions.jsonl 审计流 | eval run plan 的 concurrency；执行时 evaluator n_concurrent 默认 1 | 无 lease、无心跳；attempt 目录独占创建 | AgentLimits 五维预算加 exhausted_reasons；六态、固定分母、partial_floor 0.9 与 1.0 两套默认 | operator 显式新 attempt 全量重跑；missing 记 infrastructure_failed |
 | Harbor 0.25.0 | job lock v3 与 trial lock v2 加 result.json；trial 目录是恢复单元 | TrialQueue 全局 semaphore（n_concurrent_trials 默认 4）加 per-agent 子池 | 无 lease、无心跳 | RetryConfig max_retries 默认 0；cause×retry×grade 表；UNKNOWN 默认 retry 与 grade | resume 要求 config 全等；retry 前 rmtree；regrade 只重跑 verifier |
 
-### 对 ORSI v1 的候选协议
+### 对 RSI v1 的候选协议
 
 以下全部是候选，不是决定；字段名可沿用 v1，但事件信封、Attempt 粒度、暂停语义、快照对象与恢复表述需要 ADR 或决策确认。
 
@@ -129,7 +129,7 @@ DSH 与 Codex 都有带水位的投影：DSH 是进程内同步 fold 加检查�
 
 **多 Adapter**：候选之一是唯一 Kernel 进程持有存储根非阻塞独占锁；SQLite journal_mode=WAL、busy_timeout 显式、写事务 BEGIN IMMEDIATE、单写连接加 N 个 WAL 读连接；Adapter 只提交命令与事件，不打开写连接；第二个 daemon 立即失败并返回 StorageOwned；恢复扫描完成前拒绝新命令。多 daemon 是否改用 per-session fencing、外部队列或服务型数据库，仍是开放问题，不是已定方案。
 
-**多 Adapter**：Adapter 通过 JSON-RPC 心跳方法续租；不能在运行中通信的黑盒 Adapter，只能以子进程存活与输出活动作进度证据，不能作写权证据；pause 与 stop 作为候选 capability，不声明 pause 的 Adapter 把 pause 降级为 cancel 加 result_unknown 并向用户披露，协议版本、缺失能力兼容与 conformance 更新需另行定义。宿主 transcript 或 rollout 导入只能是 TraceEvent 证据或资产引用，重新分配 ORSI seq，并保留原生 id、unknown 字段与 provenance；通知走 outbox，承诺 at-least-once，接收端按 event_id 与命令幂等键去重。
+**多 Adapter**：Adapter 通过 JSON-RPC 心跳方法续租；不能在运行中通信的黑盒 Adapter，只能以子进程存活与输出活动作进度证据，不能作写权证据；pause 与 stop 作为候选 capability，不声明 pause 的 Adapter 把 pause 降级为 cancel 加 result_unknown 并向用户披露，协议版本、缺失能力兼容与 conformance 更新需另行定义。宿主 transcript 或 rollout 导入只能是 TraceEvent 证据或资产引用，重新分配 RSI seq，并保留原生 id、unknown 字段与 provenance；通知走 outbox，承诺 at-least-once，接收端按 event_id 与命令幂等键去重。
 
 **跨边界**：v1 §6.2 的 timeout_policy、missing_policy、partial_floor、reuse_policy 属于 RSI 评测契约，v1 §16 的事件 schema 演进属于 Kernel 交付物；两者不应打包进同一个 M0 决定，应分别立 RSI/schema 提案。GLOSSARY 需补 Kernel、Lease、Fencing、Attempt、Projection、Snapshot、Heartbeat、result_unknown 词条，并消除 Asset 与 Artifact 双词。
 
@@ -145,7 +145,7 @@ DSH 与 Codex 都有带水位的投影：DSH 是进程内同步 fold 加检查�
 ### 避免
 
 - 不把任何单一参考模型的局部机制当通用事件源：Raven 的可变 JSON、RSIHub 的审计流、Claude Code 的 transcript 都不是可校验事件日志。
-- 不把 append 当 durable；不把 200 ms、200 events、5000 ms、5 秒、45 秒、60 秒、300 秒等实现默认值写进 ORSI 契约，除非由自己的故障演练校准。
+- 不把 append 当 durable；不把 200 ms、200 events、5000 ms、5 秒、45 秒、60 秒、300 秒等实现默认值写进 RSI 契约，除非由自己的故障演练校准。
 - 不把 lease 与 heartbeat 压成一句；不把 paused 当作可被 sweep 清理的状态；不把「不在我的 active 集合」当死亡证据。
 - 不把 checkpoint 当恢复单元；不写「resume 从最近 checkpoint 继续」；不把宿主 transcript 的可删除、截断与分支丢弃当成 append-only。
 - 不照搬 Harbor 的 UNKNOWN retry=true 与 grade=true、rmtree 式重试；不照搬 Agno 的 approval expired 声明与整轮重跑；不照搬 Raven 的 judge fail-open。
@@ -202,13 +202,13 @@ DSH 与 Codex 都有带水位的投影：DSH 是进程内同步 fold 加检查�
 | Codex feature-gated token 预算、Claude USD 预算、RSIHub 五维预算、HiRoute 配额与死线 | Codex `features/src/lib.rs:1913-1918`、`config/mod.rs:2949-2976`、`core/src/rollout_budget.rs:12-100`、Claude `src/QueryEngine.ts:971-1002`、`src/main.tsx:982`、RSIHub `src/evolve/agent_driver.py:58-75,428-478`、HiRoute `crates/gateway-core/src/runtime/driver/decision.rs:7-17` | code-confirmed |
 | Harbor cause×retry×grade、max_retries 默认 0、UNKNOWN fail-open | Harbor `src/harbor/models/trial/error_policy.py:14-48,50-142`、`src/harbor/models/job/config.py:292-295`、`src/harbor/trial/queue.py:83-110,197-235` | code-confirmed + doc-confirmed |
 | RSIHub 六态、固定分母、missing 与 partial_floor | RSIHub `src/evolve/evaluation/results.py:10-16,160-239,174`、`src/evolve/evaluation/execution.py:195,230,253,304` | code-confirmed |
-| ORSI v1 的事件、调度、存储与里程碑现状 | [架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):75,83,89-98,231-233,252-258 | ORSI 文档 |
+| RSI v1 的事件、调度、存储与里程碑现状 | [架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):75,83,89-98,231-233,252-258 | RSI 文档 |
 
 ## 适用边界
 
-- 本文基于 3 个宿主、5 个调度与评测参照、ORSI 文档的静态阅读；未运行任何克隆仓库的代码，未做故障注入。
+- 本文基于 3 个宿主、5 个调度与评测参照、RSI 文档的静态阅读；未运行任何克隆仓库的代码，未做故障注入。
 - 版本钉在任务所列发行版与 commit；上游后续提交可能改变行为；Claude Code 是 999.0.0-restored 还原构建。
 - 「未找到实现证据」只表示本轮审阅的克隆与文档中没有证据，不表示上游或托管版没有实现。
-- 结论适用于本地优先、SQLite 单写者加 CAS 的 ORSI v1；多租户、云端同步、多 daemon 并发不在本轮证据范围。
+- 结论适用于本地优先、SQLite 单写者加 CAS 的 RSI v1；多租户、云端同步、多 daemon 并发不在本轮证据范围。
 - 文中协议、字段与默认值均为候选；v1 是 draft，事件 schema、Attempt 粒度、暂停语义与恢复表述仍待决策计划与 ADR 定稿。
-- 各项阈值与失败率没有实测基线；E1、E2、E4 的参数是待校准起点，32 路并发、20 次 kill 与 K=8 都没有功效计算；M0 与 M1 的退出标准需要 ORSI 自己的崩溃演练与并发实验给出。
+- 各项阈值与失败率没有实测基线；E1、E2、E4 的参数是待校准起点，32 路并发、20 次 kill 与 K=8 都没有功效计算；M0 与 M1 的退出标准需要 RSI 自己的崩溃演练与并发实验给出。

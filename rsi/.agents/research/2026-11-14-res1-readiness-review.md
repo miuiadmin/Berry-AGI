@@ -24,7 +24,7 @@ Updated: 2026-11-17
 
 ### 0.4 边界
 
-本文是 readiness 快照，不是 owner 签署，也不是实测报告。A1 `--res1-anchor-manifest` 已完成独立审查；manifest↔claim digest 契约已修（`other_splits[].task_set_digest` 原样回显为 `disjointness[].checked_digest`，`task_set_digest` 改为纯任务集身份，`selection_digest` 绑定 frame/n），测试 44 项。2026-11-16 只同步了 §2 S2 anchor 行的缺 anchor cap 描述；矩阵其余行、owner 决策计数（0/16）与测试计数仍是 2026-11-14 快照，当前行为见 [checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md) 与 [评测器 README](../../packages/orsi-eval-demo/README.md)。
+本文是 readiness 快照，不是 owner 签署，也不是实测报告。A1 `--res1-anchor-manifest` 已完成独立审查；manifest↔claim digest 契约已修（`other_splits[].task_set_digest` 原样回显为 `disjointness[].checked_digest`，`task_set_digest` 改为纯任务集身份，`selection_digest` 绑定 frame/n），测试 44 项。2026-11-16 只同步了 §2 S2 anchor 行的缺 anchor cap 描述；矩阵其余行、owner 决策计数（0/16）与测试计数仍是 2026-11-14 快照，当前行为见 [checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md) 与 [评测器 README](../../crates/rsi-eval-demo/README.md)。
 
 ## 1. 结论
 
@@ -118,5 +118,5 @@ Updated: 2026-11-17
 - [RES-1 S2 阈值决策包](2026-11-14-res1-s2-thresholds.md)
 - [RES-1 S2 pilot 设计](2026-11-14-res1-s2-pilot-design.md)
 - [RES-1 P0 协议](2026-11-13-res1-p0-protocol.md)
-- [ORSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)
+- [RSI 参考项目深挖](2026-11-14-reference-projects-deep-dive.md)
 - [res1-check 检查器笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)

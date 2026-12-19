@@ -16,9 +16,9 @@ M1.0 仍不可实现，原因不是代码尚未写，而是规格里存在会直
 
 ## 方法与证据边界
 
-本研究由三路侦察、三路评审、综合、红队与修订组成：侦察覆盖 M0 代码事实、M1 规格条文、本地研究与 `参考项目/` 只读实现；评审分别检查 v1/v2 哈希兼容、SQLite 迁移与崩溃一致性、checkpoint 与批量幂等；红队逐条攻击可实现性与测试可观测性。
+本研究由三路侦察、三路评审、综合、红队与修订组成：侦察覆盖 M0 代码事实、M1 规格条文、本地研究与 `references/` 只读实现；评审分别检查 v1/v2 哈希兼容、SQLite 迁移与崩溃一致性、checkpoint 与批量幂等；红队逐条攻击可实现性与测试可观测性。
 
-证据分三级：代码事实（`packages/` 的 file:line）、规格条文（M1 规格与就绪报告的 file:line）、外部文档（SQLite 官方文档与既有研究）。评审自算的哈希向量只作候选，不能替代 T0 baseline 二进制导出的 v1 golden；真实掉电、fsync 谎报、NFS 与 SQLite 3.46.0 的 WAL-reset 竞态没有在本机实测，相关结论标为外部证据。
+证据分三级：代码事实（`crates/` 的 file:line）、规格条文（M1 规格与就绪报告的 file:line）、外部文档（SQLite 官方文档与既有研究）。评审自算的哈希向量只作候选，不能替代 T0 baseline 二进制导出的 v1 golden；真实掉电、fsync 谎报、NFS 与 SQLite 3.46.0 的 WAL-reset 竞态没有在本机实测，相关结论标为外部证据。
 
 本文是验证研究，不修改 M1 规格，也不签署任何 ADR；下文所有「建议」都是待 owner 决策的草案。
 
@@ -26,11 +26,11 @@ M1.0 仍不可实现，原因不是代码尚未写，而是规格里存在会直
 
 ### v1 哈希键集合没有冻结
 
-M0 的 v1 哈希不是对 `payload_json` 字节做 sha256，而是对 11 键 map 的 canonical JSON 做域分隔 sha256：`seq`、`event_id`、`event_type`、`actor`、`task_id`、`run_id`、`attempt_id`、`step_id`、`payload`、`prev_hash`、`recorded_at`。四个可选 id 为 `None` 时键完全缺席，不是写 `null`；空串保留为键值；`payload` 使用解析后的 `Value`；`recorded_at` 是不透明字符串，不做时间归一。实现见 `packages/orsi-core/src/event.rs:12-43`，canonical 规则见 `packages/orsi-core/src/canonical.rs:18-59`。
+M0 的 v1 哈希不是对 `payload_json` 字节做 sha256，而是对 11 键 map 的 canonical JSON 做域分隔 sha256：`seq`、`event_id`、`event_type`、`actor`、`task_id`、`run_id`、`attempt_id`、`step_id`、`payload`、`prev_hash`、`recorded_at`。四个可选 id 为 `None` 时键完全缺席，不是写 `null`；空串保留为键值；`payload` 使用解析后的 `Value`；`recorded_at` 是不透明字符串，不做时间归一。实现见 `crates/rsi-core/src/event.rs:12-43`，canonical 规则见 `crates/rsi-core/src/canonical.rs:18-59`。
 
 M1 规格只写「v1 分支独立函数、逐字段复刻 M0」，没有冻结键集合。共享 `EventDraft` 新增 `envelope_version`、`principal`、`origin`、`trace_id`、`plan_id` 后，如果 v1 分支复用同一 map 构造，新字段会泄漏进旧哈希；把 `None` 写成 `null`、把空串归一成 `None`、或直接哈希 `payload_json` 字节，都会让旧日志不可验证。
 
-现有 `packages/orsi-core/tests/chain_tamper.rs:57-104` 的 11 个用例缺 `event_id`、`event_type`、`attempt_id`，测试名「every envelope field is hash covered」与实际覆盖不符。T1 必须用 T0 baseline 未改动二进制导出 3 份 v1 JSONL 与 `expected.json`，同时冻结 `canonical_utf8_b64` 与 `hash_input_utf8_b64`；v1 验证只读，永不重算落库。
+现有 `crates/rsi-core/tests/chain_tamper.rs:57-104` 的 11 个用例缺 `event_id`、`event_type`、`attempt_id`，测试名「every envelope field is hash covered」与实际覆盖不符。T1 必须用 T0 baseline 未改动二进制导出 3 份 v1 JSONL 与 `expected.json`，同时冻结 `canonical_utf8_b64` 与 `hash_input_utf8_b64`；v1 验证只读，永不重算落库。
 
 ### v2 信封的固定形状与字段矩阵不完整
 
@@ -48,11 +48,11 @@ external 的数据库表示需要写死：`payload_json` 是 `NOT NULL`，extern
 
 inline 也有两类校验不能省：`payload_json` 必须逐字节等于 `canonical_json(payload value)`；`payload_sha256`、`payload_size`、`payload_media_type` 是派生列，Full 验证必须重算并与列比较。否则只改空白、键序或派生列不会让事件哈希失配。M1 规格第 114 行的 `payload_sha256 = sha256(canonical_json(payload))` 与 v2 的 `EventPayload` 联合体形状有歧义，ADR-1 必须显式 supersede 或改写。
 
-CAS-first 的持久性还缺一层目录 fsync。`packages/orsi-core/src/cas.rs:90-108` 在 rename 后只 sync 分片目录，`cas.rs:253-280` 新建分片后没有 fsync CAS root；掉电可能丢失整个新建分片目录，导致已提交事件引用不到对象。external 写入顺序必须补 CAS root 与分片目录的 fsync，并加「CAS put 完成、事件提交前 kill」与「新建分片、目录 fsync 前 kill」两个注入点。
+CAS-first 的持久性还缺一层目录 fsync。`crates/rsi-core/src/cas.rs:90-108` 在 rename 后只 sync 分片目录，`cas.rs:253-280` 新建分片后没有 fsync CAS root；掉电可能丢失整个新建分片目录，导致已提交事件引用不到对象。external 写入顺序必须补 CAS root 与分片目录的 fsync，并加「CAS put 完成、事件提交前 kill」与「新建分片、目录 fsync 前 kill」两个注入点。
 
 ### 历史重放路径缺失
 
-`packages/orsi-core/src/doctor.rs:147-154` 与 `packages/orsi-cli/src/cli.rs:520-523` 当前都通过 `replay.append(event.draft())` 重放。`EventStore::append` 永远重新分配 seq 与 hash（`store.rs:217-219`），因此 v2 代码无法正确重放 v1 事件；M1 之后 doctor/replay 会直接失败，或产生与存储不同的哈希。
+`crates/rsi-core/src/doctor.rs:147-154` 与 `crates/rsi-cli/src/cli.rs:520-523` 当前都通过 `replay.append(event.draft())` 重放。`EventStore::append` 永远重新分配 seq 与 hash（`store.rs:217-219`），因此 v2 代码无法正确重放 v1 事件；M1 之后 doctor/replay 会直接失败，或产生与存储不同的哈希。
 
 需要新增 `append_historical` / `verify_replay`：只接受已存储的 `EventRecord`，按存储的 `envelope_version` 重算 hash，不分配 seq/hash；强制 `seq == head+1`、`prev_hash == head`，禁止在 v2 之后插入 v1。该入口必须是 `pub(crate)` / test-util，不是公开写路径。doctor、CLI `replay verify`、迁移备份验证都改走它；v1 行的原 13 列值与字节保持不变，0002 新增列中 `envelope_version=1`、`payload_state`/`payload_version` 为 `NULL`。
 
@@ -64,7 +64,7 @@ M1 规格第 123 行要求「迁移前写 journal，记录 backup_sha256」，�
 
 建议冻结为以下顺序：stop-the-world 并取 writer/maintenance 锁；以读写连接打开，显式 `synchronous=FULL`，macOS 开 `fullfsync`；版本/全链/投影校验、event_type 分布扫描、`quick_check`；`wal_checkpoint(TRUNCATE)` 且要求 busy=0；采集 post-checkpoint source signature；`VACUUM INTO` 唯一 staging（目标不存在或为空、事务外）；fsync 备份文件与父目录并 rename 发布；在备份上跑 `integrity_check`、v1 链/投影、as_of 与签名比对；写 journal `backup_verified`（temp→fsync 文件→rename→fsync 父目录）；`BEGIN IMMEDIATE` 内重验签名，执行 0002 DDL/backfill/v2 投影重建/checkpoint/ledger/maintenance_state/meta bump/user_version，事务内校验后 COMMIT；journal `committed`→`finalized`，释放锁。
 
-`quick_check` 只适合源库前置门，不校验 UNIQUE 与索引内容；备份验证应使用 `integrity_check`。首次 v1→v2 时数据库里没有 journal 表，journal 只能是 home 下的外部文件 `<home>/.orsi/migration-journal.json`（0600），不能等到 0002 之后。
+`quick_check` 只适合源库前置门，不校验 UNIQUE 与索引内容；备份验证应使用 `integrity_check`。首次 v1→v2 时数据库里没有 journal 表，journal 只能是 home 下的外部文件 `<home>/.rsi/migration-journal.json`（0600），不能等到 0002 之后。
 
 ### 旧写入者拒绝机制写反
 
@@ -78,7 +78,7 @@ M1 规格第 123 行要求「迁移前写 journal，记录 backup_sha256」，�
 
 M1 规格第 122 行要求 `EventStore::open` 对旧版本返回 `SchemaUpgradeRequired`，但迁移必须读取并修改 v1 库，不能复用这个入口；`open_read_only` 也在 `store.rs:176` 调用 `validate_initialized`，如果版本门套在只读路径上，doctor/replay 连 v1 库都打不开，doctor 会把它归为 database unreadable，而不是 `migration_required`。备份验证对象也是 v1 库。
 
-需要拆成三个入口：`open_write` 对 v1 返回 typed `SchemaUpgradeRequired`，对 v2 成功，对 v3 返回 `SchemaTooNew`；`open_read_only` 接受 v1/v2 并返回 `SchemaState`（v1=`migration_required`），doctor、replay verify、迁移备份验证都走它；`open_for_migration` 以读写方式打开，只设 pragma，不运行普通 validate/DDL，仅 `orsi migrate` 使用。
+需要拆成三个入口：`open_write` 对 v1 返回 typed `SchemaUpgradeRequired`，对 v2 成功，对 v3 返回 `SchemaTooNew`；`open_read_only` 接受 v1/v2 并返回 `SchemaState`（v1=`migration_required`），doctor、replay verify、迁移备份验证都走它；`open_for_migration` 以读写方式打开，只设 pragma，不运行普通 validate/DDL，仅 `rsi migrate` 使用。
 
 ### fingerprint、STRICT 与 create 的冲突
 
@@ -94,7 +94,7 @@ M1 第 124 行说「回滚只恢复到空 home」，第 573 行又说「只有 e
 
 建议分两种明确模式：空或不存在 home 只验备份 sha256/integrity/链，无增长检查；已有 home 要求当前 event_count/head 等于备份 `as_of` 才允许覆盖，否则 `RestoreWouldLoseEvents`，旧 home 整体移到 `pre-restore-<ts>`，不删除。M1 不提供 `--force` 丢事件。
 
-`VACUUM INTO` 只复制 SQLite 主库，不包含 CAS。恢复到空 home 后，所有 external payload 事件都会因 CAS 缺失而 `MissingContent`。备份单元必须定义成 `orsi.db + cas/ (+ config.json)`；若 M1 只备份 DB，restore 必须要求目标已有匹配 CAS 并逐 `payload_ref` 校验 sha256/size，否则 fail closed。恢复后重设 `journal_mode=WAL`、`synchronous=FULL`，写 `restore_ledger` 并 bump epoch。
+`VACUUM INTO` 只复制 SQLite 主库，不包含 CAS。恢复到空 home 后，所有 external payload 事件都会因 CAS 缺失而 `MissingContent`。备份单元必须定义成 `rsi.db + cas/ (+ config.json)`；若 M1 只备份 DB，restore 必须要求目标已有匹配 CAS 并逐 `payload_ref` 校验 sha256/size，否则 fail closed。恢复后重设 `journal_mode=WAL`、`synchronous=FULL`，写 `restore_ledger` 并 bump epoch。
 
 ### SQLite 版本
 
@@ -110,21 +110,21 @@ M1 的 `chain_checkpoints(seq,event_hash,event_count,projection_digest,projector
 
 间隔也有硬冲突：M1 同时定义 `CHAIN_CHECKPOINT_INTERVAL=256` 与 `APPEND_SUFFIX_WINDOW=64`，按 256 写 checkpoint 时正常后缀可达 255，超过 64 就会周期性失败。建议默认 64/64，或至少保证 window ≥ interval，并重测 3000 append p95 与 10k verify；后缀超限必须返回 `AppendSuffixTooLong`，禁止静默回退全链。
 
-projection checkpoint 不能按现文声称可验证。当前 `projection::state_digest` 只计算四张投影表的全量摘要，没有 checkpoint 时点基态；无法只凭当前投影表验证 `seq>checkpoint` 的投影后缀。应把 projection checkpoint 定义为「全重放证明」：在 interval 边界、迁移、replay rebuild 时，在同一事务内用一次 O(n) verify 加 reset/apply_event 全重放并与在线 digest 比较，成功才写 checkpoint；失败则整个 append 回滚。两次 checkpoint 之间存在显式投影漂移窗口，由下一次 checkpoint、doctor/replay 或 `ORSI_STRICT_APPEND=1` 发现。`PROJECTION_CHECKPOINT_INTERVAL` 当前没有定义，必须在 `version.rs` 明确定义并被 DDL CHECK、stale 判定与测试共同引用。
+projection checkpoint 不能按现文声称可验证。当前 `projection::state_digest` 只计算四张投影表的全量摘要，没有 checkpoint 时点基态；无法只凭当前投影表验证 `seq>checkpoint` 的投影后缀。应把 projection checkpoint 定义为「全重放证明」：在 interval 边界、迁移、replay rebuild 时，在同一事务内用一次 O(n) verify 加 reset/apply_event 全重放并与在线 digest 比较，成功才写 checkpoint；失败则整个 append 回滚。两次 checkpoint 之间存在显式投影漂移窗口，由下一次 checkpoint、doctor/replay 或 `RSI_STRICT_APPEND=1` 发现。`PROJECTION_CHECKPOINT_INTERVAL` 当前没有定义，必须在 `version.rs` 明确定义并被 DDL CHECK、stale 判定与测试共同引用。
 
-STRICT 环境变量的解析也要收紧：核心库只暴露 `AppendPolicy`，不读环境变量；CLI 启动时只读一次 `ORSI_STRICT_APPEND`，未设置/空串/`0` 为默认 `{Checkpoint,Checkpoint}`，精确 `1` 为 `{Full,Full}`，其他值为 typed `InvalidConfiguration` 并退出 2。`backup`/`seal` 在 M1 没有命令，不能继续列为「强制 Full」。
+STRICT 环境变量的解析也要收紧：核心库只暴露 `AppendPolicy`，不读环境变量；CLI 启动时只读一次 `RSI_STRICT_APPEND`，未设置/空串/`0` 为默认 `{Checkpoint,Checkpoint}`，精确 `1` 为 `{Full,Full}`，其他值为 typed `InvalidConfiguration` 并退出 2。`backup`/`seal` 在 M1 没有命令，不能继续列为「强制 Full」。
 
 schema 门也没有覆盖新对象。M0 的 `validate_initialized` 只检查 6 张表和 3 个 meta 键（`store.rs:599-643`），新增 checkpoint/ledger/maintenance_state/backup_catalog 与四个 meta 锚点后，缺表或坏锚点的库会通过 schema 检查，append 才报 raw SQLite 错误。`REQUIRED_TABLES`、meta 必需键、`schema_fingerprint` 与 doctor schema check 必须同源更新。
 
 ### 批量幂等
 
-M1 的 `event_id = "cmd-" + sha256("orsi.cmd.v1" || idempotency_key || command_digest || role || ordinal)` 直接拼接字段，没有分隔与长度前缀，字段边界可以碰撞；`ordinal` 在另一处又写成 `index`，`execute_batch(Vec<Command>)` 重排或拆分后全部 id 改变。`Command` 当前只 derive `Debug/Clone/PartialEq/Eq`（`types.rs:308-309`），没有 `Serialize` 或 canonical 表示，无法计算 digest。
+M1 的 `event_id = "cmd-" + sha256("rsi.cmd.v1" || idempotency_key || command_digest || role || ordinal)` 直接拼接字段，没有分隔与长度前缀，字段边界可以碰撞；`ordinal` 在另一处又写成 `index`，`execute_batch(Vec<Command>)` 重排或拆分后全部 id 改变。`Command` 当前只 derive `Debug/Clone/PartialEq/Eq`（`types.rs:308-309`），没有 `Serialize` 或 canonical 表示，无法计算 digest。
 
-建议 preimage 改为显式 canonical map 加域分隔：`orsi.cmd.v1\n` + `{batch_schema_version, principal, idempotency_key, command_digest, role, ordinal, occurrence}`。`principal` 用完整身份（kind、id、delegated_by、delegation_grant_id），不能只用 id；`role` 用事件注册表的精确 `event_type`；`ordinal` 为 0-based；`occurrence` 表示同一 `command_digest` 在本批中第几次出现，取代位置型 `command_index`。批次定义为有序命令向量，拆分/合并视为不同批次，必须写进 ADR 并补负例。
+建议 preimage 改为显式 canonical map 加域分隔：`rsi.cmd.v1\n` + `{batch_schema_version, principal, idempotency_key, command_digest, role, ordinal, occurrence}`。`principal` 用完整身份（kind、id、delegated_by、delegation_grant_id），不能只用 id；`role` 用事件注册表的精确 `event_type`；`ordinal` 为 0-based；`occurrence` 表示同一 `command_digest` 在本批中第几次出现，取代位置型 `command_index`。批次定义为有序命令向量，拆分/合并视为不同批次，必须写进 ADR 并补负例。
 
-`command_digest` 需要 `CommandCanonicalV1`：每个 `Command` 变体显式映射为固定 map，可选字段显式 null，不包含 `CommandContext`/principal/origin/trace_id/dry_run，域为 `orsi.command.v1`。`idempotency_key` 非空、长度 1..128、仅 ASCII 可见字符。
+`command_digest` 需要 `CommandCanonicalV1`：每个 `Command` 变体显式映射为固定 map，可选字段显式 null，不包含 `CommandContext`/principal/origin/trace_id/dry_run，域为 `rsi.command.v1`。`idempotency_key` 非空、长度 1..128、仅 ASCII 可见字符。
 
-幂等的「内容一致」不能只比 `event_id` 或 `command_digest`。建议增加 `idempotency_digest`：对固定 canonical map 做域分隔 sha256，域为 `orsi.idem.v1`，排除 `seq`、`prev_hash`、`hash`、`recorded_at`，包含 `event_type`、`actor`、四个可选 id、`plan_id`、`proposal_id`、`envelope_version`、`payload_version`、`payload`（external 用 `ref{sha256,size,media_type}`）以及 command role/ordinal。`idempotency_ledger` 以完整 principal + idempotency_key 为主键，存 `batch_schema_version`、`batch_command_digest`（有序 command_digest 列表的 canonical sha256）、`event_ids_json`、`event_digests_json`、`first_seq`、`last_seq`、`batch_size`、`created_at`，并与事件、meta、checkpoint 在同一 `IMMEDIATE` 事务写入。
+幂等的「内容一致」不能只比 `event_id` 或 `command_digest`。建议增加 `idempotency_digest`：对固定 canonical map 做域分隔 sha256，域为 `rsi.idem.v1`，排除 `seq`、`prev_hash`、`hash`、`recorded_at`，包含 `event_type`、`actor`、四个可选 id、`plan_id`、`proposal_id`、`envelope_version`、`payload_version`、`payload`（external 用 `ref{sha256,size,media_type}`）以及 command role/ordinal。`idempotency_ledger` 以完整 principal + idempotency_key 为主键，存 `batch_schema_version`、`batch_command_digest`（有序 command_digest 列表的 canonical sha256）、`event_ids_json`、`event_digests_json`、`first_seq`、`last_seq`、`batch_size`、`created_at`，并与事件、meta、checkpoint 在同一 `IMMEDIATE` 事务写入。
 
 当前 `store.rs:242` 先 build，再在 `store.rs:244-267` 查重；`kernel.rs:41-45` 的 build 闭包先做 `entity_status` 与 validate，因此第二次 `CreateTask` 会在到达幂等分支前返回 `AlreadyExists`。必须改成 idempotency-first：`BEGIN IMMEDIATE` → 按 `AppendPolicy` 验证链 → 通过 ledger/确定性 plan 派生全部 `event_id` 并查存在性；全部存在且 digest 一致直接返回 stored events（`appended=false`，不执行 build/validate/apply，不写 checkpoint）；部分存在返回 `BatchPartialExists`，零写入；全部不存在才 validate/build/insert/apply/checkpoint/meta/ledger/commit。空批次返回 `Ok(empty)`，超过 `MAX_BATCH_EVENTS`（建议 256）返回 `BatchTooLarge`。
 
@@ -179,7 +179,7 @@ R2-R 是 3 个 resume 点 × S1..S5 × 3 reps = 45，三个点已在 [确定性�
 
 ## 最小闭合集与签字顺序
 
-第一层是不可由研究替代的基线：T0 把 untracked 的 `packages/`、`Cargo.toml`、`Cargo.lock`、`.cargo` 提交为 baseline commit 加 tag；T1 用未改动二进制导出 3 份 v1 JSONL 与 `expected.json`。没有这两项，v1 golden 只能是评审自算向量，构成循环证据，K1 无法执行。
+第一层是不可由研究替代的基线：T0 把 untracked 的 `crates/`、`Cargo.toml`、`Cargo.lock`、`.cargo` 提交为 baseline commit 加 tag；T1 用未改动二进制导出 3 份 v1 JSONL 与 `expected.json`。没有这两项，v1 golden 只能是评审自算向量，构成循环证据，K1 无法执行。
 
 第二层是文档与 DDL 修正：把 high 项写回 M1 规格；在 T6 一次冻结完整 v2 DDL，包括 events 新列、chain/projection checkpoints、schema_migrations、backup_catalog、maintenance_state、object_refs、idempotency_ledger 的逐列定义。T6 之后再补表只能升 v3 并重跑 G0/K2，不能修改已发布的 0002。
 
@@ -232,7 +232,7 @@ R2-R 是 3 个 resume 点 × S1..S5 × 3 reps = 45，三个点已在 [确定性�
 | 决策 | 选项与建议 | 阻塞 |
 |---|---|---|
 | SQLite 版本 | 升级 `>=3.51.3`，或精确允许 3.44.6/3.50.7；保留 3.46.0 只接受 stop-the-world 单连接 | T6/G0 |
-| 备份单元 | `orsi.db + cas/ (+ config.json)`；只备份 DB 时 restore 必须逐 ref 验 CAS | T6/T15 |
+| 备份单元 | `rsi.db + cas/ (+ config.json)`；只备份 DB 时 restore 必须逐 ref 验 CAS | T6/T15 |
 | restore 模式 | 空 home 与 existing-home 两模式；M1 不提供 `--force` | T6/T15 |
 | STRICT 范围 | 0002 只新增表 STRICT；旧六表留 v3 shadow rebuild | G0 |
 | checkpoint 间隔 | 推荐 64/64；若选 256，window 必须 ≥256 并重测性能 | T7/G0 |
@@ -242,7 +242,7 @@ R2-R 是 3 个 resume 点 × S1..S5 × 3 reps = 45，三个点已在 [确定性�
 | 无 key 副作用 | 全部拒绝；或提供显式非幂等 API 并文档化不可重试 | T14 |
 | batch 元数据 | 默认用 idempotency_ledger；若加 batch_id/ordinal 列，v2 golden 重生成 | T6/T10 |
 | R2/R2-R 词表 | FP-02 新增 `model/call_result_unknown` 或改写期望；逐格 expected 冻结 | T20/T21 |
-| ORSI-CANON-1 | M1 事件链继续用 `orsi.event.v1`/`orsi.event.v2`；M2 的 CANON-1 是否另立 scope | ADR-1/ADR-10 |
+| RSI-CANON-1 | M1 事件链继续用 `rsi.event.v1`/`rsi.event.v2`；M2 的 CANON-1 是否另立 scope | ADR-1/ADR-10 |
 
 ## 对现有文档的影响
 
@@ -252,7 +252,7 @@ M1 规格需要修改的段落集中在：第 3.2 节的事件字段与固定形
 
 M0 实现笔记的「事件哈希、单事务 append 不可回退」需要限定：v1 哈希分支不可回退，但 v2 新增第二哈希域；默认 append 从全链加全投影降级为 checkpoint 加后缀，是显式保证降级，不能再用「append 成功即全链未篡改」表述。该限定应与 ADR-3 同批写入。
 
-M2 规格的 ORSI-CANON-1 与 M1 的 `orsi.event.v2` 存在 scope 冲突：M2 文档说 CANON-1 在 M2 才冻结且事件链继续用 `orsi.event.v1`，M1 却新增 `orsi.event.v2`。这需要 ADR-1 或 scope-change note 明确两者关系，不能同时声称。
+M2 规格的 RSI-CANON-1 与 M1 的 `rsi.event.v2` 存在 scope 冲突：M2 文档说 CANON-1 在 M2 才冻结且事件链继续用 `rsi.event.v1`，M1 却新增 `rsi.event.v2`。这需要 ADR-1 或 scope-change note 明确两者关系，不能同时声称。
 
 ## 相关
 
@@ -260,7 +260,7 @@ M2 规格的 ORSI-CANON-1 与 M1 的 `orsi.event.v2` 存在 scope 冲突：M2 �
 - [M1 实施就绪报告](../plans/2026-11-06-m1-implementation-readiness.md)
 - [M2 外部宿主与评测实施规格](../plans/2026-11-04-m2-host-eval-implementation.md)
 - [M0 内核实现决策](../notes/implemented/architecture/2026-11-02-m0-kernel-implementation.md)
-- [orsi-core 总体设计](../plans/orsi-core/design.md)
+- [rsi-core 总体设计](../plans/rsi-core/design.md)
 - [存储与数据生命周期](2026-11-02-storage-durability-lifecycle.md)
 - [确定性故障注入与崩溃一致性](2026-11-05-deterministic-fault-injection.md)
 - [记录与重放](2026-11-02-recording-replay-determinism.md)

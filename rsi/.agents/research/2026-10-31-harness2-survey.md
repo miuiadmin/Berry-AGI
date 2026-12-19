@@ -4,11 +4,11 @@ Type: survey
 Status: current
 Updated: 2026-10-31
 
-一句话说明：调研 Google Research 的 Harness² 论文与开源实现，判断其两层递归方法能否作为 ORSI 的核心蓝图，并列出可借鉴项、产品缺口与落地建议。
+一句话说明：调研 Google Research 的 Harness² 论文与开源实现，判断其两层递归方法能否作为 RSI 的核心蓝图，并列出可借鉴项、产品缺口与落地建议。
 
 ## 问题
 
-ORSI 的定位是不造 Agent、给现有 Agent 外挂一层 RSI。本调研回答四个问题：
+RSI 的定位是不造 Agent、给现有 Agent 外挂一层 RSI。本调研回答四个问题：
 
 1. 冻结模型、只改 harness 的 RSI 是否已被验证有效？
 2. 在没有标准答案的开放任务流里，如何判断一次 harness 改动是否值得保留？
@@ -18,7 +18,7 @@ ORSI 的定位是不造 Agent、给现有 Agent 外挂一层 RSI。本调研回�
 ## 方法与来源
 
 - 论文：Harness²: Recursive Agent Harnessing for an Open World，arXiv 2610.14224v1（2026-10-09）。
-- 代码：github.com/google-research/harness2，main@1cfe254（2026-10-14），Apache-2.0，无 tag 与 release；源码克隆在 `参考项目/harness2-1cfe254`，来源与版本见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 代码：github.com/google-research/harness2，main@1cfe254（2026-10-14），Apache-2.0，无 tag 与 release；源码克隆在 `references/harness2-1cfe254`，来源与版本见 [SOURCES.md](../../references/SOURCES.md)。
 - 阅读范围：`harness2/core/`（spec、tree、context、proposer、recursion、library、selection、prompts、schedule）、`harness2/substrate/`（opencode、codex）、`docs/`、`harness2/demo.py`，以及论文正文与附录。
 - 本地验证：复制仓库到临时目录，用 Python 3.12 与 uv 安装，运行 `harness2-demo --output runs/demo --k 2`；两个任务全部完成，28 次执行、32 次编辑器调用，生成经验库与 EXPERIENCE.md。
 - 二手材料：微信公众号导读文章（https://mp.weixin.qq.com/s/JQ-kJ96vQHKsHcf2c9JxIw），仅用于定位；本文结论以论文与代码为准。
@@ -27,9 +27,9 @@ ORSI 的定位是不造 Agent、给现有 Agent 外挂一层 RSI。本调研回�
 
 ### 1. 总判断
 
-Harness² 是 ORSI 目前最接近的方法论验证：它明确采用 Agent = Model + Harness、冻结模型权重、只改 harness 的设定，并在三个专业基准、四种模型与执行框架组合上取得一致提升。ORSI 的不自建 Agent、做可插拔 RSI 层方向成立。
+Harness² 是 RSI 目前最接近的方法论验证：它明确采用 Agent = Model + Harness、冻结模型权重、只改 harness 的设定，并在三个专业基准、四种模型与执行框架组合上取得一致提升。RSI 的不自建 Agent、做可插拔 RSI 层方向成立。
 
-但它是一个研究管线，不是产品：没有安装器、没有面向真实用户的 Agent 适配器、没有审批与权限、没有用户自有任务评测，也没有跨 Agent 的资产分发。ORSI 应复用其方法与工程分层，补齐产品化缺口，而不是把它的 benchmark 管线包装成产品。
+但它是一个研究管线，不是产品：没有安装器、没有面向真实用户的 Agent 适配器、没有审批与权限、没有用户自有任务评测，也没有跨 Agent 的资产分发。RSI 应复用其方法与工程分层，补齐产品化缺口，而不是把它的 benchmark 管线包装成产品。
 
 ### 2. 两层递归
 
@@ -37,7 +37,7 @@ Harness² 是 ORSI 目前最接近的方法论验证：它明确采用 Agent = M
 
 Harnessing 级递归在任务结束后，把采用的 harness 与有证据支持的经验写入改进 harness R，指导后续任务的改进（论文 Eq.4）。
 
-关键设计：每个新任务仍从公共初始 harness H0 出发，过去资产按需复用，不直接继承上一份高度定制的 harness（论文 §2.3）。这条规则解决越改越偏、把上一个任务的假设带进下一个任务的漂移问题，值得 ORSI 原样采用。
+关键设计：每个新任务仍从公共初始 harness H0 出发，过去资产按需复用，不直接继承上一份高度定制的 harness（论文 §2.3）。这条规则解决越改越偏、把上一个任务的假设带进下一个任务的漂移问题，值得 RSI 原样采用。
 
 ### 3. Propose–Probe–Compose
 
@@ -132,20 +132,20 @@ k=5 并行递归在此基础上再提升 WorkBuddy-Bench 2.9 到 3.9 分、JobBe
 
 无真值保证：行为对比不能证明正确性，跨任务迁移也不是必然；这是方法边界，不是实现缺陷。
 
-### 10. 对 ORSI 的映射
+### 10. 对 RSI 的映射
 
 可原样采用的机制：
 
-- 八组件 taxonomy 直接作为 ORSI 的 Artifact 类型与 Adapter 能力矩阵；每个 Agent 的 SurfaceSpec 声明哪些组件可写、何时进入上下文。
+- 八组件 taxonomy 直接作为 RSI 的 Artifact 类型与 Adapter 能力矩阵；每个 Agent 的 SurfaceSpec 声明哪些组件可写、何时进入上下文。
 - 任务级 contrastive loop 作为 Core 的 RSI 闭环：参考执行、双候选探针、基于行为差异的组合。
 - 经验库加 EXPERIENCE.md 作为 Harness 资产库与跨任务学习机制；采用完整 harness 而不是摘要，按 cue 检索。
 - 每个新任务从 H0 出发、按需复用，防止把上一个任务的假设继承下来。
-- 证据文件化加短 mission，对应 ORSI 的 Trace Collector 与 Context Builder。
-- SurfaceSpec 数据化，对应 ORSI 的 Adapter 契约与 CapabilitySet。
-- 验证前置与无效重试，对应 ORSI 的 Validator 与 Governor。
-- 匿名选择，作为 ORSI 采纳环节的候选排序，最终采纳保留人工门。
+- 证据文件化加短 mission，对应 RSI 的 Trace Collector 与 Context Builder。
+- SurfaceSpec 数据化，对应 RSI 的 Adapter 契约与 CapabilitySet。
+- 验证前置与无效重试，对应 RSI 的 Validator 与 Governor。
+- 匿名选择，作为 RSI 采纳环节的候选排序，最终采纳保留人工门。
 
-ORSI 必须补齐的产品缺口：
+RSI 必须补齐的产品缺口：
 
 - 真实 Agent 适配：Claude Code、Codex、DSH、Qoder、WorkBuddy 的 hooks、SDK、配置注入与真实会话轨迹；Harness² 只覆盖 OpenCode 与 Codex 的研究型 harness，且版本固定。
 - 用户自有评测：真实任务没有 grader，需要用历史任务重放、用户纠正信号、交付物检查与人工审批组合。
@@ -158,7 +158,7 @@ ORSI 必须补齐的产品缺口：
 
 1. 选 Claude Code 作为首个真实适配器，用其 skills 与 hooks 定义 SurfaceSpec。
 2. 先做离线回放：采集真实会话，任务级一步改进，人工审批，本地库。
-3. 复用 Harness² 的核心数据结构与规则（harness tree、diff、validation、EXPERIENCE schema），按 ORSI 技术栈重写，不直接依赖其 benchmark 管线。
+3. 复用 Harness² 的核心数据结构与规则（harness tree、diff、validation、EXPERIENCE schema），按 RSI 技术栈重写，不直接依赖其 benchmark 管线。
 4. 评测先用小型任务集与交付物检查，不追求 grader；早期指标用人工采纳率与回归率。
 5. P1 之后再引入并行与顺序预算以及自动选择；选择器只做候选排序，最终采纳保留人工门。
 

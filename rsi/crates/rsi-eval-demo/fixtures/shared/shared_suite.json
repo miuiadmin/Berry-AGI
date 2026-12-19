@@ -1,0 +1,99 @@
+{
+  "source": "RSI synthetic shared-change fixture",
+  "license": "RSI demo fixture (no external data)",
+  "module": "shared_kit",
+  "verifier": "fixture unittest (declared independent of candidate code)",
+  "independent_verifier": true,
+  "same_source": false,
+  "shared_change": true,
+  "anchor_frozen": false,
+  "notes": "One candidate code change spans gate/anchor/transfer; anchor baseline is baseline_code and its cases include integers above 2^53; transfer uses the separate scaling family. Expected digests live in shared_suite.lock.json, not in this file; the lock file is a fixture-drift pin, not external attestation, and a coordinated edit of both files is not prevented. Verifier files run from a separate read-only directory with the module under test supplied via PYTHONPATH, but candidate code still executes in the verifier interpreter and the mode bits are a same-UID guard, not a tamper boundary. Synthetic mechanism demo only, not a public benchmark; provenance and independence flags are fixture-declared.",
+  "baseline_code": "def parse_int(value):\n    return int(value)\n\ndef add(left, right):\n    return parse_int(left) + parse_int(right)\n\ndef repeat(text, count):\n    return text * parse_int(count)\n\ndef day_offset(day, offset):\n    return int(day) + parse_int(offset)\n\ndef scale(value, factor):\n    return parse_int(value) * parse_int(factor)\n",
+  "candidate_code": "from decimal import Decimal\n\ndef parse_int(value):\n    return int(Decimal(str(value)))\n\ndef add(left, right):\n    return parse_int(left) + parse_int(right)\n\ndef repeat(text, count):\n    return text * parse_int(count)\n\ndef day_offset(day, offset):\n    return int(day) + parse_int(offset)\n\ndef scale(value, factor):\n    return parse_int(value) * parse_int(factor)\n",
+  "cases": [
+    {
+      "case_id": "gate_add_decimal_strings",
+      "split": "gate",
+      "family": "arithmetic",
+      "test": "import unittest\n\nfrom shared_kit import add\n\n\nclass AddCaseTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(\"1.5\", \"2.5\"), 3)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "gate_add_negative_decimals",
+      "split": "gate",
+      "family": "arithmetic",
+      "test": "import unittest\n\nfrom shared_kit import add\n\n\nclass AddCaseTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(\"-2.0\", \"5.0\"), 3)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "gate_repeat_decimal_count",
+      "split": "gate",
+      "family": "text_repeat",
+      "test": "import unittest\n\nfrom shared_kit import repeat\n\n\nclass RepeatCaseTest(unittest.TestCase):\n    def test_repeat(self):\n        self.assertEqual(repeat(\"ab\", \"3.0\"), \"ababab\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "gate_day_offset_decimal_offset",
+      "split": "gate",
+      "family": "date_offset",
+      "test": "import unittest\n\nfrom shared_kit import day_offset\n\n\nclass Day_offsetCaseTest(unittest.TestCase):\n    def test_day_offset(self):\n        self.assertEqual(day_offset(\"10\", \"2.5\"), 12)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "gate_add_fraction_truncation",
+      "split": "gate",
+      "family": "arithmetic",
+      "test": "import unittest\n\nfrom shared_kit import add\n\n\nclass AddCaseTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(\"0.9\", \"0.1\"), 0)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "gate_repeat_fraction_truncation",
+      "split": "gate",
+      "family": "text_repeat",
+      "test": "import unittest\n\nfrom shared_kit import repeat\n\n\nclass RepeatCaseTest(unittest.TestCase):\n    def test_repeat(self):\n        self.assertEqual(repeat(\"x\", \"0.5\"), \"\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "anchor_add_integers",
+      "split": "anchor",
+      "family": "arithmetic",
+      "test": "import unittest\n\nfrom shared_kit import add\n\n\nclass AddCaseTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(\"1\", \"2\"), 3)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "anchor_repeat_integer_count",
+      "split": "anchor",
+      "family": "text_repeat",
+      "test": "import unittest\n\nfrom shared_kit import repeat\n\n\nclass RepeatCaseTest(unittest.TestCase):\n    def test_repeat(self):\n        self.assertEqual(repeat(\"ab\", \"3\"), \"ababab\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "anchor_day_offset_integer_offset",
+      "split": "anchor",
+      "family": "date_offset",
+      "test": "import unittest\n\nfrom shared_kit import day_offset\n\n\nclass Day_offsetCaseTest(unittest.TestCase):\n    def test_day_offset(self):\n        self.assertEqual(day_offset(\"10\", \"2\"), 12)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "anchor_add_negative_integer",
+      "split": "anchor",
+      "family": "arithmetic",
+      "test": "import unittest\n\nfrom shared_kit import add\n\n\nclass AddCaseTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(\"-2\", \"5\"), 3)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "anchor_add_large_integer",
+      "split": "anchor",
+      "family": "arithmetic",
+      "test": "import unittest\n\nfrom shared_kit import add\n\n\nclass AddCaseTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(\"9007199254740993\", \"0\"), 9007199254740993)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "anchor_add_long_digit_string",
+      "split": "anchor",
+      "family": "arithmetic",
+      "test": "import unittest\n\nfrom shared_kit import add\n\n\nclass AddCaseTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(\"123456789012345678901234567890\", \"1\"), 123456789012345678901234567891)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "transfer_scale_decimal_value",
+      "split": "transfer",
+      "family": "scaling",
+      "test": "import unittest\n\nfrom shared_kit import scale\n\n\nclass ScaleCaseTest(unittest.TestCase):\n    def test_scale(self):\n        self.assertEqual(scale(\"2.5\", \"4\"), 8)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    },
+    {
+      "case_id": "transfer_scale_decimal_factor",
+      "split": "transfer",
+      "family": "scaling",
+      "test": "import unittest\n\nfrom shared_kit import scale\n\n\nclass ScaleCaseTest(unittest.TestCase):\n    def test_scale(self):\n        self.assertEqual(scale(\"3\", \"2.5\"), 6)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    }
+  ]
+}

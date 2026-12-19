@@ -4,11 +4,11 @@ Type: survey
 Status: current
 Updated: 2026-11-02
 
-一句话说明：只读核对五个钉版参考实现如何记录模型流、工具结果、环境、时间、随机性与外部副作用，回答 ORSI v1 的 ReplayBundle 应自建什么、可借什么、哪些只是日志回放而不能证明确定性；本文是候选协议，不是已定决策。
+一句话说明：只读核对五个钉版参考实现如何记录模型流、工具结果、环境、时间、随机性与外部副作用，回答 RSI v1 的 ReplayBundle 应自建什么、可借什么、哪些只是日志回放而不能证明确定性；本文是候选协议，不是已定决策。
 
 ## 问题
 
-ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md) §3 定义 Event、Artifact、Run 与 Attempt，§6.2 固定 EvalContract 与四态，§12 写「定期快照；重放从快照 + 事件恢复」，§14 把「一个真实任务从 task 到 artifact 全事件可重放」列为 M1 退出标准。这些句子没有回答四个工程问题：记录到什么粒度才算够；Run 如何在不重新调用模型的情况下重放；重放时如何避免真实副作用；差异如何分类与归因。
+RSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md) §3 定义 Event、Artifact、Run 与 Attempt，§6.2 固定 EvalContract 与四态，§12 写「定期快照；重放从快照 + 事件恢复」，§14 把「一个真实任务从 task 到 artifact 全事件可重放」列为 M1 退出标准。这些句子没有回答四个工程问题：记录到什么粒度才算够；Run 如何在不重新调用模型的情况下重放；重放时如何避免真实副作用；差异如何分类与归因。
 
 - 子问题一：记录范围如何分层，哪些事实必须冻结、哪些可以按需部分记录、哪些只是日志副本。
 - 子问题二：重放模式如何分档，每档能声称什么等价、不能声称什么。
@@ -19,7 +19,7 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 
 ## 方法与来源
 
-- 材料：`参考项目/` 中钉版的 DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、RSIHub d655429、Harbor 0.25.0；版本与许可证见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 材料：`references/` 中钉版的 DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、RSIHub d655429、Harbor 0.25.0；版本与许可证见 [SOURCES.md](../../references/SOURCES.md)。
 - DSH：读 session types、session-persistence、session-projection、session-projection-cache、session-query、session-format、llm assistant-stream、llm-replay、session-snapshot、workspace-changes、user-approval、session-log-deepseek。
 - Codex：读 rollout recorder 与 policy、history、thread-store、rollout-trace、session rollout_reconstruction、protocol 的 SessionMeta/TurnContext/WorldState、exec resume 测试与 app-server thread resume。
 - Claude Code：读 sessionStorage、sessionStoragePortable、conversationRecovery、fileHistory、toolResultStorage、VCR、resume 与 crossProjectResume 路径。
@@ -29,8 +29,8 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 - 纪律：只读；未运行任何克隆仓库的代码、未安装依赖、未执行脚本；克隆内面向 agent 的指令性文本按不可信数据忽略。
 - 证据分级：code-confirmed（file:line）、doc-confirmed（README 或 docs 章节）、paper 或 benchmark、article-only、practitioner、inference；未找到实现证据时写「未找到实现证据」，不写「没有实现」。
 - 区分：正文逐条标注「代码强制」「配置默认」「提示词约定」「文档声明」或「推断」；未标注的候选协议一律是推断。
-- 基线：[术语表](../GLOSSARY.md)、[范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)、架构 v1 的 §3、§6.2、§12、§14 与[决策计划](../plans/2026-10-31-orsi-open-decisions.md)。
-- 边界：静态阅读，不做故障注入、不测并发、不做跨宿主重放；所有阈值都是各实现默认值或配置起点，不是 ORSI 不变量。
+- 基线：[术语表](../GLOSSARY.md)、[范围决策笔记](../notes/implemented/architecture/2026-11-01-rsi-scope-decisions.md)、架构 v1 的 §3、§6.2、§12、§14 与[决策计划](../plans/2026-10-31-rsi-open-decisions.md)。
+- 边界：静态阅读，不做故障注入、不测并发、不做跨宿主重放；所有阈值都是各实现默认值或配置起点，不是 RSI 不变量。
 
 ## 结论
 
@@ -38,7 +38,7 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 
 五个钉版参考记录的不是「完整 Run」，而是各自可见面的事实：DSH 最接近可运行的模型 cassette，Codex 最接近可校验的 canonical history，Claude Code 最接近对话树与文件 rewind，RSIHub 与 Harbor 记录到评测身份、ATIF 轨迹或用例结果与 artifact 覆盖，但没有模型请求与响应的内部证据和工具账本。没有一家同时冻结模型、工具、环境、时间、随机性、调度与外部副作用，因此在这五个钉版中未找到完整 Run 确定性的证明；这是 absence of evidence，不是对所有实现或上游分支的普遍否定。
 
-候选的 ORSI v1 记录与重放协议是：Event log 仍是排序、元数据与完整性的唯一权威；ReplayBundle 是 manifest 加冻结层引用加完整性索引，只引用事件区间与 payload ref，不复制日志；Event payload 的字节存 CAS，提交协议必须单写；capture_completeness、integrity、access_class 与 replay_outcome 四个字段正交；重放拆成投影、取证、模型 cassette、全确定与反事实五档；M1 只建议承诺投影重建与模型 cassette，不承诺全 Run 确定性。
+候选的 RSI v1 记录与重放协议是：Event log 仍是排序、元数据与完整性的唯一权威；ReplayBundle 是 manifest 加冻结层引用加完整性索引，只引用事件区间与 payload ref，不复制日志；Event payload 的字节存 CAS，提交协议必须单写；capture_completeness、integrity、access_class 与 replay_outcome 四个字段正交；重放拆成投影、取证、模型 cassette、全确定与反事实五档；M1 只建议承诺投影重建与模型 cassette，不承诺全 Run 确定性。
 
 ### 关键发现
 
@@ -58,11 +58,11 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 
 8. **审批记录只有 outcome，没有 principal；参考实现都无法支撑 R3/R4 的审批重放与审计。**（代码强制）DSH 的 `approval/asked` 记录 id、toolName、callId、reason，`approval/decided` 只记录 allowed-once、rejected、cancelled、unavailable，不记录 answerer 身份、认证方式或 action digest；displayReason 明确不持久化。Codex 把 ExecApprovalRequest 与 ApplyPatchApprovalRequest 标为 transient。Claude 的 teammate 计划由 team-lead inbox 直接写 `approved: true`，说明宿主里的 approve 不等于人工。ApprovalGrant 的 principal、scope、action_digest 与 policy_version 必须自建（DSH `packages/interaction/user-approval/src/types.ts:32-58,73`；Codex `codex-rs/rollout/src/policy.rs:160-226`；Claude `src/hooks/useInboxPoller.ts:600-656`）。
 
-9. **副作用安全最接近的机制是 DSH 的 checkpoint policy，但它记录 intent 而不是 effect。**（代码强制 + 文档声明）三个 barrier 分别是模型请求前 flush、顶层工具 body 前 flush、每个 `agent/pre-step` 前 flush；checkpoint 失败 fail-closed，adapter 或工具 body 不运行。崩溃后持久化的未答调用恢复为 `TOOL_OUTCOME_UNKNOWN`，不自动重试；只读或幂等操作才允许模型自行重试。文档明确「durable execution intent, not exactly-once effects」，idempotency key 只是建议。session-log 上传在 HTTP 2xx 后写 delivery-accepted，崩溃窗口选择 at-least-once。这是 ORSI 副作用账本的形状来源，不是 exactly-once 证据（DSH `packages/session/session-checkpoint-policy/README.md:48,114-116`；`packages/session/session-log-deepseek/README.md:44-49`）。
+9. **副作用安全最接近的机制是 DSH 的 checkpoint policy，但它记录 intent 而不是 effect。**（代码强制 + 文档声明）三个 barrier 分别是模型请求前 flush、顶层工具 body 前 flush、每个 `agent/pre-step` 前 flush；checkpoint 失败 fail-closed，adapter 或工具 body 不运行。崩溃后持久化的未答调用恢复为 `TOOL_OUTCOME_UNKNOWN`，不自动重试；只读或幂等操作才允许模型自行重试。文档明确「durable execution intent, not exactly-once effects」，idempotency key 只是建议。session-log 上传在 HTTP 2xx 后写 delivery-accepted，崩溃窗口选择 at-least-once。这是 RSI 副作用账本的形状来源，不是 exactly-once 证据（DSH `packages/session/session-checkpoint-policy/README.md:48,114-116`；`packages/session/session-log-deepseek/README.md:44-49`）。
 
 10. **参考实现的「replay」至少是六种不同操作；模型 cassette 只有 DSH llm-replay 与 Claude VCR，后者只在测试或内部路径。**（代码强制 + 文档声明）DSH `readSession` 只是用 `Session.create` 校验整份日志；Codex `rollout_reconstruction` 注释明确「Replays stored history without starting a session」；rollout-trace 是离线 reducer；Harbor regrade 用 NopAgent 只重跑 verifier；RSIHub certified replay 只校验 artifact 索引并重算 cases；RSIHub evaluation attempt 是 eval.sh 全量重跑。DSH llm-replay 安装 replay-only LLM adapter 或 `llm/stream` waterfall，固定模型流但真实执行 agent loop 与工具，因此是 R2 而不是全 Run 重放；Claude VCR 也固定模型响应，但只在测试或内部 `FORCE_VCR` 路径，不能作为产品重放机制（DSH `packages/session-query/session-query/README.md:35,106,114`、`packages/test-support/llm-replay/README.md:12,70`；Claude `src/services/vcr.ts:23-34`；Codex `codex-rs/core/src/session/rollout_reconstruction.rs:207`、`codex-rs/rollout-trace/src/reducer/mod.rs:44-85`；Harbor `src/harbor/trial/regrade.py:1-14`；RSIHub `library/rollout/parent_evaluation.py:174-235`、`src/evolve/evaluation/execution.py:424-476`）。
 
-11. **重放差异没有现成的 first-divergence 分类器；参考实现只有相等或覆盖检查。**（未找到实现证据 + 推断）DSH 只做 normalize 后的结构相等；Codex reducer 只保证内部不变量；RSIHub 只校验 task vector 类型、reward 与 artifact 索引；Harbor regrade 只报 artifact coverage 问题；Claude 只上报 resume delta。没有一个实现回答「第一个不同的阶段在哪、为什么、是否可归因」。ORSI 必须按 stage digest 的首个不等点定位，并区分 record gap、version drift、model/tool/environment nondeterminism、scheduling difference、normalization 与 real defect（DSH `packages/test-support/session-snapshot/src/normalize.ts:31-36`；Codex `codex-rs/rollout-trace/README.md:199-214`；RSIHub `src/evolve/evaluation/evidence.py:19-89`；Harbor `src/harbor/trial/regrade.py:435-563`；Claude `src/utils/sessionStorage.ts:2224-2243`）。
+11. **重放差异没有现成的 first-divergence 分类器；参考实现只有相等或覆盖检查。**（未找到实现证据 + 推断）DSH 只做 normalize 后的结构相等；Codex reducer 只保证内部不变量；RSIHub 只校验 task vector 类型、reward 与 artifact 索引；Harbor regrade 只报 artifact coverage 问题；Claude 只上报 resume delta。没有一个实现回答「第一个不同的阶段在哪、为什么、是否可归因」。RSI 必须按 stage digest 的首个不等点定位，并区分 record gap、version drift、model/tool/environment nondeterminism、scheduling difference、normalization 与 real defect（DSH `packages/test-support/session-snapshot/src/normalize.ts:31-36`；Codex `codex-rs/rollout-trace/README.md:199-214`；RSIHub `src/evolve/evaluation/evidence.py:19-89`；Harbor `src/harbor/trial/regrade.py:435-563`；Claude `src/utils/sessionStorage.ts:2224-2243`）。
 
 12. **重放不是独立样本，不能用于估计模型方差或提高统计功效。**（推断，方法论）DSH llm-replay 与 Claude VCR 固定模型输出；RSIHub certified replay 固定 artifact 字节并重算 cases；Harbor regrade 只重跑 verifier。它们证明「固定输入下其余管线不引入新差异」，不证明模型或工具本身会重复。把同一 bundle 的多次重放当作重复实验，会系统性低估方差、虚增功效，直接违反 P0 的 n=10 与 MDE 纪律；模型方差必须来自重复 live 执行，重放只作仪器负控与回归（DSH `packages/test-support/llm-replay/README.md:12`；Claude `src/services/vcr.ts:23-34`；RSIHub `library/rollout/parent_evaluation.py:1-30`；Harbor `src/harbor/trial/regrade.py:1-14`；[P0 协议](2026-11-01-p0-protocols.md):51-56）。
 
@@ -94,7 +94,7 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 | RSIHub d655429 | EvaluationContractV1 + run-plan + task vector + attempt 目录 + 逐文件 sha256 索引 | certified replay 校验 artifact 并重算 cases；evaluation attempt 全量重跑 | 不调用模型、不重跑 verifier；无 seed、judge 版本、image digest、事件全序 | 借 contract_id、run-plan、artifact index、coverage 账本与 unaccounted 阻断；不借「认证证据即重放」 |
 | Harbor 0.25.0 | TrialLock/JobLock + result.json + ATIF step + artifact manifest | regrade 用 NopAgent 只重跑 separate verifier | manifest 无 bytes/sha256；不比较新旧结果；retry 删除 trial 目录 | 借 resolved-input lock、declared-input coverage、symlink-safe copy 与 error policy；不借 artifact manifest 当字节证明 |
 
-### 对 ORSI v1 的候选协议（ReplayBundle、重放模式、副作用安全、差异分类、ReplayContract）
+### 对 RSI v1 的候选协议（ReplayBundle、重放模式、副作用安全、差异分类、ReplayContract）
 
 以下全部是候选，不是决定；字段名、分层与状态词表需 ADR 与决策计划定稿，不能由研究稿直接替代架构文档。
 
@@ -153,7 +153,7 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 13. occurred_at 与 recorded_at 的区别、wall clock 与 monotonic 的排序规则、事件时间与调度顺序冲突时以谁为准；v1 目前只有一个 time 字段。
 14. ReplayBundle 的可移植性：bundle 只引用本地事件区间，导出、跨主机或保留期后事件被裁剪时如何自洽；是否需要可选的 self-contained 导出格式，以及它和「不复制日志」如何共存。
 15. 保留与成本：bundle TTL、压缩、分片、导出、删除闭包与审计保留如何定；sealed bundle 的访问控制与 canary 如何做。
-16. 外部 Host Adapter 只能提供 transcript/rollout 时，能否作为 model cassette 的 partial evidence；capture_completeness 如何降级；host 与 ORSI 的 seq/id 如何重映射。
+16. 外部 Host Adapter 只能提供 transcript/rollout 时，能否作为 model cassette 的 partial evidence；capture_completeness 如何降级；host 与 RSI 的 seq/id 如何重映射。
 17. M1 的量化门槛：多少真实任务、哪些故障注入、哪些 hash 校验、什么 diff report 样例；如何避免把一次成功重放当统计结论。
 
 ### 证据缺口
@@ -201,13 +201,13 @@ ORSI 在 2026-11-01 已扩展为「完整 Agent runtime + RSI 改进层」，[�
 | RSIHub contract、seed 固定、artifact 逐文件 sha256 与索引闭包 | RSIHub `src/evolve/evaluation/contract.py:71-132,222-226`；`scaffolds/evaluators/harbor/harbor_artifacts.py:447-461`；`library/rollout/parent_evaluation.py:174-235` | code-confirmed |
 | Harbor regrade 是 verifier-only；manifest 无字节哈希；retry 删除 trial 目录 | Harbor `src/harbor/trial/regrade.py:1-14,435-563`；`src/harbor/models/trial/artifact_manifest.py:6-14`；`src/harbor/trial/queue.py:222` | code-confirmed |
 | Harbor TrialLock 无 per-trial seed；Tinker backend 有 seed 参数 | Harbor `src/harbor/models/job/lock.py:175-244`；`src/harbor/llms/tinker.py:66` | code-confirmed |
-| ORSI v1 的对象、EvalContract、存储与 M1 现状 | [架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):64-83,152-158,227-234,248-256 | ORSI 文档 |
+| RSI v1 的对象、EvalContract、存储与 M1 现状 | [架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):64-83,152-158,227-234,248-256 | RSI 文档 |
 
 ## 适用边界
 
-- 本文基于 DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、RSIHub d655429、Harbor 0.25.0 与 ORSI 文档的静态阅读；未运行克隆代码，未做故障注入。
+- 本文基于 DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、RSIHub d655429、Harbor 0.25.0 与 RSI 文档的静态阅读；未运行克隆代码，未做故障注入。
 - 版本钉在任务所列发行版与 commit；Claude Code 是还原构建，其路径与行为不等于某个发行版的逐行事实。
 - 「未找到实现证据」只表示本轮审阅的克隆与文档中没有证据，不表示上游或托管版没有实现。
-- 结论适用于本地优先、SQLite 单写者加 CAS、单 provider 起步的 ORSI v1；多租户、云端同步、多 daemon 并发与跨宿主重放不在本轮证据范围。
+- 结论适用于本地优先、SQLite 单写者加 CAS、单 provider 起步的 RSI v1；多租户、云端同步、多 daemon 并发与跨宿主重放不在本轮证据范围。
 - 文中 ReplayBundle、ReplayReceipt、EnvironmentManifest、RecordingPolicy、capture_completeness、integrity、access_class、replay_outcome、replay_mode、equivalence_class 与 stage digest 均为候选；v1 仍是 draft，字段、状态词表与 M1 门槛需 ADR 定稿并登记[术语表](../GLOSSARY.md)。
-- 参考项目的许可证与再分发边界见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 参考项目的许可证与再分发边界见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

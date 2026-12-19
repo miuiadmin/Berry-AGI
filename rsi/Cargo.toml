@@ -1,9 +1,9 @@
 [workspace]
 members = [
-    "packages/orsi-core",
-    "packages/orsi-cli",
-    "packages/orsi-adapter-fixture",
-    "packages/orsi-eval-demo",
+    "crates/rsi-core",
+    "crates/rsi-cli",
+    "crates/rsi-adapter-fixture",
+    "crates/rsi-eval-demo",
 ]
 resolver = "2"
 

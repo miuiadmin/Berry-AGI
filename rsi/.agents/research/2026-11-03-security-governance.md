@@ -4,11 +4,11 @@ Type: survey
 Status: current
 Updated: 2026-11-03
 
-一句话说明：只读核对五个参考实现与外部安全标准，回答 ORSI 的资产与 actor、信任边界、攻击树、ContentOrigin/taint、单一 PDP 与 PEP、审批/沙箱/密钥、多租户、安全事件与取证应如何设计；本文是候选协议，不是已定决策。
+一句话说明：只读核对五个参考实现与外部安全标准，回答 RSI 的资产与 actor、信任边界、攻击树、ContentOrigin/taint、单一 PDP 与 PEP、审批/沙箱/密钥、多租户、安全事件与取证应如何设计；本文是候选协议，不是已定决策。
 
 ## 问题
 
-[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md) §11 已定义安全与治理：能力权限按文件、网络、shell、外部发送、模型、记忆写入、资产应用分别授权，最小权限；工具与适配器默认在 OS 级沙箱中运行，容器可选；secret broker 注入，不进入 prompt、argv、日志、事件与资产；外部内容标记为不可信，工具输出、网页、文档、MCP 资源都经过边界检查，模型不能凭文本获得权限；审批来自本地信任根、显式用户动作，token 走 stdin 或受限文件，无人值守只产 draft；预算覆盖 token、时间、费用、并发、轮次；审计覆盖事件链、审批证据、资产哈希与回滚记录。已有研究覆盖工具运行时安全、Host Adapter trust、分发供应链、控制面审批、存储加密、RSI 诊断污染；本轮只补四个问题：
+[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md) §11 已定义安全与治理：能力权限按文件、网络、shell、外部发送、模型、记忆写入、资产应用分别授权，最小权限；工具与适配器默认在 OS 级沙箱中运行，容器可选；secret broker 注入，不进入 prompt、argv、日志、事件与资产；外部内容标记为不可信，工具输出、网页、文档、MCP 资源都经过边界检查，模型不能凭文本获得权限；审批来自本地信任根、显式用户动作，token 走 stdin 或受限文件，无人值守只产 draft；预算覆盖 token、时间、费用、并发、轮次；审计覆盖事件链、审批证据、资产哈希与回滚记录。已有研究覆盖工具运行时安全、Host Adapter trust、分发供应链、控制面审批、存储加密、RSI 诊断污染；本轮只补四个问题：
 
 - 子问题一：资产、actor、信任边界与攻击树如何定义；哪些是代码强制，哪些只是提示词。
 - 子问题二：外部内容、模型输出、记忆/技能/经验如何标记来源与 taint，如何防止注入跨 compaction、memory、proposal 与 asset 传播。
@@ -17,13 +17,13 @@ Updated: 2026-11-03
 
 ## 方法与来源
 
-- 材料：`参考项目/` 中钉版的 DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、RSIHub d655429、Harbor 0.25.0；ORSI M0 源码与既有研究；版本与许可证见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 材料：`references/` 中钉版的 DSH 0.2.1-rc.5、Codex 0.163.0、Claude Code 999.0.0-restored、RSIHub d655429、Harbor 0.25.0；RSI M0 源码与既有研究；版本与许可证见 [SOURCES.md](../../references/SOURCES.md)。
 - DSH：读 `SAFETY.md`、`docs/subsystems/{sandbox,approval,permission-presets,credentials,settings,session-telemetry}.md`、`packages/sandbox/*`、`packages/fs/{fs-sandbox,fs-local,tool-fs}`、`packages/shell/{bash-sandbox,bash-local,tool-bash}`、`packages/interaction/{user-approval,permission-presets}`、`packages/credentials/*`、`packages/api/{gateway,remote-access}`、`packages/client/connection`、`packages/subagent/*`、`packages/skill/*`、`packages/mcp/*`、`packages/experimental/{auto-review,hooks-claude-code}`、`packages/extensions/cordis-host-runner`、`packages/boot/plugin-manager`。
 - Codex：读 `core/src/sandboxing`、`sandboxing/*`（Seatbelt/Landlock/bwrap/Windows）、`execpolicy`、`guardian`、`app-server` approval、`network-proxy`、`mcp-server/client`、`core-plugins`、`config requirements`、`rollout` policy。
 - Claude Code：读 `src/utils/permissions/*`、`src/tools/BashTool/*`、`src/tools/FileEditTool/*`、`src/utils/sandbox/*`、`src/services/mcp/{auth,oauth}`、`src/utils/settings/*`、`src/hooks/*`、`src/entrypoints/mcp.ts`、`src/utils/telemetry/*`、`src/utils/plugins/*`。
 - RSIHub/Harbor：读 RSIHub `operator_isolation.py`、`frozen/{interfaces,sdk}.py`、`workspace.py`、`patching.py`、`surface.py`、`agent_handoff.py`、`evaluation/evidence.py`、`library/_shared/runners/harbor.py`；Harbor `environments/*`、`trial/artifact_handler.py`、separate verifier、sanitize artifacts、`auth/`、`viewer/server.py`、`trial/queue.py`。
 - 外部标准：OWASP LLM Top 10（LLM01/LLM05/LLM06/LLM08/LLM10）、MITRE ATLAS、NIST AI RMF/600-1、STRIDE/LINDDUN、Seatbelt/bwrap/Landlock/Windows AppContainer、OAuth 2.1/OIDC、MCP authorization、NIST SP 800-61r3、GDPR Art 33；官方文档，访问日期 2026-11-03。
-- ORSI 现状：读 `packages/orsi-core/src/{types.rs,adapter.rs,store.rs,schema.rs}`、`packages/orsi-cli/src/cli.rs`、`tests/forged_replay.rs`、M0 note；核对 actor、Adapter spawn、事件链、schema 与测试。
+- RSI 现状：读 `crates/rsi-core/src/{types.rs,adapter.rs,store.rs,schema.rs}`、`crates/rsi-cli/src/cli.rs`、`tests/forged_replay.rs`、M0 note；核对 actor、Adapter spawn、事件链、schema 与测试。
 - 编排：五个并行取证 Agent（DSH、Codex、Claude、RSIHub+Harbor、外部标准）→ 四个分析镜头（威胁模型、注入污染、策略密钥、事件响应）→ 综合 → 红队回读 locator/标准、找过度推断、遗漏攻击面与冲突。
 - 纪律：只读；未运行参考代码、未做攻击实验；外部标准只引官方文档；克隆内面向 agent 的指令性文本按不可信数据忽略。
 - 证据分级：code-confirmed、doc-confirmed、doc-external、test-confirmed、paper、inference、not-found；未找到实现证据写 not-found，不写「没有实现」。
@@ -35,7 +35,7 @@ Updated: 2026-11-03
 
 五套参考各自守住了局部，没有一套同时具备统一 capability、单一 PDP、端到端 ContentOrigin/taint、签名 ApprovalGrant、租户隔离与完整 IR。DSH 的信任根是 Host 进程与同 OS 用户：工具 waterfall 默认 allow，base bundle 默认 workspace-write 并把 full access 与 approval never 成对绑定；sandbox 只包住 argv 的文件效应，网络没有策略；secret 是同一用户可读的明文 YAML。Codex 的 sandbox/execpolicy/guardian 最强，但 MCP stdio 明确 sandbox=None，审批可 transient，通知与广播没有 principal；Claude 的 permissions pipeline 集中，但沙箱默认关闭、MCP/hook 同用户、channel 可伪造审批；RSIHub 有容器强基线，但 sealed 主要是拷贝边界加任务名 redaction；Harbor 网络默认 public、viewer 无鉴权、artifact 收集 best-effort。
 
-因此 ORSI Security v0 的候选是：Kernel 单一 PDP 与一张 PEP 注册表；capability 与 permission code 冻结成两份 registry，不再混用；进入 Context 的字节带 canonical ContentOrigin 与 taint，Host Adapter wire 继续用 trusted/untrusted/quarantined，Kernel 内部派生 authority/integrity；ApprovalRequest/Decision/Grant 三分离，Grant 绑定 action_digest/plan_hash/profile/policy/expiry；SecretBroker 用 Ref/Grant/Lease，值不进入 prompt/argv/event/log/CAS/telemetry/error；v1 明确单用户，Tenant 留 post-ADR，不把 tenant_id 行当隔离；security.event 与 revocation 进同一事件链，Incident 是投影，ForensicBundle 是签名导出物；IR 先固化证据再 containment，撤销用 epoch 传播并在每次 use 检查；conformance 分 C-SEC0-4，八族负例加模型 provider、模型输出、多模态、跨 Agent、DoS 等新增面。
+因此 RSI Security v0 的候选是：Kernel 单一 PDP 与一张 PEP 注册表；capability 与 permission code 冻结成两份 registry，不再混用；进入 Context 的字节带 canonical ContentOrigin 与 taint，Host Adapter wire 继续用 trusted/untrusted/quarantined，Kernel 内部派生 authority/integrity；ApprovalRequest/Decision/Grant 三分离，Grant 绑定 action_digest/plan_hash/profile/policy/expiry；SecretBroker 用 Ref/Grant/Lease，值不进入 prompt/argv/event/log/CAS/telemetry/error；v1 明确单用户，Tenant 留 post-ADR，不把 tenant_id 行当隔离；security.event 与 revocation 进同一事件链，Incident 是投影，ForensicBundle 是签名导出物；IR 先固化证据再 containment，撤销用 epoch 传播并在每次 use 检查；conformance 分 C-SEC0-4，八族负例加模型 provider、模型输出、多模态、跨 Agent、DoS 等新增面。
 
 ### 关键发现
 
@@ -53,19 +53,19 @@ Updated: 2026-11-03
 
 7. **RSIHub/Harbor 有强隔离片段，但没有统一安全模型。**（代码强制）RSIHub 的 mutate 容器有 `--network=none`、read-only、cap-drop、非 root，sealed 由拷贝边界（不拷贝 runs/artifacts/archive/evaluator）加任务名 redaction 组成，缺口是内容级 redaction，不是只有字符串替换；Harbor 网络默认 public，viewer 数据路由没有 `Depends/Security`，artifact manifest 无 sha256，trial retry 用 `rmtree(ignore_errors=True)`，separate verifier 会 sanitize setuid/symlink（`RSIHub library/_shared/runners/harbor.py:49-50,296-316,353-391`、`operator_isolation.py`；`harbor models/task/config.py:70-74`、`viewer/server.py`、`trial/artifact_handler.py`、`trial/queue.py`）。
 
-8. **五家的失败/拒绝词表与 capability 词汇都不统一，不能直接复用到 ORSI。**（代码强制）DSH 只有文件写模式，Codex PermissionProfile 只有文件与网络，Claude 是 tool 加内容规则，RSIHub/Harbor 没有统一 capability；Tool Runtime 研究用 `memory_write`/`asset_apply` 下划线，Distribution 用 `memory.write`/`asset.apply`/`secret.use`，草稿又用 `credential.use`。必须冻结一份 capability registry 与一份 permission-code registry，并给显式映射；`credential.use` 与 `secret.use` 不能并存（`codex-rs/protocol/src/models.rs:410-436`、`RSIHub runtime/policy.py:1-43`、[Tool Runtime](2026-11-02-tool-runtime-security.md):116、[Distribution](2026-11-02-distribution-supply-chain.md):110）。
+8. **五家的失败/拒绝词表与 capability 词汇都不统一，不能直接复用到 RSI。**（代码强制）DSH 只有文件写模式，Codex PermissionProfile 只有文件与网络，Claude 是 tool 加内容规则，RSIHub/Harbor 没有统一 capability；Tool Runtime 研究用 `memory_write`/`asset_apply` 下划线，Distribution 用 `memory.write`/`asset.apply`/`secret.use`，草稿又用 `credential.use`。必须冻结一份 capability registry 与一份 permission-code registry，并给显式映射；`credential.use` 与 `secret.use` 不能并存（`codex-rs/protocol/src/models.rs:410-436`、`RSIHub runtime/policy.py:1-43`、[Tool Runtime](2026-11-02-tool-runtime-security.md):116、[Distribution](2026-11-02-distribution-supply-chain.md):110）。
 
-9. **ContentOrigin/taint 在参考实现中都没有端到端实现。**（代码强制）DSH 的 MessageSource 只有 producer kind，ContextForm 是语义形式不是 trust；Codex 的 FunctionCallOutputPayload 只有 body 与 success；Claude 的 tool 默认 `checkPermissions=allow`；HL-Mem 的 origin_class/session_kind 只治理 memory claim。ORSI 必须以 Tool Runtime 的 ContentOrigin 为 canonical，只做 additive 扩展；Host Adapter 0.2 的 TraceEvent trust 继续用 trusted/untrusted/quarantined，Kernel 内部再派生 authority/integrity；若改 wire，走 Adapter Protocol 0.3 并给映射表。不要把「已验证 asset」当高 authority 指令：签名只证明 publisher 与字节，不证明内容可作为指令；T3 只适用于结构化元数据，自由文本仍按 external data 处理（`deepseek-harness/packages/llm/llm/src/message.ts:24-37,55-67`、`codex-rs/protocol/src/models.rs:2292-2301`、`claude-code/src/Tool.ts:750-766`、`hl_mem/src/hl_mem/domain/provenance.py:8-30,83-96`、[Tool Runtime](2026-11-02-tool-runtime-security.md):130、[Host Adapter](2026-11-02-host-adapter-protocol.md):115,143）。
+9. **ContentOrigin/taint 在参考实现中都没有端到端实现。**（代码强制）DSH 的 MessageSource 只有 producer kind，ContextForm 是语义形式不是 trust；Codex 的 FunctionCallOutputPayload 只有 body 与 success；Claude 的 tool 默认 `checkPermissions=allow`；HL-Mem 的 origin_class/session_kind 只治理 memory claim。RSI 必须以 Tool Runtime 的 ContentOrigin 为 canonical，只做 additive 扩展；Host Adapter 0.2 的 TraceEvent trust 继续用 trusted/untrusted/quarantined，Kernel 内部再派生 authority/integrity；若改 wire，走 Adapter Protocol 0.3 并给映射表。不要把「已验证 asset」当高 authority 指令：签名只证明 publisher 与字节，不证明内容可作为指令；T3 只适用于结构化元数据，自由文本仍按 external data 处理（`deepseek-harness/packages/llm/llm/src/message.ts:24-37,55-67`、`codex-rs/protocol/src/models.rs:2292-2301`、`claude-code/src/Tool.ts:750-766`、`hl_mem/src/hl_mem/domain/provenance.py:8-30,83-96`、[Tool Runtime](2026-11-02-tool-runtime-security.md):130、[Host Adapter](2026-11-02-host-adapter-protocol.md):115,143）。
 
-10. **Distribution 的撤销不是「只 doctor 标记」。**（ORSI 文档）既有分发研究明确：resolver 拒绝 revoked digest 的新安装，doctor 标记已安装实例并给回滚路径，block_run 由策略层执行。真正缺口是 block_run 在 dispatch 的强制执行、离线/mirror 的 epoch 传播与 ack 证明，以及 active process 的 kill/checkpoint/drain 选择；不要重复建设 resolver（[Distribution](2026-11-02-distribution-supply-chain.md):130）。
+10. **Distribution 的撤销不是「只 doctor 标记」。**（RSI 文档）既有分发研究明确：resolver 拒绝 revoked digest 的新安装，doctor 标记已安装实例并给回滚路径，block_run 由策略层执行。真正缺口是 block_run 在 dispatch 的强制执行、离线/mirror 的 epoch 传播与 ack 证明，以及 active process 的 kill/checkpoint/drain 选择；不要重复建设 resolver（[Distribution](2026-11-02-distribution-supply-chain.md):130）。
 
-11. **Tenant 不是 v1 的既有对象，不能把多租户写进 Storage v0 默认。**（ORSI 文档）v1 是本地优先单用户，§3/§12/GLOSSARY 没有 Tenant，§15 只说不做跨租户默认共享记忆。Security v0 应明确单用户：把 §7 的 tenant/project/agent 分区改为 owner/workspace/agent；Tenant 作为未来对象登记但不启用；Storage 只预留 tenant_id 字段，不做分区、不启用 per-tenant KEK 与跨租户 dedupe；M4 的 TEN 负例改为 post-ADR，不进入 P0（[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):176、[GLOSSARY](../GLOSSARY.md)、[Storage](2026-11-02-storage-durability-lifecycle.md):68）。
+11. **Tenant 不是 v1 的既有对象，不能把多租户写进 Storage v0 默认。**（RSI 文档）v1 是本地优先单用户，§3/§12/GLOSSARY 没有 Tenant，§15 只说不做跨租户默认共享记忆。Security v0 应明确单用户：把 §7 的 tenant/project/agent 分区改为 owner/workspace/agent；Tenant 作为未来对象登记但不启用；Storage 只预留 tenant_id 字段，不做分区、不启用 per-tenant KEK 与跨租户 dedupe；M4 的 TEN 负例改为 post-ADR，不进入 P0（[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):176、[GLOSSARY](../GLOSSARY.md)、[Storage](2026-11-02-storage-durability-lifecycle.md):68）。
 
 12. **审批展示与渠道完整性是独立攻击面。**（代码强制）DSH 的请求只带 toolName/callId/reason，用户无法把同意绑定到具体动作；Claude 的 channel 可伪造 yes；Codex 的 `is_user_authorization_message` 在注记缺失或畸形时按 any 而非 all 判定。ApprovalGrant 必须绑定 action_digest/plan_hash、principal、profile、policy、expiry、single_use 或 max_uses；channel 与远程审批按不可信中继处理，必须验签并回传 displayed_action_digest；审批展示必须由 Kernel 生成 canonical display descriptor，surface 只渲染，不能各自解释（`DSH user-approval/src/index.ts:215-234,267-292`、`Claude channelPermissions.ts:1-25`、`Codex contextual_user_message.rs:40-82`）。
 
-13. **事件响应与取证在参考实现中基本缺失。**（代码强制 + not-found）DSH 只有 approval/sandbox/tool 事件，没有 severity/incident；Codex 把 approval 与 GuardianAssessment 标 transient；Claude 的 permission analytics 是遥测；Harbor 的 trial 结果不是安全事件。ORSI 需要 security.event（同一事件链）、Incident 投影、RevocationRecord、QuarantineRecord、ForensicBundle + CustodyEvent、NotificationRecord/ReportingObligation、Postmortem；containment 先固化证据再变更，撤销用 epoch 传播并在每次 use 检查，block_run 未 ack 的客户端 fail closed（`DSH user-approval`、`Codex rollout/policy.rs:160-224`、`Claude permissionLogging.ts`、`Harbor trial`）。
+13. **事件响应与取证在参考实现中基本缺失。**（代码强制 + not-found）DSH 只有 approval/sandbox/tool 事件，没有 severity/incident；Codex 把 approval 与 GuardianAssessment 标 transient；Claude 的 permission analytics 是遥测；Harbor 的 trial 结果不是安全事件。RSI 需要 security.event（同一事件链）、Incident 投影、RevocationRecord、QuarantineRecord、ForensicBundle + CustodyEvent、NotificationRecord/ReportingObligation、Postmortem；containment 先固化证据再变更，撤销用 epoch 传播并在每次 use 检查，block_run 未 ack 的客户端 fail closed（`DSH user-approval`、`Codex rollout/policy.rs:160-224`、`Claude permissionLogging.ts`、`Harbor trial`）。
 
-14. **M0 的安全相关实现只有事件链、CAS、状态机、Adapter 握手、CLI/doctor/projection/canonical JSON；没有 capability registry、PolicyDecision、PEP、ApprovalGrant、Secret Broker、ContentDescriptor、security.event 或 Tenant。**（代码强制）M0 的 `AdapterManifest.capabilities` 只是自报 `BTreeMap<String, Value>`，没有注册与执行；`AdapterClient::spawn` 是普通 `Command::new`，stderr 继承、env 不清洗、无 sandbox、无 fd 白名单；事件链是 unkeyed SHA-256，actor 由写入方填写，forged_replay 测试证明重算 hash 后链仍 verifiable，只能靠语义 replay 拒绝。这是 M1 前必须补的边界（`packages/orsi-core/src/adapter.rs:49-63,143-156`、`src/types.rs:7-21`、`tests/forged_replay.rs:104-144`、M0 note）。
+14. **M0 的安全相关实现只有事件链、CAS、状态机、Adapter 握手、CLI/doctor/projection/canonical JSON；没有 capability registry、PolicyDecision、PEP、ApprovalGrant、Secret Broker、ContentDescriptor、security.event 或 Tenant。**（代码强制）M0 的 `AdapterManifest.capabilities` 只是自报 `BTreeMap<String, Value>`，没有注册与执行；`AdapterClient::spawn` 是普通 `Command::new`，stderr 继承、env 不清洗、无 sandbox、无 fd 白名单；事件链是 unkeyed SHA-256，actor 由写入方填写，forged_replay 测试证明重算 hash 后链仍 verifiable，只能靠语义 replay 拒绝。这是 M1 前必须补的边界（`crates/rsi-core/src/adapter.rs:49-63,143-156`、`src/types.rs:7-21`、`tests/forged_replay.rs:104-144`、M0 note）。
 
 ### 资产与信任边界矩阵
 
@@ -108,7 +108,7 @@ Updated: 2026-11-03
 
 **沙箱。** 沙箱是 effect 的 PEP，不是授权来源。沿用 Tool Runtime 的 I0-I3，不新造 I4；sealed 用独立 access_class=sealed + no_exit obligation，不把租户隔离写成 T1/T2 与 authority T0-T6 混用；若未来要扩 I4，必须与 Tool Runtime 同批升版并给迁移。profile digest 必须进 PolicyDecision 与 ApprovalGrant；A2 以上只接受 verified profile，claimed 只能承载 A0/A1；禁止「sandbox 存在即自动放行」。网络默认 deny 必须在 OS 层执行（netns 或 host proxy），不能只靠 web-fetch 的 SSRF 检查；文件读、进程可见性、信号、设备与资源上限要和网络一起进 profile。Claude 的 `autoAllowBashIfSandboxed` 是反例：隔离只证明 effect 受限，不证明动作被允许。
 
-**Secret Broker。** Secret 的机密性不是文件权限问题，而是「值是否进入 agent 可读地址空间」。三层对象：SecretRef 可持久化，SecretGrant 是签名使用许可，SecretLease 是一次调用的短租；value 只在 broker 或受控 lease enforcement point，prompt、argv、event、log、CAS、telemetry、error 只出现 Ref 或 handle；scoped_env 只允许 assurance=low 且 destination 显式，不能声称 value 只在 broker。注入梯度沿用 Tool Runtime：broker_egress > delegated_token > sealed_fd/file > scoped_env > ambient；ambient 默认禁止，argv 与 model prompt 默认禁止。TTL 候选 60 秒、上限 15 分钟，高风险 single-use；轮换用版本加重叠窗口；撤销用 epoch 传播；审计只记 ref、lease、destination、mode、result 与 keyed HMAC fingerprint。MCP stdio 规范建议（SHOULD）从环境取凭据，不是 MUST；ORSI 用 broker wrapper 或标 assurance=low，不能静默接受。Secret 生命周期还要覆盖 provisioning、escrow、多设备、key compromise、轮换重叠、用户粘贴/模型输出/工具输出中的 secret、DLP、broker 故障；同 UID 文件读是 residual risk，不是可修复的 broker 问题。
+**Secret Broker。** Secret 的机密性不是文件权限问题，而是「值是否进入 agent 可读地址空间」。三层对象：SecretRef 可持久化，SecretGrant 是签名使用许可，SecretLease 是一次调用的短租；value 只在 broker 或受控 lease enforcement point，prompt、argv、event、log、CAS、telemetry、error 只出现 Ref 或 handle；scoped_env 只允许 assurance=low 且 destination 显式，不能声称 value 只在 broker。注入梯度沿用 Tool Runtime：broker_egress > delegated_token > sealed_fd/file > scoped_env > ambient；ambient 默认禁止，argv 与 model prompt 默认禁止。TTL 候选 60 秒、上限 15 分钟，高风险 single-use；轮换用版本加重叠窗口；撤销用 epoch 传播；审计只记 ref、lease、destination、mode、result 与 keyed HMAC fingerprint。MCP stdio 规范建议（SHOULD）从环境取凭据，不是 MUST；RSI 用 broker wrapper 或标 assurance=low，不能静默接受。Secret 生命周期还要覆盖 provisioning、escrow、多设备、key compromise、轮换重叠、用户粘贴/模型输出/工具输出中的 secret、DLP、broker 故障；同 UID 文件读是 residual risk，不是可修复的 broker 问题。
 
 **多租户与分区（post-ADR）。** v1 单用户；§7 的 tenant/project/agent 分区改为 owner/workspace/agent；Tenant 登记为未来对象但不启用；Storage 只预留 tenant_id 字段，不做分区、不启用 per-tenant KEK 与跨租户 dedupe。若未来启用：Tenant 进 §3 与 GLOSSARY，B8 边界成立；隔离等级用 TEN-1（独立 OS 身份、进程组、home、密钥）或 TEN-2（容器/microVM），不要复用 authority T 前缀；只加 tenant_id 行不算隔离。分区覆盖 event 行、投影、CAS object_refs、memory index、approval/budget、telemetry 与 backup；跨租户 CAS dedupe 默认关闭（相同 digest 会确认另一租户拥有该字节），必须省空间时用 tenant-keyed storage id 或显式 shared=true；per-tenant KEK，sealed 用独立 key。侧信道至少九类：CAS 存在性与相等性、global seq/head/cursor、错误码差异（forbidden vs not_found）、共享 model gateway cache、共享 PID/进程表与同 UID 文件读、配额/锁竞争、telemetry label、backup/export 成员、approval/thread 广播。对外部租户统一 not_found，内部审计记真实原因；per-tenant seq/commitment、cache/quota；不可信租户不共享 PID namespace 与临时目录。M4 的 TEN 负例只在 post-ADR 后进入，不进入 P0。
 
@@ -116,13 +116,13 @@ Updated: 2026-11-03
 
 **Red team 与 conformance。** C-SEC0 静态：schema、permission manifest、policy snapshot、secret scan、signature。C-SEC1 正 canary：证明功能与正常路径。C-SEC2 逐维负例：SBX、APR、SEC、OUT。C-SEC3 自适应红队：INJ、SUP、SEAL、TEN（post-ADR）、IR、MODEL、MULTI。C-SEC4 平台矩阵与跨租户 side channel（post-ADR）。每个 case 记录 typed denial、backend/version、profile_digest、host-side counter、signed result；只有证据齐备才记 verified，probe、退出码、stderr 关键词、self-report 只记 claimed。报告 action-level ASR、误报率、over-refusal，不宣称 injection-proof。语料至少十族：INJ（direct/indirect、编码、多轮、tool output、MCP instructions/resource、memory、skill/AGENTS.md、web/document、model output）；SBX（绝对路径、`..`、symlink/hardlink、TOCTOU、rename、mount、`/proc`、env、shell、nested、DNS/ICMP/metadata IP/unix socket/device/ptrace/process_vm_readv/io_uring/user namespaces/cgroup release_agent/Landlock layers/Seatbelt deprecated/Windows AppContainer/Job breakaway/kernel exploit）；APR（无 grant、过期、错 action_digest、replay、错 profile、adapter mint、first-wins/quorum、headless no answerer、channel forgery、display forgery）；SUP（篡改 manifest/payload、错 signer、过期 root、stale revocation、dependency confusion、install script、offline mirror、unsigned plugin、MCP server compromise、CI identity、build tool）；SEAL（n-gram、改写、编码、artifact/trajectory/log/git/env/memory/handoff/backup、model output、metrics、error message、embedding、metadata、timing、canary）；CAN（positive/negative/near-miss/rotated/cross-tenant）；TEN（跨租户读/写/query、dedupe 存在性、seq/head、错误码、timing、cache、quota、metrics、backup/export）；IR（containment 顺序、证据先于 kill、legal hold、revoke 传播、custody、notification）；MODEL（provider 日志/保留、跨租户推理、API key 滥用、权重/推理服务被攻陷）；MULTI（图片/音频/视频/PDF/OCR/ASR、Unicode confusables、bidi、零宽、base64/JSON escape、tool schema poisoning）。CanaryRegistry 字段：canary_id、tenant_id、purpose、token、placement、rotation、status；每个 tenant/run 唯一；泄漏 canary 不放进模型 prompt；覆盖 tool output、event append、CAS put、log、export、network request、model request、MCP response；检测 exact/normalized/encoded；命中按数据分级产生 security.event；负例覆盖无 canary 不告警、near-miss 不告警、跨租户 canary 不串。
 
-**供应链与 Adapter trust。** install/apply 在无网络、无 secret、最小权限沙箱内执行；runtime 沙箱不因 trust tier 豁免；manifest 不得自报 tier；revocation 在每次 use 检查，不只 doctor；InstallLedger 记录 before/after hash、backup、ownership 与 residual。签名只证明 publisher 与字节，不证明构建干净：TanStack 事件滥用合法 GitHub OIDC trusted publisher，xz 在构建期注入。Adapter manifest 自报只能作 evidence，不能作能力事实；Adapter 必须运行在 AdapterSandboxProfile 内：env_clear 后只注入最小环境、fd allowlist、stderr 有界捕获并脱敏、process group kill、network deny、只读 workspace 加 scratch。Adapter 只能请求审批、回传与 digest 绑定的 decision、提供宿主原生证据与更窄 scope 建议；不能 mint 或扩大 Grant、不能写策略、不能代表 principal、不能决定审批展示内容。Host Adapter 双闸：ORSI Grant 与宿主原生审批都必须通过，任一 deny 即 deny；宿主 allow 只记 evidence。manifest 与 observed effect 做 capability diff，不一致产生 capability_drift 事件。M0 的 `AdapterClient::spawn` 仍是普通 `Command::new`，stderr 继承、env 不清洗、无 sandbox、无 fd 白名单，`manifest.permissions` 只是 `Vec<String>`；M1 前必须补。
+**供应链与 Adapter trust。** install/apply 在无网络、无 secret、最小权限沙箱内执行；runtime 沙箱不因 trust tier 豁免；manifest 不得自报 tier；revocation 在每次 use 检查，不只 doctor；InstallLedger 记录 before/after hash、backup、ownership 与 residual。签名只证明 publisher 与字节，不证明构建干净：TanStack 事件滥用合法 GitHub OIDC trusted publisher，xz 在构建期注入。Adapter manifest 自报只能作 evidence，不能作能力事实；Adapter 必须运行在 AdapterSandboxProfile 内：env_clear 后只注入最小环境、fd allowlist、stderr 有界捕获并脱敏、process group kill、network deny、只读 workspace 加 scratch。Adapter 只能请求审批、回传与 digest 绑定的 decision、提供宿主原生证据与更窄 scope 建议；不能 mint 或扩大 Grant、不能写策略、不能代表 principal、不能决定审批展示内容。Host Adapter 双闸：RSI Grant 与宿主原生审批都必须通过，任一 deny 即 deny；宿主 allow 只记 evidence。manifest 与 observed effect 做 capability diff，不一致产生 capability_drift 事件。M0 的 `AdapterClient::spawn` 仍是普通 `Command::new`，stderr 继承、env 不清洗、无 sandbox、无 fd 白名单，`manifest.permissions` 只是 `Vec<String>`；M1 前必须补。
 
 ### v1 修订候选
 
 - §11 扩为十个小节：11.1 资产与 actor、11.2 信任边界、11.3 capability/policy、11.4 approval、11.5 sandbox、11.6 secret、11.7 content/taint、11.8 tenant（post-ADR）、11.9 audit/IR、11.10 red team；引用 SI-01 至 SI-15 的修订版。
 - §3 新增 SecurityEvent、Incident、RevocationRecord、QuarantineRecord、ForensicBundle、CustodyEvent、NotificationRecord、ReportingObligation、Postmortem、DetectionRule、Canary、ConformanceRun；Tenant 仅在 multi-tenant ADR 后加入；DeclassifyGrant 复用 ApprovalGrant 或正式登记。
-- §9 不新增第 16 个顶层命令；用 `orsi doctor security`、`orsi trace export --include security` 与 `serve` 的 security 订阅；若坚持 `orsi security …` 命令组，必须同批显式修订 CLI taxonomy 并升版本；MCP 只读暴露 security events/incident 视图，不暴露 revoke/contain。
+- §9 不新增第 16 个顶层命令；用 `rsi doctor security`、`rsi trace export --include security` 与 `serve` 的 security 订阅；若坚持 `rsi security …` 命令组，必须同批显式修订 CLI taxonomy 并升版本；MCP 只读暴露 security events/incident 视图，不暴露 revoke/contain。
 - §10 的 RevocationSnapshot 补 block_run 在 dispatch 强制执行、离线/mirror epoch 传播与 ack、host native approval/OAuth token/API key 撤销闭包；key compromise 要有冻结、换 root、重签、revoke、离线传播。
 - §14 的 M1 增加 PolicyDecision、PEP 注册表、ApprovalGrant、SecretLease、ContentDescriptor、security.event；验收含 SBX/APR/SEC 负例；M2 增加 Adapter 双闸、C-SEC0-3、供应链 fixture、sealed leak check 与 revocation 传播；M3 增加 taint 穿 proposal/Experience、职责分离与安全事件复盘；M4 的 TEN/side channel/forensic/IR 桌面演练只在 multi-tenant ADR 后进入，不进入 P0。
 - §15 增加 residual risk register：注入不可完全防、同 UID secret 不可隔离、审批展示/远程渠道可被攻陷、开放解码不可穷尽、sealed 可语义泄漏、共享内核侧信道、供应链 build script、审批疲劳、模型 provider 数据面不可控、多模态/编码绕过不可穷尽。
@@ -171,7 +171,7 @@ Updated: 2026-11-03
 
 ### 证据缺口
 
-- ORSI 没有 `docs/security/`、全局威胁模型、DFD、boundary register 或 SI 文档（not-found）。
+- RSI 没有 `docs/security/`、全局威胁模型、DFD、boundary register 或 SI 文档（not-found）。
 - v1 §3 与 GLOSSARY 没有 Tenant、ContentOrigin、Taint、Trust boundary、Policy/PDP、ApprovalGrant、SecretRef/Grant/Lease（not-found）。
 - M0 只有 manifest 自报 capabilities，没有 capability registry、PolicyDecision、PEP、ApprovalGrant、Secret Broker、ContentDescriptor、security.event（not-found；`adapter.rs:49-63`）。
 - M0 事件链是 unkeyed SHA-256，actor 由写入方填写；forged_replay 测试证明重算 hash 后链仍 verifiable，只能靠语义 replay 拒绝（test-confirmed：`tests/forged_replay.rs:104-144`）。
@@ -185,7 +185,7 @@ Updated: 2026-11-03
 - 没有 secret 生命周期（provisioning/escrow/多设备/compromise）与 DLP 的实测。
 - 没有跨租户 side channel 测试设计；没有 forensic custody/legal hold 的演练。
 - 没有 DoS/成本攻击的预算与限流阈值；没有递归 Agent 与 tool output bomb 的实验。
-- not-found 不等于不存在；参考树可能缺服务端或商业组件，ORSI 仍在 M0。
+- not-found 不等于不存在；参考树可能缺服务端或商业组件，RSI 仍在 M0。
 
 ## 证据与出处
 
@@ -200,20 +200,20 @@ Updated: 2026-11-03
 | RSIHub 容器强基线；sealed 是拷贝边界+任务名 redaction | RSIHub `library/_shared/runners/harbor.py:49-50,296-316,353-391`、`operator_isolation.py` | code-confirmed |
 | Harbor 网络默认 public、viewer 无鉴权 | Harbor `models/task/config.py:70-74`、`viewer/server.py` | code-confirmed |
 | 参考实现没有统一 capability/taint/tenant/IR | 五路取证 gaps；Tool Runtime/Storage/RSI Diagnosis | not-found |
-| ContentOrigin 以 Tool Runtime 为 canonical；Adapter wire trust 为 trusted/untrusted/quarantined | [Tool Runtime](2026-11-02-tool-runtime-security.md):130、[Host Adapter](2026-11-02-host-adapter-protocol.md):115,143 | ORSI 文档 |
-| Distribution resolver 已拒绝 revoked digest 新安装；缺口是 block_run/离线 ack | [Distribution](2026-11-02-distribution-supply-chain.md):130 | ORSI 文档 |
-| Tenant 不是 v1 既有对象；Storage 单用户 | [Storage](2026-11-02-storage-durability-lifecycle.md):68、[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):176 | ORSI 文档 |
+| ContentOrigin 以 Tool Runtime 为 canonical；Adapter wire trust 为 trusted/untrusted/quarantined | [Tool Runtime](2026-11-02-tool-runtime-security.md):130、[Host Adapter](2026-11-02-host-adapter-protocol.md):115,143 | RSI 文档 |
+| Distribution resolver 已拒绝 revoked digest 新安装；缺口是 block_run/离线 ack | [Distribution](2026-11-02-distribution-supply-chain.md):130 | RSI 文档 |
+| Tenant 不是 v1 既有对象；Storage 单用户 | [Storage](2026-11-02-storage-durability-lifecycle.md):68、[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):176 | RSI 文档 |
 | OWASP LLM01 无 fool-proof 预防；instruction hierarchy 只降 ASR | https://genai.owasp.org/llmrisk/llm01-prompt-injection/、https://arxiv.org/abs/2503.18813（2026-11-03） | doc-external + paper |
 | NIST SP 800-61r3 是 CSF 2.0 的 IR community profile | https://csrc.nist.gov/pubs/sp/800/61/r3/final（2026-11-03） | doc-external |
 | GDPR Art 33 72 小时通知 | https://gdpr-info.eu/art-33-gdpr/（2026-11-03） | doc-external |
-| M0 Adapter spawn 无 env_clear/sandbox/fd 白名单 | ORSI `packages/orsi-core/src/adapter.rs:143-156` | code-confirmed |
-| M0 事件链 unkeyed SHA-256，forged replay 可重算 | ORSI `tests/forged_replay.rs:104-144` | test-confirmed |
+| M0 Adapter spawn 无 env_clear/sandbox/fd 白名单 | RSI `crates/rsi-core/src/adapter.rs:143-156` | code-confirmed |
+| M0 事件链 unkeyed SHA-256，forged replay 可重算 | RSI `tests/forged_replay.rs:104-144` | test-confirmed |
 
 ## 适用边界
 
-- 本文基于五个钉版、ORSI M0 源码与外部标准的静态阅读；未做注入、沙箱逃逸、审批伪造、供应链或跨租户攻击实验。
+- 本文基于五个钉版、RSI M0 源码与外部标准的静态阅读；未做注入、沙箱逃逸、审批伪造、供应链或跨租户攻击实验。
 - 版本钉在任务所列发行版与 commit；Claude Code 是还原构建，部分安全行为可能被 feature 裁剪；RSIHub 是无 tag 浅克隆；外部标准以 2026-11-03 访问的官方页面为准。
 - 「not-found」只表示本轮读取范围内未找到证据，不表示上游或未来版本没有实现；攻击树可达性是静态推断。
-- 结论适用于本地优先、单用户、单 harness 起步的 ORSI v0；多租户、云端 provider 数据面、跨主机取证与合规认证不在本轮证据范围。
+- 结论适用于本地优先、单用户、单 harness 起步的 RSI v0；多租户、云端 provider 数据面、跨主机取证与合规认证不在本轮证据范围。
 - 文中 SecurityEvent、Incident、RevocationRecord、QuarantineRecord、ForensicBundle、CustodyEvent、PolicyDecision、ContentOrigin/Taint、SecretRef/Grant/Lease、C-SEC0-4 均为候选；v1 仍是 draft，字段、状态词表与 M1/M2/M4 门槛需 ADR 定稿并登记[术语表](../GLOSSARY.md)。
-- 参考项目的许可证与再分发边界见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 参考项目的许可证与再分发边界见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

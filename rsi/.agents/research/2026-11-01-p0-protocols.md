@@ -4,15 +4,15 @@ Type: survey
 Status: current
 Updated: 2026-11-01
 
-一句话说明：把 ORSI 的 P0 从「采用若干机制」改写为「先立证据分级与可复现契约」，给出四个未决问题的候选协议、可执行实验与决策输入；不是已定决策。
+一句话说明：把 RSI 的 P0 从「采用若干机制」改写为「先立证据分级与可复现契约」，给出四个未决问题的候选协议、可执行实验与决策输入；不是已定决策。
 
-> 范围变更（2026-11-01）：创始人决定 ORSI 同时实现完整 Agent runtime。本文「ORSI 只拥有评测/提案/监控作业」的边界假设已被取代；评测协议、归因、适配器与 Workflow 契约仍然有效。见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-orsi-scope-decisions.md)。
+> 范围变更（2026-11-01）：创始人决定 RSI 同时实现完整 Agent runtime。本文「RSI 只拥有评测/提案/监控作业」的边界假设已被取代；评测协议、归因、适配器与 Workflow 契约仍然有效。见 [范围决策笔记](../notes/implemented/architecture/2026-11-01-rsi-scope-decisions.md)。
 
 ## 问题
 
 前两轮深研给出了 RSI 与多智能体的机制地图，但没有回答 P0 怎么起步。本轮聚焦四个未决问题：
 
-1. 没有 grader 时，ORSI 如何在 10 到 20 个真实任务上判断一次改进值得保留？
+1. 没有 grader 时，RSI 如何在 10 到 20 个真实任务上判断一次改进值得保留？
 2. 一次改进如何归因到具体资产编辑，Memory 应该长什么样？
 3. Claude Code、Codex、DSH、Qoder、WorkBuddy 的能力面到底有哪些证据，首个适配目标选谁？
 4. Workflow 资产与多智能体评测契约中，哪些能机械强制，哪些只是提示约束？
@@ -20,7 +20,7 @@ Updated: 2026-11-01
 ## 方法与来源
 
 - 编排：Workflow 运行 9 个 agent。4 个子课题各一个深度分析 agent 与一个独立核验 agent，最后 1 个综合 agent；全部使用 Markdown 输出，避免结构化 JSON 解析失败。
-- 材料：`参考项目/` 40 个克隆仓库；前两轮深研见 [RSI 深度研究](2026-11-01-rsi-deep-dive.md) 与 [多智能体编排与协作深度研究](2026-11-01-multi-agent-orchestration-deep-dive.md)；语料目录见 [微信 Agent 语料目录](2026-10-31-wechat-corpus-catalog.md)；版本与许可证见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 材料：`references/` 40 个克隆仓库；前两轮深研见 [RSI 深度研究](2026-11-01-rsi-deep-dive.md) 与 [多智能体编排与协作深度研究](2026-11-01-multi-agent-orchestration-deep-dive.md)；语料目录见 [微信 Agent 语料目录](2026-10-31-wechat-corpus-catalog.md)；版本与许可证见 [SOURCES.md](../../references/SOURCES.md)。
 - 证据等级：verified、source、docs、assumed、unknown；核验 agent 尝试推翻分析，并检查是否把 assumed 当 verified、把研究代码当产品、把设计提案写成既定决策。
 - 未运行任何克隆仓库的代码；本机只做了安装目录与版本探测，没有跑新会话 canary。本文的协议是候选，不是验证结果。
 
@@ -43,9 +43,9 @@ Updated: 2026-11-01
 
 - Harbor 的 `reward_valid` 只出现在定义与测试，聚合仍把 None 当 0；这是向下偏置，不是「把噪声当改进」。
 - RSIHub 的契约实际是 21 个字段，不是五元组；missing trial 在 coverage 达标时仍以 0 入分母，与「UNSCORED 不进均值」存在冲突。
-- RSIAgent 的三态是 task verdict，不是候选 verdict；candidate verdict 需要 ORSI 另设词表。
+- RSIAgent 的三态是 task verdict，不是候选 verdict；candidate verdict 需要 RSI 另设词表。
 
-ORSI 的候选协议：
+RSI 的候选协议：
 
 - 任务池：20 条真实任务，冻结 task_id、repo@base_sha、instruction_sha256、allowed_paths、checks（命令、期望退出码、超时）、artifacts、budget、stop_policy、first_read_at。
 - split：dev 6、gate 10、sealed 4；n=10 时降为 3/5/2，只允许方向性结论；sealed 不进 proposer、memory 与反馈路径。
@@ -73,7 +73,7 @@ ORSI 的候选协议：
 - 归因优先级：单编辑 A/B、leave-one-out、n=2 Shapley；交互存在时判 confounded，不硬指 carrier。
 - 被拒提案与实现失败分开；后者重试一次后进 taboo；negative evidence 回喂 proposer。
 
-Memory 侧只有 HL-Mem 同时机械化写权、证据门槛与失效；RSIAgent 有 Actor 独占写、冻结快照与 8-gram 隔离；EverOS 有物理分区；MemOS 有 ACL 与 version；Hindsight 有 proof_count 但服务端不在克隆内。「五系统共性」是 ORSI 透镜，不是事实。
+Memory 侧只有 HL-Mem 同时机械化写权、证据门槛与失效；RSIAgent 有 Actor 独占写、冻结快照与 8-gram 隔离；EverOS 有物理分区；MemOS 有 ACL 与 version；Hindsight 有 proof_count 但服务端不在克隆内。「五系统共性」是 RSI 透镜，不是事实。
 
 候选的 Memory envelope v0：
 
@@ -81,7 +81,7 @@ Memory 侧只有 HL-Mem 同时机械化写权、证据门槛与失效；RSIAgent
 - `scope` 是生命周期与检索分区，`write_grant` 是来源许可，两者必须分开；scope 不是权限边界。
 - 证据门槛：quote 可定位、结构化数字严格一致；密钥、恢复码、一次性操作快照硬拒绝；PASS 与 FAIL 都可学习，但 FAIL 不得记成 verified success。
 - 生命周期：expires_at 由 scope、importance、slot、valid_to 计算；supersede 链保留历史；archive 清索引但保留证据；forget 走删除闭包加 tombstone。
-- 跨 Agent 共享默认关；EverOS 路径含宿主常量 `app_id`，跨宿主默认不共享。RSIAgent 的 8-gram 是英文词 shingle（`[a-z0-9]+`），中文任务几乎不命中，ORSI 必须补字符 n-gram。
+- 跨 Agent 共享默认关；EverOS 路径含宿主常量 `app_id`，跨宿主默认不共享。RSIAgent 的 8-gram 是英文词 shingle（`[a-z0-9]+`），中文任务几乎不命中，RSI 必须补字符 n-gram。
 
 ### 适配器矩阵
 
@@ -103,11 +103,11 @@ Memory 侧只有 HL-Mem 同时机械化写权、证据门槛与失效；RSIAgent
 
 「安装成功」不能定义为文件已写。验收分四层：L0 静态（文件、schema、哈希、幂等）、L1 加载（新会话发现 skill、注入 rule、触发 hook）、L2 行为（同一任务有无资产的遵循率与成功率差异）、L3 指标（跨会话纠正、返工、token）。P0 只要求 L1。
 
-A1 canary：安装 no-op skill 与 SessionStart 或 UserPromptSubmit hook，hook 输出带 nonce 的 additionalContext；新会话问「ORSI canary 是什么」，精确回复即通过。卸载后同一 prompt 必须失败，并做磁盘残留扫描。Claude 用 `claude -p ... --output-format json`；Codex 用 `codex exec --json ...`；DSH 用 `dsh --profile headless ...`；Qoder 与 WorkBuddy 必须在 GUI 新会话手测。
+A1 canary：安装 no-op skill 与 SessionStart 或 UserPromptSubmit hook，hook 输出带 nonce 的 additionalContext；新会话问「RSI canary 是什么」，精确回复即通过。卸载后同一 prompt 必须失败，并做磁盘残留扫描。Claude 用 `claude -p ... --output-format json`；Codex 用 `codex exec --json ...`；DSH 用 `dsh --profile headless ...`；Qoder 与 WorkBuddy 必须在 GUI 新会话手测。
 
 首个适配目标排序（候选）：Claude Code 先跑通，Codex 做可复现对照，DSH 做深度插件形态；Qoder 与 WorkBuddy 只做探测，不排期。Claude 的价值最高但源码漂移，Codex 的证据最干净。
 
-候选 CapabilityProbe 字段：host、host_version、scope、surface、path、format、evidence、probe_kind（file、exec、hook）、loadable、injectable、observable、observed_at。InstallLedger 字段：bundle_id、host、host_version_range、scope、files（path、sha256、ownership）、config_patches（file、pointer、before_hash、after_hash）、rollback_dir、tombstone、orsi_version。
+候选 CapabilityProbe 字段：host、host_version、scope、surface、path、format、evidence、probe_kind（file、exec、hook）、loadable、injectable、observable、observed_at。InstallLedger 字段：bundle_id、host、host_version_range、scope、files（path、sha256、ownership）、config_patches（file、pointer、before_hash、after_hash）、rollback_dir、tombstone、rsi_version。
 
 ### Workflow 与多智能体评测契约
 
@@ -177,4 +177,4 @@ Workflow v1 候选：声明式 YAML front matter 加 Markdown body，严格变�
 - 评测的数字（MDE、δ、false accept 阈值）是候选假设，不是实测；P1 只能作为方向发现器，不能当统计门禁。
 - 适配器矩阵的 verified 指源码或本机安装目录可见，不等于新会话加载生效；Qoder 与 WorkBuddy 的 GUI 面仍需实机手测。
 - 归因、Memory 与 Workflow 的收益仍是 unknown；本文只给出协议与实验，不承诺效果。
-- 所有协议与优先级均为候选，不是决定；决策 #8 到 #16 仍待 [决策计划](../plans/2026-10-31-orsi-open-decisions.md) 定稿。
+- 所有协议与优先级均为候选，不是决定；决策 #8 到 #16 仍待 [决策计划](../plans/2026-10-31-rsi-open-decisions.md) 定稿。

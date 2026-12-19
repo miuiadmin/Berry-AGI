@@ -4,7 +4,7 @@ Status: implemented — `--res1-check` 把 `claim_id`/`case_id` 与 `parent_clai
 
 ## 背景
 
-[RES-1 变异审计](../../../research/2026-11-16-res1-mutation-audit.md) 把「删除顶层 `anchor` 可把已测 REJECT 洗成 `valid=true`/C1」「`claim_id`/`change.case_id` 纯空白仍可通过」「`prereg.frozen_at` 晚于 `measured_at` 仍 C2」「重复 `split_id` 无法在报告里唯一命名」列为可直接落地的机械项，并明确前两项的改判与语义变化分别归 owner R1-3 与 R1-13/R1-17。本批只做不需要 owner 签署的部分：输入身份收紧、日期序 error、解析层唯一性、披露与回归 pin，以及给唯一 C2 fixture 补显式 gate provenance。实现见 [res1_check.rs](../../../../packages/orsi-eval-demo/src/res1_check.rs)，CLI 契约见 [评测器 README](../../../../packages/orsi-eval-demo/README.md)。
+[RES-1 变异审计](../../../research/2026-11-16-res1-mutation-audit.md) 把「删除顶层 `anchor` 可把已测 REJECT 洗成 `valid=true`/C1」「`claim_id`/`change.case_id` 纯空白仍可通过」「`prereg.frozen_at` 晚于 `measured_at` 仍 C2」「重复 `split_id` 无法在报告里唯一命名」列为可直接落地的机械项，并明确前两项的改判与语义变化分别归 owner R1-3 与 R1-13/R1-17。本批只做不需要 owner 签署的部分：输入身份收紧、日期序 error、解析层唯一性、披露与回归 pin，以及给唯一 C2 fixture 补显式 gate provenance。实现见 [res1_check.rs](../../../../crates/rsi-eval-demo/src/res1_check.rs)，CLI 契约见 [评测器 README](../../../../crates/rsi-eval-demo/README.md)。
 
 ## Decision
 
@@ -50,4 +50,4 @@ Status: implemented — `--res1-check` 把 `claim_id`/`case_id` 与 `parent_clai
 - [RES-1 身份字段校验研究](../../../research/2026-11-16-res1-identity-validation.md)
 - [RES-1 claim envelope 检查器](2026-11-14-res1-check-validator.md)
 - [RES-1 设计草案](../../../plans/2026-11-13-res1-design.md)
-- [评测器 README](../../../../packages/orsi-eval-demo/README.md)
+- [评测器 README](../../../../crates/rsi-eval-demo/README.md)

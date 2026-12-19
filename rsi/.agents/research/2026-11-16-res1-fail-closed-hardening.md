@@ -18,7 +18,7 @@ Updated: 2026-11-16
 
 ### 0.2 方法
 
-本报告只做静态核对：读取 `packages/orsi-eval-demo/src/res1_check.rs`、`tests/res1_check.rs`、`tests/res1_golden.rs`、`tests/res1_schema.rs`、`schemas/res1-claim-1.schema.json`、[评测器 README](../../packages/orsi-eval-demo/README.md)、[checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)、设计草案与全面复盘；没有改代码、没有跑 `cargo test`、没有改 schema。
+本报告只做静态核对：读取 `crates/rsi-eval-demo/src/res1_check.rs`、`tests/res1_check.rs`、`tests/res1_golden.rs`、`tests/res1_schema.rs`、`schemas/res1-claim-1.schema.json`、[评测器 README](../../crates/rsi-eval-demo/README.md)、[checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)、设计草案与全面复盘；没有改代码、没有跑 `cargo test`、没有改 schema。
 
 测试计数是静态 `#[test]` 计数：`tests/res1_check.rs` 133 项、`tests/res1_golden.rs` 8 个表驱动测试函数、`tests/res1_schema.rs` 27 项；golden 主 vector 为 17 negative / 11 boundary / 15 positive，另有 24 条 profile vector、74 条 re-grade 转移、15 条 S2 anchor vector 与 7 条 judge vector，合计 163 条 vector。报告里的「会失败」是按断言与 cap 逻辑推得的兼容影响，不是测试运行结果。
 
@@ -123,7 +123,7 @@ Updated: 2026-11-16
 
 规则 1 保留 `W_ANCHOR_NOT_MODELED` 作为诊断 warning；规则 2 新增 `W_ANCHOR_PROVENANCE_MISSING`；规则 3 新增 `E_ANCHOR_EVENTS` 的零事件分支；规则 4 不新增 finding，只改 digest。为保持 `caveats.len()==10` 与 `lineage_caveats_are_appended_after_the_existing_ones` 的前缀断言，应改写现有 `anchor_checks_opt_in=true` caveat 的正文，而不是新增第 11 条 caveat。
 
-同批文档更新必须覆盖：`packages/orsi-eval-demo/README.md` 的 `--res1-check` 段（`provenance_class` 默认、`exact_zero_event_upper` 事件要求、缺 anchor 对象的 grade 变化、digest 投影）、[checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md) 的 S2/judge 状态段、设计 §3.3 的「执行状态」句与 §6.2 的实现状态、复盘 §4.4 的 implementation status。设计矩阵本身不改，只改执行状态与实现说明；owner 签署仍为 0/17，不能把本报告的规则写成已签标准。
+同批文档更新必须覆盖：`crates/rsi-eval-demo/README.md` 的 `--res1-check` 段（`provenance_class` 默认、`exact_zero_event_upper` 事件要求、缺 anchor 对象的 grade 变化、digest 投影）、[checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md) 的 S2/judge 状态段、设计 §3.3 的「执行状态」句与 §6.2 的实现状态、复盘 §4.4 的 implementation status。设计矩阵本身不改，只改执行状态与实现说明；owner 签署仍为 0/17，不能把本报告的规则写成已签标准。
 
 ## 3. digest 投影
 
@@ -254,6 +254,6 @@ golden 侧：规则 1 的 13 条 vector 按 §2.1 处理；规则 2 建议新增
 - [RES-1 全面复盘](2026-11-16-res1-comprehensive-retrospective.md)：fail-open 清单、P0/P1 风险登记与下一步。
 - [RES-1 设计草案](../plans/2026-11-13-res1-design.md)：§3.3 上限矩阵与 C2 前件、§3.4 固定降级表、§5.2 零事件上界、§6.2 provenance、§6.7 污染对 claim 的上限。
 - [RES-1 checker 实现笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)：S2 anchor 与 judge authority 的当前状态、旧 digest pin。
-- [评测器 README](../../packages/orsi-eval-demo/README.md)：`--res1-check` 的输入字段、cap 规则与 caveat 文本。
-- [claim schema](../../packages/orsi-eval-demo/schemas/res1-claim-1.schema.json)：`approval_mode`、`verifier_id`、`calibration_id`、`grant_ref` 的已声明形状。
-- [res1_check 测试](../../packages/orsi-eval-demo/tests/res1_check.rs)、[res1_golden 测试](../../packages/orsi-eval-demo/tests/res1_golden.rs)、[res1_schema 测试](../../packages/orsi-eval-demo/tests/res1_schema.rs)：本报告引用的测试与 pin。
+- [评测器 README](../../crates/rsi-eval-demo/README.md)：`--res1-check` 的输入字段、cap 规则与 caveat 文本。
+- [claim schema](../../crates/rsi-eval-demo/schemas/res1-claim-1.schema.json)：`approval_mode`、`verifier_id`、`calibration_id`、`grant_ref` 的已声明形状。
+- [res1_check 测试](../../crates/rsi-eval-demo/tests/res1_check.rs)、[res1_golden 测试](../../crates/rsi-eval-demo/tests/res1_golden.rs)、[res1_schema 测试](../../crates/rsi-eval-demo/tests/res1_schema.rs)：本报告引用的测试与 pin。

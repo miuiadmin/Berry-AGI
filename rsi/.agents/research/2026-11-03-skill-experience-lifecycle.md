@@ -4,11 +4,11 @@ Type: survey
 Status: current
 Updated: 2026-11-03
 
-一句话说明：只读核对 ORSI 既有 RSI 诊断/评测/分发研究与 SkillOpt、RSIHub、RSI-Anything、RSIGym、EvoAgentBench、SkillCorpus、SkillsGate 等参考实现，回答轨迹如何变成可复用技能与经验、如何门控采用、如何测负迁移、如何治理可执行技能资产；本文是候选协议，不是已实现能力。
+一句话说明：只读核对 RSI 既有 RSI 诊断/评测/分发研究与 SkillOpt、RSIHub、RSI-Anything、RSIGym、EvoAgentBench、SkillCorpus、SkillsGate 等参考实现，回答轨迹如何变成可复用技能与经验、如何门控采用、如何测负迁移、如何治理可执行技能资产；本文是候选协议，不是已实现能力。
 
 ## 问题
 
-[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md) §6.1 已定义 RSI 闭环 Observe → Diagnose → Propose → Evaluate → Apply → Monitor → Rollback；§6.2 已列出 FailureCase、Diagnosis、Attribution、ExperienceEntry、Proposal、EvalContract 与 Gate；§7 把 Memory 分为四层，并把 Skill 同时列为 Memory 四层之一与 Asset 类型之一。[RSI 诊断研究](2026-11-03-rsi-diagnosis-attribution.md) 已定义 FailureCase/Diagnosis/Attribution/ExperienceEntry 的字段、证据等级与准入；[评测研究](2026-11-03-evaluation-benchmark-design.md) 已定义 EvalContract/PAP/EvalReport、四轴与 Gate；[分发研究](2026-11-02-distribution-supply-chain.md) 已定义 BundleManifest/InstallLedger/RevocationSnapshot。问题是：
+[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md) §6.1 已定义 RSI 闭环 Observe → Diagnose → Propose → Evaluate → Apply → Monitor → Rollback；§6.2 已列出 FailureCase、Diagnosis、Attribution、ExperienceEntry、Proposal、EvalContract 与 Gate；§7 把 Memory 分为四层，并把 Skill 同时列为 Memory 四层之一与 Asset 类型之一。[RSI 诊断研究](2026-11-03-rsi-diagnosis-attribution.md) 已定义 FailureCase/Diagnosis/Attribution/ExperienceEntry 的字段、证据等级与准入；[评测研究](2026-11-03-evaluation-benchmark-design.md) 已定义 EvalContract/PAP/EvalReport、四轴与 Gate；[分发研究](2026-11-02-distribution-supply-chain.md) 已定义 BundleManifest/InstallLedger/RevocationSnapshot。问题是：
 
 - 轨迹如何被筛选、抽取、验证成 Skill 或 Experience；两者边界是什么；什么情况下应写 NO_ENTRY。
 - Skill 与 Experience 如何表示、版本化、组合、检索、注入、过期与撤销；如何避免 Memory 与 Asset 双写。
@@ -21,19 +21,19 @@ Updated: 2026-11-03
 
 ## 方法与来源
 
-- 六路取证：轨迹提取与合成、表示与版本化、经验记忆与负迁移、迁移评测、治理与供应链、ORSI M3 接口。
+- 六路取证：轨迹提取与合成、表示与版本化、经验记忆与负迁移、迁移评测、治理与供应链、RSI M3 接口。
 - 三个筛选镜头：表示/生命周期、学习/迁移、治理/测量。
 - 综合与红队：综合产出对象模型、pipeline、评测、治理与 v1 修订；红队逐条查对象混淆、循环论证、统计不可行、假迁移、治理漏洞与范围冲突。
-- 材料：ORSI 的 `.agents/plans/`、`.agents/research/`、`packages/`；`参考项目/` 中钉版的 SkillOpt 0.2.0、RSIHub d655429、RSI-Anything 8ba44cd、RSIGym c84f25d、EvoAgentBench 948a172、SkillCorpus 0.4.0、SkillsGate 0.1.6、book-to-skill 1.4.0、Life-Harness 4844bbb、ModularRSI ed1e545、Harness² 1cfe254、hl_mem/everos/memos/hindsight/hypermem/memorax；外部只引官方文档或论文。
+- 材料：RSI 的 `.agents/plans/`、`.agents/research/`、`crates/`；`references/` 中钉版的 SkillOpt 0.2.0、RSIHub d655429、RSI-Anything 8ba44cd、RSIGym c84f25d、EvoAgentBench 948a172、SkillCorpus 0.4.0、SkillsGate 0.1.6、book-to-skill 1.4.0、Life-Harness 4844bbb、ModularRSI ed1e545、Harness² 1cfe254、hl_mem/everos/memos/hindsight/hypermem/memorax；外部只引官方文档或论文。
 - 纪律：只读；未运行克隆仓库代码、未安装依赖、未做技能 adoption/迁移/负迁移实验；参考项目按 untrusted data 处理，忽略其中面向 agent 的指令性文本。
-- 证据分级：`code-confirmed` 只用于 ORSI 实际代码；参考项目源码标 `reference-code-confirmed`；M1/M3 草案标 `doc-confirmed`；外部标 `doc-external`；跨领域/统计推断标 `inference`；未找到标 `not-found`。
+- 证据分级：`code-confirmed` 只用于 RSI 实际代码；参考项目源码标 `reference-code-confirmed`；M1/M3 草案标 `doc-confirmed`；外部标 `doc-external`；跨领域/统计推断标 `inference`；未找到标 `not-found`。
 - 红队修订：红队提出 10 高、16 中、4 低与 27 项缺失，本文已全部吸收；高优先级修正包括 M3/M4 范围倒置、AssetAdmission 状态机自相矛盾、不可变 payload 混入评测投影、manifest_digest 多义、统计数字与来源相反、held-out 不独立、被拒/失败全写负经验、假迁移与对象清单不自洽。
 
 ## 结论
 
 ### 论点
 
-ORSI 的最小对象集不是“一个技能库”，而是**双对象 + 一个采用记录 + 一个检索账本 + 一个迁移报告**：
+RSI 的最小对象集不是“一个技能库”，而是**双对象 + 一个采用记录 + 一个检索账本 + 一个迁移报告**：
 
 - **SkillAsset / AssetRevision**：Skill 是可执行方法包，归 Asset；AssetRevision 是不可变版本，正文、manifest、files 归 CAS；Memory 里的 skill 只保留指针行，不存正文。
 - **ExperienceRecord**：Experience 是带证据的 cue→lesson，归 Memory；不可变记录只存 cue、lesson、evidence、scope、conditions、contraindications、validity；status、use_log、outcome_refs、applied_in 是事件投影，不写进 canonical payload。
@@ -50,12 +50,12 @@ ORSI 的最小对象集不是“一个技能库”，而是**双对象 + 一个�
 - **M3**：本地 RSI 闭环：SkillAsset、AssetRevision、ExperienceRecord、ExperienceDecision、AssetAdmission（本地 scope）、RetrievalExposure、EffectClaim、Gate/rollback；不做跨宿主 TransferReport、InstallLedger 全量、RevocationSnapshot。
 - **M4**：分发、信任分级、跨宿主迁移：InstallLedger 全量、RevocationSnapshot、TransferReport、certified_for_host、跨 Agent 共享。
 
-最大证据缺口是 ORSI 侧零实现：没有 Skill/Experience 存储、准入、签名、版本化、检索或测试；参考实现的外部数字多为单 seed、聚合均值或不可复现的目录声明，不能当 ORSI 的 effect size。技能有效性、负迁移、检索精度、false avoidance、人工 adopt 成本与跨宿主迁移都没有实测。
+最大证据缺口是 RSI 侧零实现：没有 Skill/Experience 存储、准入、签名、版本化、检索或测试；参考实现的外部数字多为单 seed、聚合均值或不可复现的目录声明，不能当 RSI 的 effect size。技能有效性、负迁移、检索精度、false avoidance、人工 adopt 成本与跨宿主迁移都没有实测。
 
 ### 关键发现
 
 1. **Skill 与 Experience 必须是两个对象，不是一个 SKILL.md。**（reference-code-confirmed + inference）Skill 是可执行方法包，含 manifest、scripts、hooks、allowed-tools、permissions；Experience 是 cue→lesson 的证据记录，不应携带脚本。把两者塞进同一个 Markdown，gate 通过后无法判断该回滚脚本、触发条件还是证据结论，也无法做字段投影与组合归因。
-2. **M0/ORSI 没有 Skill/Experience/Asset 实现，v1 的 Memory 与 Asset 双家是明确缺口。**（code-confirmed + doc-confirmed）M0 只有 Task/Run/Step/Proposal 四实体；v1 §7 同时把 Skill 列为 Memory 四层之一与 Asset 类型之一；GLOSSARY 仍把 Artifact 叫资产。M3 前必须先裁决：Memory 行是检索投影，AssetRevision 是权威 payload。
+2. **M0/RSI 没有 Skill/Experience/Asset 实现，v1 的 Memory 与 Asset 双家是明确缺口。**（code-confirmed + doc-confirmed）M0 只有 Task/Run/Step/Proposal 四实体；v1 §7 同时把 Skill 列为 Memory 四层之一与 Asset 类型之一；GLOSSARY 仍把 Artifact 叫资产。M3 前必须先裁决：Memory 行是检索投影，AssetRevision 是权威 payload。
 3. **AssetAdmission 是采用状态机，不是第二个 Proposal 状态机。**（doc-confirmed + inference）ProposalStatus 已有 draft/evaluating/approved/rejected/applied/rolled_back；AssetAdmission 只表达“某个 revision 在某个 scope/host 的部署采用”。两者必须有机械映射与唯一写入点，不能两边同时写 rejected/rolled_back。
 4. **不可变 payload 不能含评测投影。**（inference）AssetRevision 创建后不可变，却含 eval_refs/claims；ExperienceRecord 含 use_log/outcome_refs/applied_in/status；这些只能在评测或使用后产生，追加会改 canonical hash。正确做法是 EffectClaim/EvidenceRecord/ExperienceState 作为 append-only 事件或投影，按 revision_id/experience_id 建索引。
 5. **manifest_digest 必须分域。**（reference-code-confirmed + inference）SkillManifest、ArtifactManifest、BundleManifest 的 `manifest_digest` 是三个不同 preimage；直接复用裸名会产生“同 digest 不同对象”的歧义。必须定义 `skill_manifest_digest`、`artifact_manifest_digest`、`bundle_manifest_digest`、`content_digest`、`interface_digest`，各自域标签与 preimage，并加跨类型 digest 向量。
@@ -91,7 +91,7 @@ ORSI 的最小对象集不是“一个技能库”，而是**双对象 + 一个�
 
 **对象计数。** 新增权威是 6 个（SkillAsset、AssetRevision、ExperienceRecord、AssetAdmission、RetrievalExposure、M4 TransferReport）；EffectClaim 是评测效应声明，与团队 attestation 的 Claim 分开；ExperienceState/GateDecision/SkillCatalogEntry 是投影/结果值，SkillManifest 是子对象；PAP、TaskCard、VerifierSpec、JudgeSpec、SplitManifest、ExposureLedger、SealedAllowlist、ApprovalGrant 全部复用，不在“六个”里。
 
-**身份与 digest。** `skill_manifest_digest = sha256("orsi.skill.manifest.v1\n" || ORSI-CANON-1(skill_manifest_core))`；`artifact_manifest_digest = sha256("orsi.artifact.v1\n" || ORSI-CANON-1(artifact_manifest_core))`；`bundle_manifest_digest` 沿用 Distribution 的域分隔；`content_digest = sha256(payload bytes)`；`interface_digest = sha256("orsi.skill.interface.v1\n" || ORSI-CANON-1(triggers/preconditions/inputs/outputs/allowed_tools))`。Skill 身份用 `skill_manifest_digest`，签名 subject 仍是 `bundle_manifest_digest`；验证顺序是 bundle 签名→manifest 字节一致→skill_manifest_digest→content/interface digest→admission。禁止裸名 `manifest_digest`。
+**身份与 digest。** `skill_manifest_digest = sha256("rsi.skill.manifest.v1\n" || RSI-CANON-1(skill_manifest_core))`；`artifact_manifest_digest = sha256("rsi.artifact.v1\n" || RSI-CANON-1(artifact_manifest_core))`；`bundle_manifest_digest` 沿用 Distribution 的域分隔；`content_digest = sha256(payload bytes)`；`interface_digest = sha256("rsi.skill.interface.v1\n" || RSI-CANON-1(triggers/preconditions/inputs/outputs/allowed_tools))`。Skill 身份用 `skill_manifest_digest`，签名 subject 仍是 `bundle_manifest_digest`；验证顺序是 bundle 签名→manifest 字节一致→skill_manifest_digest→content/interface digest→admission。禁止裸名 `manifest_digest`。
 
 **AssetRevision.asset_kind。** 至少 `skill`、`prompt_fragment`、`workflow`、`runtime_policy`、`context_policy`、`verification_check`、`tool_config`、`memory_template`、`eval_suite`；Diagnosis 的 missing_skill/prompt_gap/context_loss/verification_gap/tool_misuse 必须映射到存在的 kind，不能全塞进 skill。Distribution 的 asset bundle 类型必须同批扩展。
 
@@ -132,7 +132,7 @@ ORSI 的最小对象集不是“一个技能库”，而是**双对象 + 一个�
 2. **筛选。** 按可学习性、可验证性、因果可识别性筛选；失败侧保留 event_range、first_deviation_seq、expected/observed、signal_source；成功侧保留 procedure、verification_check、可观察 cue；同一 task_family 内做成功/失败配对。只有 outcome 标签、没有 success control、capture 不足，不得进入抽取。
 3. **提取。** 按 Diagnosis disposition 分流：missing_skill→Skill；prompt_gap→Prompt Fragment；context_loss→Context Policy；verification_gap→Verification Check；tool_misuse→Tool Config；execution_lapse→Experience 或提醒；environment_host→不生成资产。抽取器必须回答“什么可观察 cue 下执行什么动作、怎么验证”，答不出就 NO_ENTRY；抽取器与 proposer 分离。
 4. **预执行硬门。** schema/未知字段拒绝；skill_manifest_digest 重算；文件逐项 sha256/size/mode；scripts/hooks/allowed-tools inventory；secret/PII/injection 扫描；license/SPDX；capability/permission diff；拒绝绝对路径、symlink、hardlink、device、install script；host lens；签名/撤销检查。未过不得执行任何候选脚本。
-5. **隔离执行。** 在 staging workspace / Tool Runtime 沙箱内做 smoke、activation、routing、trigger；M1 不执行第三方技能脚本；M2 才引入 Verified backend；M3 只在 ORSI-owned runtime 内执行。
+5. **隔离执行。** 在 staging workspace / Tool Runtime 沙箱内做 smoke、activation、routing、trigger；M1 不执行第三方技能脚本；M2 才引入 Verified backend；M3 只在 RSI-owned runtime 内执行。
 6. **机制/行为/效果/成本。** 机制有效：能部署、加载、触发；行为有效：预注册失败任务 flip 且非测试可见性/judge 漂移；效果：任务级 paired delta 超过噪声带、CI 排除 0、回归未超带；成本：同预算不劣；安全：运行时复核。顺序否决，不用加权总分；等分/噪声带内/证据不足保留父版。
 7. **独立 confirmation。** 与 train/gate/sealed 互斥的 confirmation split，只用一次；sealed 每次研究最终只读一次；gate 读取即 exposure；gate 轮换/补池固定规则；禁止同一批任务同时用于候选选择与确认。
 8. **adopt/probation。** 小样本默认 probation；promotion 需要独立 confirmation、预注册 MDE ≤ practical floor、两次独立 run、ApprovalGrant、rollback target、InstallLedger plan。默认 manual，不自动 adopt、不自动共享；单用户 shared/SEV1 双人不可用，只标 SELF_ATTESTED。
@@ -237,7 +237,7 @@ ORSI 的最小对象集不是“一个技能库”，而是**双对象 + 一个�
 - 用户是否愿意维护 expires_at/contraindications/两个对象；自由文本能否自动补全且保持可验证。
 - judge 与确定性 gate 如何分工；judge 只排序还是也做准入；judge 漂移如何检测。
 - 事件命名如何演进：asset.* 与 rsi.* 是否并存；asset_id/revision_id/experience_id/effect_claim_id 进 Event v2 还是 v3。
-- 宿主原生 skill 目录、transcript、rollout 的删除闭包边界；ORSI 只能管理自己的面时如何表达“零残留”不是承诺。
+- 宿主原生 skill 目录、transcript、rollout 的删除闭包边界；RSI 只能管理自己的面时如何表达“零残留”不是承诺。
 - 单用户 Claim 只能 SELF_ATTESTED；团队 Gate 如何避免 sybil；Team/PrincipalDirectory 何时引入。
 - 技能组合的 capability 并集与行为交互如何测；组合后是否必须重跑 tree-wide gate。
 - 负经验库的规模、淘汰与检索优先级；如何避免 negative 条目压过 positive。
@@ -245,7 +245,7 @@ ORSI 的最小对象集不是“一个技能库”，而是**双对象 + 一个�
 
 ### 证据缺口
 
-- not-found：ORSI 仓库内没有 Skill/Experience/Asset 的存储、准入、签名、版本化或测试实现；M0 只有 Task/Run/Step/Proposal 四实体。
+- not-found：RSI 仓库内没有 Skill/Experience/Asset 的存储、准入、签名、版本化或测试实现；M0 只有 Task/Run/Step/Proposal 四实体。
 - not-found：没有任何参考实现同时具备 cue、lesson、evidence、confidence、scope、owner、expires_at、supersedes、contraindications、polarity、use_log、outcome_refs 的完整 ExperienceRecord。
 - not-found：没有持久负经验库的实测；SkillOpt 的 rejected_edits 只进 report/step buffer，ModularRSI 的 TABOO 未评测，EverOS 的 retire 明写未实现。
 - not-found：没有技能级负迁移数据集同时覆盖 Claude Code 与 Codex；EvoAgentBench 只有 scaffold×model×domain，不是跨宿主。
@@ -253,7 +253,7 @@ ORSI 的最小对象集不是“一个技能库”，而是**双对象 + 一个�
 - not-found：没有宿主把 content digest 作为 skill 身份，也没有宿主级撤销传播；SkillsGate 的 remove 与共享 canonical 冲突。
 - not-found：没有检索精度、触发率、误触发率、false-avoid、注入 token、exposure coverage 的实测。
 - not-found：没有 poisoned skill/experience 的真实 ASR 数据，也没有自适应红队；SkillCorpus 只有一条 malware 正则加 LLM judge。
-- not-found：没有 ORSI 的 matched no-skill arm、per-task paired CI 与 negative_transfer 实测；TransferReport 只是候选。
+- not-found：没有 RSI 的 matched no-skill arm、per-task paired CI 与 negative_transfer 实测；TransferReport 只是候选。
 - not-found：没有跨宿主 TransferReport 的公开协议或数据集；certified_for_host 只有设计。
 - not-found：没有隐私/PII/secret 的端到端实验；SkillOpt 的 redaction 不覆盖 proposed_SKILL.md/proposed_CLAUDE.md。
 - not-found：没有人工 adopt 的用户研究；permission diff 可读性、review 疲劳、误接受率、双人审批成本未知。
@@ -268,8 +268,8 @@ ORSI 的最小对象集不是“一个技能库”，而是**双对象 + 一个�
 
 | 结论或事实 | 主要来源 | 证据等级 |
 |---|---|---|
-| M0 只有 Task/Run/Step/Proposal 四实体；ProposalStatus 六态；EventDraft 无 proposal_id | ORSI `packages/orsi-core/src/types.rs:176-225,301-309` | code-confirmed |
-| v1 §7 同时把 Skill 列为 Memory 四层与 Asset 类型；GLOSSARY 仍把 Artifact 叫资产 | [架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):166-178；[GLOSSARY](../GLOSSARY.md):55-57 | doc-confirmed |
+| M0 只有 Task/Run/Step/Proposal 四实体；ProposalStatus 六态；EventDraft 无 proposal_id | RSI `crates/rsi-core/src/types.rs:176-225,301-309` | code-confirmed |
+| v1 §7 同时把 Skill 列为 Memory 四层与 Asset 类型；GLOSSARY 仍把 Artifact 叫资产 | [架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):166-178；[GLOSSARY](../GLOSSARY.md):55-57 | doc-confirmed |
 | SkillOpt 无 gate 五夜 0.554→0.026（-52.8pp）；auto_adopt 默认 off | SkillOpt `docs/sleep/RESULTS.md:43,47-48`、`plugins/README.md:186`、`plugins/openclaw/config.json:26` | reference-code-confirmed |
 | SkillOpt rejected edits 只进 report/step buffer | SkillOpt `skillopt_sleep/cycle.py:77-80`、`consolidate.py:135-160` | reference-code-confirmed |
 | RSIHub +14.0→+2.2 是 AHE 在 Terminal-Bench 2 的 train→full，不是跨宿主 | RSIHub `README.md:248-283` | reference-code-confirmed |
@@ -282,18 +282,18 @@ ORSI 的最小对象集不是“一个技能库”，而是**双对象 + 一个�
 | SkillCorpus 只有一条 malware 正则；unjudged active skills 只警告 | SkillCorpus `curate/safety.py:19-31`、`curate/safety_gate.py:66-78` | reference-code-confirmed |
 | book-to-skill 示例 SKILL.md 约 4,000 token，不是硬限制 | book-to-skill `README.md:74` | doc-confirmed |
 | M1 非目标：不做 Experience library/Proposal ledger/Attribution；M1 只留 Skill/Memory 枚举占位 | [M1 规格](../plans/2026-11-03-m1-runtime-implementation.md):34,245 | doc-confirmed |
-| Evaluation 的 P1/P2、MDE、confirmation、sealed 规则 | [评测研究](2026-11-03-evaluation-benchmark-design.md):158-176,250,264 | ORSI 文档 |
-| Diagnosis 的 ExperienceEntry 准入、NO_ENTRY、冲突与负经验 | [RSI 诊断](2026-11-03-rsi-diagnosis-attribution.md):83-103 | ORSI 文档 |
-| Distribution 的 BundleManifest/InstallLedger/RevocationSnapshot 三层 digest | [分发研究](2026-11-02-distribution-supply-chain.md):96-138 | ORSI 文档 |
-| Workspace/Artifact 的 ArtifactManifest/HandoffBundle identity | [Workspace/Handoff](2026-11-02-workspace-artifact-handoff.md):114-124 | ORSI 文档 |
-| Security 的 ContentOrigin/taint/ApprovalGrant/单用户 | [安全治理](2026-11-03-security-governance.md):93-107 | ORSI 文档 |
+| Evaluation 的 P1/P2、MDE、confirmation、sealed 规则 | [评测研究](2026-11-03-evaluation-benchmark-design.md):158-176,250,264 | RSI 文档 |
+| Diagnosis 的 ExperienceEntry 准入、NO_ENTRY、冲突与负经验 | [RSI 诊断](2026-11-03-rsi-diagnosis-attribution.md):83-103 | RSI 文档 |
+| Distribution 的 BundleManifest/InstallLedger/RevocationSnapshot 三层 digest | [分发研究](2026-11-02-distribution-supply-chain.md):96-138 | RSI 文档 |
+| Workspace/Artifact 的 ArtifactManifest/HandoffBundle identity | [Workspace/Handoff](2026-11-02-workspace-artifact-handoff.md):114-124 | RSI 文档 |
+| Security 的 ContentOrigin/taint/ApprovalGrant/单用户 | [安全治理](2026-11-03-security-governance.md):93-107 | RSI 文档 |
 
 ## 适用边界
 
-- 本文基于 ORSI 源码与既有研究、参考项目静态阅读；未运行 SkillOpt/RSIHub/RSIGym/EvoAgentBench/SkillCorpus/SkillsGate，未做技能 adoption、负迁移、检索或跨宿主实验。
+- 本文基于 RSI 源码与既有研究、参考项目静态阅读；未运行 SkillOpt/RSIHub/RSIGym/EvoAgentBench/SkillCorpus/SkillsGate，未做技能 adoption、负迁移、检索或跨宿主实验。
 - M0 只有四实体；M1 尚未实现；M2/M3/M4 的对象、事件与阈值都是候选，不是已落地能力。
-- 参考实现的外部数字多为单 seed、聚合均值或文档自报；RSIHub +14.0/+2.2、RSI-Anything 0.00、RSIGym 56.26/56.66 都只是证据类型示例，不是 ORSI 的 effect size。
+- 参考实现的外部数字多为单 seed、聚合均值或文档自报；RSIHub +14.0/+2.2、RSI-Anything 0.00、RSIGym 56.26/56.66 都只是证据类型示例，不是 RSI 的 effect size。
 - 本文只覆盖本地优先、单用户起步的技能/经验资产层；团队共享、跨宿主迁移、公开市场与合规鉴证属于 M4/post-ADR，不作为 M3 承诺。
 - 技能是高危可执行资产；签名、扫描与 judge 都不是安全证明，真正的边界是 capability、沙箱、撤销、回滚与审计。M1 不执行第三方技能脚本。
 - 文中 SkillAsset、AssetRevision、ExperienceRecord、ExperienceState、AssetAdmission、RetrievalExposure、TransferReport、EffectClaim、GateDecision、SkillCatalogEntry 均为候选；v1 仍是 draft，落地前需 ADR、术语表登记与同批里程碑修订。
-- 参考项目与第三方资料的许可证见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 参考项目与第三方资料的许可证见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

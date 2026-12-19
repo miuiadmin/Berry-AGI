@@ -4,11 +4,11 @@ Type: survey
 Status: current
 Updated: 2026-11-02
 
-一句话说明：只读核对五个宿主真实暴露的嵌入面、事件 schema、能力声明、安装通道与 conformance 证据，回答 ORSI Adapter Protocol 0.2 应如何从 M0 的五个握手方法扩展为可用的 Host Adapter wire contract；本文是候选协议，不是已定决策。
+一句话说明：只读核对五个宿主真实暴露的嵌入面、事件 schema、能力声明、安装通道与 conformance 证据，回答 RSI Adapter Protocol 0.2 应如何从 M0 的五个握手方法扩展为可用的 Host Adapter wire contract；本文是候选协议，不是已定决策。
 
 ## 问题
 
-[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md) §8 已规定 Adapter 是独立进程、JSON-RPC 2.0 over stdio、manifest 声明 id/kind/protocol/version/capabilities/limits/permissions/artifacts，生命周期为 initialize/describe/detect/plan/apply/probe/events/health/shutdown；Host Adapter 额外提供 CapabilitySet、install/uninstall、canary、配置补丁与事件方言。M0 已实现 0.1 的 initialize/describe/detect/health/shutdown 与 conformance，但没有事件流、install/uninstall、能力矩阵与正式的事件归一。已有研究确定了四层边界、CapabilityProbe、canary 分层与 InstallLedger 的抽象，但没有回答四个 wire-level 问题：
+[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md) §8 已规定 Adapter 是独立进程、JSON-RPC 2.0 over stdio、manifest 声明 id/kind/protocol/version/capabilities/limits/permissions/artifacts，生命周期为 initialize/describe/detect/plan/apply/probe/events/health/shutdown；Host Adapter 额外提供 CapabilitySet、install/uninstall、canary、配置补丁与事件方言。M0 已实现 0.1 的 initialize/describe/detect/health/shutdown 与 conformance，但没有事件流、install/uninstall、能力矩阵与正式的事件归一。已有研究确定了四层边界、CapabilityProbe、canary 分层与 InstallLedger 的抽象，但没有回答四个 wire-level 问题：
 
 - 子问题一：五个宿主实际暴露哪些可编程嵌入面，握手、版本与能力声明分别能拿到什么，哪些只能 canary。
 - 子问题二：如何把宿主原生事件归一为 canonical TraceEvent，如何处理 delta 与 final、session 与 run、排序、去重、resume 与 usage。
@@ -19,13 +19,13 @@ Updated: 2026-11-02
 
 ## 方法与来源
 
-- 材料：`参考项目/` 中钉版的 Claude Code 999.0.0-restored、Codex 0.163.0、DSH 0.2.1-rc.5、RSIHub d655429、Harbor 0.25.0；版本与许可证见 [SOURCES.md](../../参考项目/SOURCES.md)。
+- 材料：`references/` 中钉版的 Claude Code 999.0.0-restored、Codex 0.163.0、DSH 0.2.1-rc.5、RSIHub d655429、Harbor 0.25.0；版本与许可证见 [SOURCES.md](../../references/SOURCES.md)。
 - Claude Code：读 `src/cli/structuredIO.ts`、`src/cli/print.ts`、`src/cli/remoteIO.ts`、`src/main.tsx`、`src/entrypoints/sdk/controlSchemas.ts`、`src/entrypoints/sdk/coreSchemas.ts`、`src/schemas/hooks.ts`、`src/utils/hooks.ts`、`src/services/mcp/SdkControlTransport.ts`、`src/entrypoints/mcp.ts`、`src/utils/queryHelpers.ts`、`src/tools/AgentTool/agentToolUtils.ts`。
 - Codex：读 `codex-rs/app-server`、`app-server-protocol`（thread/turn/item/delta/approval/config）、`codex-rs/exec` 的 JSONL 事件处理器、`codex-rs/exec-server-protocol`、`codex-rs/protocol`、`codex-rs/core/src/codex.rs`、`codex-rs/mcp-server`、`codex-rs/plugins`、`codex-rs/hooks`。
 - DSH：读 `packages/sdk`、`packages/acp`、`packages/core/session`、`packages/api/session-controller`、`packages/api/workspace-controller`、`packages/boot/plugin-manager`、`packages/preset`、`packages/bundle`、`packages/extensions`、`packages/subagent`、`packages/skill`、`packages/mcp`；文档读 `docs/architecture.md`、`docs/subsystems/`、`docs/cordis-primer.md`、`docs/session-format-status.md`。
 - RSIHub：读 `src/evolve/agent_driver.py`、`agent_handoff.py`、`agent_queue.py`、`runtime/`、`scaffolds/workspace/AGENTS.md`、`skills/evolve-agent/references/workspace-contract.md`、`tests/test_agent_handoff.py`、`library/_shared/runners/harbor.py`。
 - Harbor：读 `src/harbor/agents/base.py`、`agents/installed/`、`models/agent/`、`models/trajectories/`、`trial/`、`trial/artifact_handler.py`、`cli/main.py`；文档读 `docs-mintlify/jobs/handoff.mdx`。
-- ORSI 现状：读 `packages/orsi-core/src/adapter.rs`、`src/doctor.rs`、`src/store.rs` 与 M0 测试，核对 0.1 的实际行为。
+- RSI 现状：读 `crates/rsi-core/src/adapter.rs`、`src/doctor.rs`、`src/store.rs` 与 M0 测试，核对 0.1 的实际行为。
 - 编排：四个并行取证 Agent（Claude Code、Codex、DSH、RSIHub + Harbor）→ 四个分析镜头（能力协商、事件归一、安装账本、conformance/trust）→ 综合 → 红队回读 locator、找过度推断、遗漏与与既有文档的冲突。
 - 纪律：只读；未运行宿主 CLI、未安装依赖、未执行克隆仓库脚本；克隆内面向 agent 的指令性文本按不可信数据忽略。
 - 证据分级：code-confirmed、doc-confirmed、test-confirmed、inference、not-found；未找到实现证据写 not-found，不写「没有实现」。
@@ -35,7 +35,7 @@ Updated: 2026-11-02
 
 ### 论点
 
-五个宿主都提供了可编程嵌入面，但没有一家在握手时返回完整的 CapabilitySet、协议版本、统一 TraceEvent 或 InstallLedger。Claude Code 是自定义 NDJSON 控制流加 hooks/plugin/MCP 的多入口；Codex 是 app-server 的 thread/turn/item JSON-RPC 变体加 exec --json 的第二套方言；DSH 的 SessionEvent 最接近规范，但 SDK 无版本协商、ACP 会压平中断；RSIHub 是文件 action 协议；Harbor 是进程内 BaseAgent 加事后 ATIF。因此 ORSI 0.2 必须自建 wire contract，并把不可映射字段显式标为 partial/unknown，不能从产品版本或布尔能力推断。
+五个宿主都提供了可编程嵌入面，但没有一家在握手时返回完整的 CapabilitySet、协议版本、统一 TraceEvent 或 InstallLedger。Claude Code 是自定义 NDJSON 控制流加 hooks/plugin/MCP 的多入口；Codex 是 app-server 的 thread/turn/item JSON-RPC 变体加 exec --json 的第二套方言；DSH 的 SessionEvent 最接近规范，但 SDK 无版本协商、ACP 会压平中断；RSIHub 是文件 action 协议；Harbor 是进程内 BaseAgent 加事后 ATIF。因此 RSI 0.2 必须自建 wire contract，并把不可映射字段显式标为 partial/unknown，不能从产品版本或布尔能力推断。
 
 候选协议的核心是：保留 JSON-RPC 2.0 over stdio；Descriptor 与 typed CapabilitySet 取代任意 map；initialize 用 offer/require/optional 与 declared/effective digest；事件走同一 stdio 的 `event.batch` 通知加 `event.ack` 与 `events.fetch`，但 Kernel 必须先有 response/notification 解复用；Adapter 负责带 `mapping_version` 的 native→canonical 映射并保留 raw spool，Kernel 负责 schema 校验、去重、全局 seq、入库与不可信字段隔离；InstallBundle/InstallLedger 记录文件、配置、备份、策略快照与残差；conformance 分 C0-C4，trust 绑签名、沙箱、env allowlist、secret fd 与 approval_mode。
 
@@ -57,13 +57,13 @@ Updated: 2026-11-02
 
 8. **usage 有累计快照、last 增量与缺失三种语义，不能统一相加。**（代码强制）Claude 的 result 带 usage 与 total_cost_usd；Codex 的 thread/tokenUsage/updated 同时有 total 与 last；DSH 的 assistant/message.usage 可选，assistant/attempt 无 usage；Harbor 的 Metrics 全可选，部分 cost 为 null；RSIHub 缺失写 0。TraceEvent 必须带 scope（attempt/turn/session/thread/trial）、is_cumulative、counter_reset、provider_reported 与 price_version；缺失写 null，不写 0，禁止同时累加 total 与 last。
 
-9. **安装通道与可逆性差异很大，但没有一家有文件级 InstallLedger。**（代码强制 + 文档声明）Claude 先写 settings 再物化插件，失败不回滚，managed settings 只读且有 allowManagedHooksOnly、strictPluginOnlyCustomization、marketplace allow/block；Codex 只删插件根与 config 表项，hooks.state 可能残留；DSH 的 plugin-manager 有 install-state/cancel 与 profile package.json/pnpm-lock.yaml 恢复，但没有文件级 ledger/rollback，node_modules/store/logs 会残留；RSIHub 只有 handoff journal；Harbor 用 environment.delete 与可选 checksum，没有通用 uninstall。GUI 或其他客户端可能在 ORSI 之外写 settings，apply 必须带 expectedVersion/before_hash，漂移记 state_drift 而不是覆盖。
+9. **安装通道与可逆性差异很大，但没有一家有文件级 InstallLedger。**（代码强制 + 文档声明）Claude 先写 settings 再物化插件，失败不回滚，managed settings 只读且有 allowManagedHooksOnly、strictPluginOnlyCustomization、marketplace allow/block；Codex 只删插件根与 config 表项，hooks.state 可能残留；DSH 的 plugin-manager 有 install-state/cancel 与 profile package.json/pnpm-lock.yaml 恢复，但没有文件级 ledger/rollback，node_modules/store/logs 会残留；RSIHub 只有 handoff journal；Harbor 用 environment.delete 与可选 checksum，没有通用 uninstall。GUI 或其他客户端可能在 RSI 之外写 settings，apply 必须带 expectedVersion/before_hash，漂移记 state_drift 而不是覆盖。
 
 10. **Conformance 与 trust 没有现成可借的统一套件。**（代码强制 + not-found）Claude 没有 wire schema 产物；Codex 有 schema fixture 与预计算导出；DSH 有构建期 schema/typecheck；RSIHub 没有 adapter conformance；Harbor 有 trajectory validator 但没有 adapter 套件。五家的进程隔离也不同：DSH 插件在宿主进程内、沙箱外运行；Harbor 的 Claude Code 默认 bypassPermissions；Codex exec 默认无审批；适配器继承用户环境变量会把密钥带进子进程。0.2 必须自建 C0-C4，并把 hook 崩溃 fail-open、版本漂移、stdout 半行、orphan grandchild、重复 shutdown 纳入负例。
 
-11. **M0 0.1 有四处必须修正，否则 0.2 事件流会被静默丢弃。**（代码强制）`describe` 要求 capabilities key 集合完全相等，与「declared ⊆ manifest」冲突；`shutdown` 只发送请求后等进程退出，不读响应也不检查退出码；stderr 直接 inherit，可能污染或泄漏；spawn 继承全部环境变量。更关键的是 M0 的 `wait_response` 只接受 id 匹配的消息，其他消息直接 continue，因此 `event.batch` 通知在等待任何 response 时会被丢弃。0.2 若采用同 stdio notification，必须先改 Kernel 的 response/notification 解复用；否则应改为 `events.fetch` 拉取（`packages/orsi-core/src/adapter.rs`、`src/doctor.rs`）。
+11. **M0 0.1 有四处必须修正，否则 0.2 事件流会被静默丢弃。**（代码强制）`describe` 要求 capabilities key 集合完全相等，与「declared ⊆ manifest」冲突；`shutdown` 只发送请求后等进程退出，不读响应也不检查退出码；stderr 直接 inherit，可能污染或泄漏；spawn 继承全部环境变量。更关键的是 M0 的 `wait_response` 只接受 id 匹配的消息，其他消息直接 continue，因此 `event.batch` 通知在等待任何 response 时会被丢弃。0.2 若采用同 stdio notification，必须先改 Kernel 的 response/notification 解复用；否则应改为 `events.fetch` 拉取（`crates/rsi-core/src/adapter.rs`、`src/doctor.rs`）。
 
-12. **术语冲突仍然存在：GLOSSARY 把 Artifact 叫「资产」，而 v1 §3 用 Artifact 表示内容寻址输出、Asset 表示可版本化 harness 资产。**（ORSI 文档）事件里的 `artifact.produced` 必须按 v1 §3 定义 payload，不能沿用 GLOSSARY 的旧义；否则 Host Adapter、安装包与 RSI 资产会继续混用（[术语表](../GLOSSARY.md):55、[架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):73-76）。
+12. **术语冲突仍然存在：GLOSSARY 把 Artifact 叫「资产」，而 v1 §3 用 Artifact 表示内容寻址输出、Asset 表示可版本化 harness 资产。**（RSI 文档）事件里的 `artifact.produced` 必须按 v1 §3 定义 payload，不能沿用 GLOSSARY 的旧义；否则 Host Adapter、安装包与 RSI 资产会继续混用（[术语表](../GLOSSARY.md):55、[架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):73-76）。
 
 ### 五宿主能力与事件矩阵
 
@@ -104,7 +104,7 @@ Updated: 2026-11-02
 
 **Descriptor 与 CapabilitySet。** Descriptor 是 manifest 扩展：schema_version、id、kind、protocol{name,major,minor,patch}、adapter_version、content_hash、host{product,runtime,min_version,max_version,surfaces}、capabilities、event_dialects、install、limits、permissions、artifacts、trust、approval_mode、conformance、compatibility、extensions。CapabilityEntry 字段：capability_id（命名空间点号，如 asset.skill、event.hook、approval.delegated、install.ledger）、subject、host_product、runtime_product、scope、surface、path、format、install_mode、state（supported/degraded/unsupported/unknown/deprecated）、capability_version、evidence（declared/doc/static/handshake/canary/observed）、probe_kind（file/exec/hook/handshake/runtime_observe）、canary_level（L0-L3）、observed_at、expires_at、limits、fidelity、evidence_ref、constraints。`probe_kind` 与 `canary_level` 必须分开，不能把「如何探测」和「证据强度」压成一个字段。
 
-**三层能力集合。** declared 来自 manifest，observed 来自 detect/握手，verified 来自 canary；declared 只用于生成 plan，apply 至少用 L2 证据。事件能力按 family 拆分，禁止一个 events 布尔：event.user/assistant/tool/hook/approval/usage/artifact/status/install，每条带 schema_version、mapping_version、fidelity（native/projected/inferred/lossy/absent）、ordering（seq/per_connection_fifo/none）。digest 按 capability_id 排序，域分隔 `orsi.capability.v1`，ORSI-CANON-1 键排序、拒绝非整数、不做 Unicode 归一化；纳入 state/version/scope/surface/install_mode/limits/constraints/permissions 与 event dialect 的 id/schema_version/mapping_version/families/fidelity，排除 observed_at/evidence_ref/expires_at/描述。签名覆盖 declared_digest 与 artifacts，不覆盖 observed/verified；签名证明来源与完整性，不证明能力。
+**三层能力集合。** declared 来自 manifest，observed 来自 detect/握手，verified 来自 canary；declared 只用于生成 plan，apply 至少用 L2 证据。事件能力按 family 拆分，禁止一个 events 布尔：event.user/assistant/tool/hook/approval/usage/artifact/status/install，每条带 schema_version、mapping_version、fidelity（native/projected/inferred/lossy/absent）、ordering（seq/per_connection_fifo/none）。digest 按 capability_id 排序，域分隔 `rsi.capability.v1`，RSI-CANON-1 键排序、拒绝非整数、不做 Unicode 归一化；纳入 state/version/scope/surface/install_mode/limits/constraints/permissions 与 event dialect 的 id/schema_version/mapping_version/families/fidelity，排除 observed_at/evidence_ref/expires_at/描述。签名覆盖 declared_digest 与 artifacts，不覆盖 observed/verified；签名证明来源与完整性，不证明能力。
 
 **Lifecycle 与版本。** 保留 initialize/describe/detect/health/shutdown，新增 plan/apply/probe/events 与 Host Adapter 的 install.*。initialize 请求含 protocol 对象、client、adapter{id,version,manifest_hash}、capabilities{offer,require,optional}、host_context、event_subscriptions、limits、permissions{requested}、canary_level、nonce；响应含 protocol{major,minor,negotiated_minor}、declared_digest、effective_digest、capabilities{accepted,rejected,unknown,required_missing}、effective_limits、permissions{granted,denied}、event_dialects、install、health、negotiation_id、expires_at、warnings。major 必须相等，minor 取双方较小值，patch 只作信息；major 不等返回 protocol_major_mismatch 并退出码 2。未知 offer 忽略并记录；未知 require 返回 unknown_required_capability；缺失 optional 降级并 warning；缺失 require 在 plan/apply 前 fail-closed。describe 只校验 declared ⊆ manifest，不要求 key 集合相等；detect 必须返回结构化的 host/trust/evidence/limitations；health 返回自检对象；shutdown 必须读响应与退出码，再按 SIGTERM → SIGKILL → reap 回收。
 
@@ -128,13 +128,13 @@ Updated: 2026-11-02
 
 **Artifact 事件。** `artifact.produced` 的 payload 必须含 artifact_id、sha256、media_type、size、provenance、source_event_id、refs、capture_completeness；sha256 缺失时写 null 并标 unknown，不补默认值；Harbor manifest 无 sha256、Claude/Codex/DSH 无 artifact 事件，都要显式降级而不是伪造。Artifact 是内容寻址输出，Asset 是可版本化 harness 资产，两者不能混用。
 
-**InstallBundle 与 InstallLedger。** InstallBundle 是不可变计划：bundle_id、bundle_version、orsi_version、host{id,kind,channel}、host_version_range、scope、policy_snapshot（managed allow/block、plugin-only、marketplace allowlist）、files[{path,sha256,ownership:whole|partial|shared,mode,size,kind}]、config_patches[{target,format,pointer,op,before_hash,after_hash,value_ref,precondition}]、requires、permissions、content_hash、signature、signer、trust_tier、distribution_bundle_hash。InstallLedger 是可追加状态机：ledger_id、bundle_id/version、orsi_version、plan_hash、operation_id、host、host_version_actual、version_source、evidence_grade、scope、channel、status、files[{path,sha256_before,sha256_after,ownership,mode_before,mode_after,backup_path,state}]、config_patches[{target,pointer,before_hash,after_hash,backup_ref,applied,reverted}]、backup_dir、rollback、tombstone、residuals、adapter_version、prev_hash、hash。v1 已要求 ledger 记录 orsi_version，0.2 必须保留，不能只放在 bundle 里。
+**InstallBundle 与 InstallLedger。** InstallBundle 是不可变计划：bundle_id、bundle_version、rsi_version、host{id,kind,channel}、host_version_range、scope、policy_snapshot（managed allow/block、plugin-only、marketplace allowlist）、files[{path,sha256,ownership:whole|partial|shared,mode,size,kind}]、config_patches[{target,format,pointer,op,before_hash,after_hash,value_ref,precondition}]、requires、permissions、content_hash、signature、signer、trust_tier、distribution_bundle_hash。InstallLedger 是可追加状态机：ledger_id、bundle_id/version、rsi_version、plan_hash、operation_id、host、host_version_actual、version_source、evidence_grade、scope、channel、status、files[{path,sha256_before,sha256_after,ownership,mode_before,mode_after,backup_path,state}]、config_patches[{target,pointer,before_hash,after_hash,backup_ref,applied,reverted}]、backup_dir、rollback、tombstone、residuals、adapter_version、prev_hash、hash。v1 已要求 ledger 记录 rsi_version，0.2 必须保留，不能只放在 bundle 里。
 
 **安装方法族与顺序。** install.plan/apply/verify/uninstall/rollback/list/recover；事件 install.started/progress/completed/failed/rolled_back，统一带 operation_id、ledger_id、seq、host_refs。apply 固定顺序：stage（backup_dir/staging/<plan_hash>/ 生成全部新文件并逐文件 sha256）→ verify → promote（同文件系统 rename；跨文件系统 copy+fsync+rename）→ config CAS（按 pointer，带 expected before hash 或宿主 expectedVersion）→ read-back（逐文件与逐配置）→ commit（写 applied 与 receipt）。任何一步失败按逆序回滚，禁止先写宿主 settings 再物化。幂等键由 (bundle_id,bundle_version,host,scope,plan_hash,kind) 派生；同键同 payload 返回原 receipt，异 payload 返回 conflict；in-flight 同键 attach；崩溃后 install.recover 读 journal，续跑或标 interrupted。
 
-**Uninstall 与残留。** 逆序：先恢复 config_patches（仅当 current_hash==after_hash，否则记 residual modified，不覆盖），再把 host_ref 切到禁用/注销并 verify，再删 ownership=whole 且当前 sha256 匹配的文件，再删 ORSI 创建且为空的目录，最后写 tombstone。路径必须 realpath 且不得逃逸 install_root，拒绝 symlink 组件；backup_dir 必须在宿主安装根之外。zero-residue 收窄为「无 ORSI-owned whole 文件残留、配置按 pointer 恢复、ORSI 创建的目录已删」；shared/external（node_modules、pnpm store、marketplace cache、keychain、宿主日志、/tmp task output）登记 residuals 并给 reason 与 purge_after，不得声称零残留。已存在的非 ORSI 安装先 adopt/observe：Claude 用 `claude plugin list --json`，Codex 用 `codex plugin list --json`，DSH 用 plugin-manager 的 list_bundles action（不是 CLI 命令），Harbor 用 `harbor agent schema` 或 trial result/BaseAgent capabilities；不存在的入口标 not-found，不写虚构命令。
+**Uninstall 与残留。** 逆序：先恢复 config_patches（仅当 current_hash==after_hash，否则记 residual modified，不覆盖），再把 host_ref 切到禁用/注销并 verify，再删 ownership=whole 且当前 sha256 匹配的文件，再删 RSI 创建且为空的目录，最后写 tombstone。路径必须 realpath 且不得逃逸 install_root，拒绝 symlink 组件；backup_dir 必须在宿主安装根之外。zero-residue 收窄为「无 RSI-owned whole 文件残留、配置按 pointer 恢复、RSI 创建的目录已删」；shared/external（node_modules、pnpm store、marketplace cache、keychain、宿主日志、/tmp task output）登记 residuals 并给 reason 与 purge_after，不得声称零残留。已存在的非 RSI 安装先 adopt/observe：Claude 用 `claude plugin list --json`，Codex 用 `codex plugin list --json`，DSH 用 plugin-manager 的 list_bundles action（不是 CLI 命令），Harbor 用 `harbor agent schema` 或 trial result/BaseAgent capabilities；不存在的入口标 not-found，不写虚构命令。
 
-**Managed 策略与外部写入。** install.plan 必须先做 policy gate：Claude 的 managed settings 只读、allowManagedHooksOnly、strictPluginOnlyCustomization、strictKnownMarketplaces/blockedMarketplaces、isPluginBlockedByPolicy；Codex 的 configRequirements/read allowed* 策略；DSH 插件页/plugin_manager 启停。apply 记录 writer/actor 与 expectedVersion/before_hash，检测 GUI 或其他客户端在 ORSI 之外写 settings，漂移记 state_drift，不覆盖；adopt 覆盖 GUI 已有安装，只观察不接管删除。
+**Managed 策略与外部写入。** install.plan 必须先做 policy gate：Claude 的 managed settings 只读、allowManagedHooksOnly、strictPluginOnlyCustomization、strictKnownMarketplaces/blockedMarketplaces、isPluginBlockedByPolicy；Codex 的 configRequirements/read allowed* 策略；DSH 插件页/plugin_manager 启停。apply 记录 writer/actor 与 expectedVersion/before_hash，检测 GUI 或其他客户端在 RSI 之外写 settings，漂移记 state_drift，不覆盖；adopt 覆盖 GUI 已有安装，只观察不接管删除。
 
 **Conformance C0-C4。** C0 静态：manifest schema、protocol 允许集合、kind、capability 名、artifact sha256、detached signature、撤销状态；不证明运行时支持、宿主存在、安装可逆或第三方代码安全。C1 握手与能力：initialize 正负例（major 不匹配、minor 较新、未知 optional、未知 require、重复 initialize、digest 不匹配）、describe 的 declared ⊆ manifest、detect 结构化、health 自检、negotiation record 写入；不证明能力真实、限额被执行、宿主可用。C2 事件回放与去重：raw+normalized golden fixture、seq 连续、ack/backpressure、gap 报告、重复投递幂等、delta/final 一致、resume 双跑不增事件、未知事件 fail-closed、response 等待期间插入 event.batch、慢消费者、断连重放、注入负例（伪造 tool_result、additionalContext 指令、密钥外泄）。C3 安装/卸载/canary：plan 确定性、apply 幂等、before/after 入 ledger、崩溃点注入后的 roll-forward/rollback、uninstall 哈希守卫与 pointer 恢复、managed/protected blocked、hook 崩溃 fail-open、正 canary（no-op skill 与 hook nonce 被复述）与负 canary（卸载后不复述）；canary 绑定 host 版本、binary hash 与时间，过期重跑。C4 行为评测：在声明的任务集、环境、预算与 judge 下比较候选与基线；四态 PASS/FAIL/UNVERIFIED/UNSCORED 加 coverage 与泄漏检查；报告是可校验 Artifact。报告字段：suite_version、layer、check、result、evidence_grade、probe_level、host_version、binary_hash、fixture_hash、observed_at、expires_at、effective_digest、failure_reason、untested；布尔 ok 无法区分不支持、未探测、探测失败与说谎。C1/C3 在宿主版本/配置 hash 变化后必须重跑，旧报告自动过期。
 
@@ -153,7 +153,7 @@ Updated: 2026-11-02
 ### v1 修订候选
 
 - §8 改为 wire contract + Descriptor + Lifecycle 状态机 + events 流 + install.* + conformance C0-C4；保留七类 Adapter 与 Host Adapter 额外职责；明确归一责任：Adapter 做带 mapping_version 的 native→canonical 映射并保留 raw_ref，Kernel 做 schema 校验、去重、全局 seq、入库与不可信字段隔离。
-- §10 把 InstallLedger 扩为 InstallBundle/InstallLedger 两对象与状态机，明确 zero-residue 收窄、backup 在宿主根之外、adopt/observe、签名与撤销绑 declared_digest；ledger 保留 orsi_version。
+- §10 把 InstallLedger 扩为 InstallBundle/InstallLedger 两对象与状态机，明确 zero-residue 收窄、backup 在宿主根之外、adopt/observe、签名与撤销绑 declared_digest；ledger 保留 rsi_version。
 - §11 增加 AdapterSandboxProfile、secret broker 的 wire 形式、approval_mode 传播、provenance/trust 与 injection 负例；§14 的 M2 增加 C0-C3、正负 canary、10 条任务重复、事件填充率、残留扫描与审批传播；M0 改为 0.2 握手 + C0/C1。
 - GLOSSARY 把当前 Artifact（资产）条目改名为 Asset（资产），新增 Artifact（产物）为内容寻址输出；术语统一前，schema 与 API 不要用 Artifact 指资产。
 
@@ -189,7 +189,7 @@ Updated: 2026-11-02
 - zero-residue 的可接受范围：node_modules、pnpm store、marketplace cache、keychain、宿主日志如何登记与清理。
 - 签名与信任：密钥分发、轮换、撤销、离线验证；是否要求所有第三方 adapter 签名。
 - AdapterSandboxProfile 的跨平台实现：macOS sandbox-exec、Linux bwrap/landlock、Windows Job Object/AppContainer 的等价能力。
-- approval_mode 与宿主默认的映射：Claude bypassPermissions、Codex AskForApproval::Never、Harbor approve-all 如何被 ORSI 覆盖或拒绝。
+- approval_mode 与宿主默认的映射：Claude bypassPermissions、Codex AskForApproval::Never、Harbor approve-all 如何被 RSI 覆盖或拒绝。
 - C4 行为评测的统计与 canary 的关系：canary 只证明加载，行为提升仍需 live 重复与 EvalContract。
 - M0 0.1 到 0.2 的 dual-accept 期限；0.1 fixture 是否长期保留，何时只读 legacy。
 - Host Adapter 的进程模型：一宿主一进程还是一宿主多 adapter；多客户端并发握手与事件流如何隔离。
@@ -230,15 +230,15 @@ Updated: 2026-11-02
 | RSIHub handoff 有 staging/backup/digest/symlink 拒绝/崩溃测试 | RSIHub `src/evolve/agent_handoff.py:27-137`、`tests/test_agent_handoff.py:14-61` | code-confirmed + test-confirmed |
 | Harbor BaseAgent 用 14 个静态 AgentCapabilities；ATIF 事后转换 | Harbor `src/harbor/agents/base.py`、`models/trajectories/` | code-confirmed |
 | Harbor artifact manifest 无 sha256；AcpRunner 有 ACP 握手 | Harbor `models/trial/artifact_manifest.py:6-21`、`agents/installed/acp_runner.py:690-707` | code-confirmed |
-| M0 0.1 的 describe 全等、shutdown 不读响应、stderr/env 继承、event 通知会被丢弃 | ORSI `packages/orsi-core/src/adapter.rs`、`src/doctor.rs` | code-confirmed |
-| v1 §8 的 Adapter 生命周期与 §10 InstallLedger 要求 | [架构 v1](../plans/2026-11-01-orsi-architecture-v1.md):180-197,207-215 | ORSI 文档 |
-| 既有四层边界、CapabilityProbe 与 canary 分层 | [CLI 核心与适配器架构](2026-11-01-cli-core-adapter-architecture.md):52-110、[宿主能力探测](2026-11-01-host-probe-and-eval-instrumentation.md):52-65 | ORSI 文档 |
+| M0 0.1 的 describe 全等、shutdown 不读响应、stderr/env 继承、event 通知会被丢弃 | RSI `crates/rsi-core/src/adapter.rs`、`src/doctor.rs` | code-confirmed |
+| v1 §8 的 Adapter 生命周期与 §10 InstallLedger 要求 | [架构 v1](../plans/2026-11-01-rsi-architecture-v1.md):180-197,207-215 | RSI 文档 |
+| 既有四层边界、CapabilityProbe 与 canary 分层 | [CLI 核心与适配器架构](2026-11-01-cli-core-adapter-architecture.md):52-110、[宿主能力探测](2026-11-01-host-probe-and-eval-instrumentation.md):52-65 | RSI 文档 |
 
 ## 适用边界
 
-- 本文基于五个钉版与 ORSI M0 源码的静态阅读；未运行宿主 CLI、未做 canary、未安装插件、未执行克隆仓库代码。
+- 本文基于五个钉版与 RSI M0 源码的静态阅读；未运行宿主 CLI、未做 canary、未安装插件、未执行克隆仓库代码。
 - 版本钉在任务所列发行版与 commit；Claude Code 是还原构建，其路径与行为不等于某个发行版的逐行事实；RSIHub 是无 tag 浅克隆。
 - 「未找到」只表示本轮审阅的克隆与文档中没有证据，不表示上游或托管版没有实现。
-- 结论适用于本地优先、单机 adapter 进程、SQLite 单写者加 CAS 的 ORSI 0.2；多租户、云端 daemon、跨主机事件流不在本轮证据范围。
+- 结论适用于本地优先、单机 adapter 进程、SQLite 单写者加 CAS 的 RSI 0.2；多租户、云端 daemon、跨主机事件流不在本轮证据范围。
 - 文中 Descriptor、CapabilityEntry、CapabilitySet、TraceEvent、event.batch/event.ack/events.fetch、InstallBundle/InstallLedger、AdapterSandboxProfile 与 C0-C4 均为候选；v1 仍是 draft，字段、状态词表与 M2 门槛需 ADR 定稿并登记[术语表](../GLOSSARY.md)。
-- 参考项目的许可证与再分发边界见 [SOURCES.md](../../参考项目/SOURCES.md)；本文只引用机制，不复制代码。
+- 参考项目的许可证与再分发边界见 [SOURCES.md](../../references/SOURCES.md)；本文只引用机制，不复制代码。

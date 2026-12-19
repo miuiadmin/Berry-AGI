@@ -120,7 +120,7 @@ canonical：按设计落地——checker 除 error 外追加一条 `change.appro
 
 ### 2.1 分层：active 根与 canonical target
 
-schema 文件 `packages/orsi-eval-demo/schemas/res1-claim-1.schema.json` 的**根**是今天 `--res1-check` 能接受的 active 形状：`required` 只放 checker 硬要求的字段，枚举钉住 checker 的解析器，`budget` 仍是 bool + `known`/`unknown`。canonical 目标形状放在 `$defs/canonical_claim`，不被根引用——`$defs` 本身不影响校验结果，因此它可被测试读取、被 owner 审阅，但不会让今天的 fixture 或旧 claim 失败。
+schema 文件 `crates/rsi-eval-demo/schemas/res1-claim-1.schema.json` 的**根**是今天 `--res1-check` 能接受的 active 形状：`required` 只放 checker 硬要求的字段，枚举钉住 checker 的解析器，`budget` 仍是 bool + `known`/`unknown`。canonical 目标形状放在 `$defs/canonical_claim`，不被根引用——`$defs` 本身不影响校验结果，因此它可被测试读取、被 owner 审阅，但不会让今天的 fixture 或旧 claim 失败。
 
 owner 签署后把根切到 canonical 是一次独立的 schema MINOR/MAJOR 变更，不在本批。
 
@@ -151,7 +151,7 @@ owner 签署后把根切到 canonical 是一次独立的 schema MINOR/MAJOR 变�
 | `population`/`context`/`metric`/`horizon`/`scope` | object | 否 | `pending_m2` |
 | `contamination` | object | 否 | 见 2.9，`pending_s2` |
 | `plan_ref` | object | 否 | 见 2.9，`pending_s2` |
-| `x-orsi-*` | 任意 | 否 | 唯一合法扩展前缀 |
+| `x-rsi-*` | 任意 | 否 | 唯一合法扩展前缀 |
 
 `declared_grade` 与 `claim_family` 用 `if/then` 绑定：`improvement` 不含 `D0`-`D2`，`diagnostic` 不含 `C0`-`C4`；`REJECT`/`UNSCORED` 两族都可。这与 checker 的 `E_GRADE_FAMILY` 同构，但 schema 只做结构层，checker 保留稳定错误码与路径。
 
@@ -209,7 +209,7 @@ design §3.1 的 envelope 还列了 `prereg_id`、`evidence_refs[]`、`caveats[]
 
 ### 2.9 pending 块
 
-`contamination`：必填 `{status, status_scope, provenance_classes, probes[]}`；`status` 四值 `no_evidence_detected`/`suspected`/`confirmed`/`unknown`；`probe_*` 与 `result` 只写 `type: string` 加 `x-orsi-status: pending_s2`。
+`contamination`：必填 `{status, status_scope, provenance_classes, probes[]}`；`status` 四值 `no_evidence_detected`/`suspected`/`confirmed`/`unknown`；`probe_*` 与 `result` 只写 `type: string` 加 `x-rsi-status: pending_s2`。
 
 `verification_budget`：`verification_budget_id` 与 `status` 必填，10 列 `Quantity` 可选，`required_minimum` 对象，`verification_units` 用 `maxProperties: 0` + `deprecated: true`。
 
@@ -229,9 +229,9 @@ design §3.1 的 envelope 还列了 `prereg_id`、`evidence_refs[]`、`caveats[]
 
 根与所有对象用 `unevaluatedProperties: false`（纯 `properties` 对象可用 `additionalProperties: false`）。理由是 checker 明确忽略未知字段、`normalize_claim` 也只复制已知键，拼写错误（如 `profil`）不会被 checker 发现，schema 闭合是唯一的 typo 闸门。
 
-扩展逃生口只有 `patternProperties: {"^x-orsi-[a-z0-9-]+$": true}`。根有 `allOf`（family/grade、d1 grant、lineage、re_grade 互斥），此时不能用 `additionalProperties: false`——它只认同层 `properties`/`patternProperties`，会把 `if/then` 里声明的字段误判为额外字段。
+扩展逃生口只有 `patternProperties: {"^x-rsi-[a-z0-9-]+$": true}`。根有 `allOf`（family/grade、d1 grant、lineage、re_grade 互斥），此时不能用 `additionalProperties: false`——它只认同层 `properties`/`patternProperties`，会把 `if/then` 里声明的字段误判为额外字段。
 
-`$comment` 只作维护者备注，不承载状态（2020-12 要求实现不得把它收集为 annotation、也不得展示给最终用户）；机器可读状态用 vendor 关键字 `x-orsi-status`，五值：`active_required`、`opt_in_s2`、`pending_m2`、`pending_owner_signature`、`deprecated_alias`。pending 字段绝不进根 `required` 或根 `allOf.then.required`。
+`$comment` 只作维护者备注，不承载状态（2020-12 要求实现不得把它收集为 annotation、也不得展示给最终用户）；机器可读状态用 vendor 关键字 `x-rsi-status`，五值：`active_required`、`opt_in_s2`、`pending_m2`、`pending_owner_signature`、`deprecated_alias`。pending 字段绝不进根 `required` 或根 `allOf.then.required`。
 
 `deprecated: true` 只是 annotation，不会让实例无效；它只用于「仍被接受、且有明确替代」的 legacy 表示：`evidence_grade`、`role=anchor`、`budget.design_match` 布尔、`budget.usage_match=known`、`verification_units`、`sealed_access_minutes`、`cached_tokens`、`defeaters[].status`、`scope.expires_at`、`approval_grant` 五字段旧形。
 
@@ -239,17 +239,17 @@ design §3.1 的 envelope 还列了 `prereg_id`、`evidence_refs[]`、`caveats[]
 
 ### 2.13 `$id` 与文件位置
 
-`$schema` 固定 `https://json-schema.org/draft/2020-12/schema`；`$id` 用绝对 HTTPS URI、不带 fragment，建议 `https://raw.githubusercontent.com/miuiadmin/ORSI/main/packages/orsi-eval-demo/schemas/res1-claim-1.schema.json`，与仓库 remote 一致；同一 `$id` 不得复用于不兼容契约，MAJOR 时换文件名 `res1-claim-2.schema.json`。
+`$schema` 固定 `https://json-schema.org/draft/2020-12/schema`；`$id` 用绝对 HTTPS URI、不带 fragment，建议 `https://raw.githubusercontent.com/miuiadmin/RSI/main/crates/rsi-eval-demo/schemas/res1-claim-1.schema.json`，与仓库 remote 一致；同一 `$id` 不得复用于不兼容契约，MAJOR 时换文件名 `res1-claim-2.schema.json`。
 
-落点统一为 `packages/orsi-eval-demo/schemas/`（复数）：2026-11-14 决策包写的是 `schema/`（单数），与 workflow 及本批实施路径不一致，须同批修正文档。当前该目录不存在，实施时新建。
+落点统一为 `crates/rsi-eval-demo/schemas/`（复数）：2026-11-14 决策包写的是 `schema/`（单数），与 workflow 及本批实施路径不一致，须同批修正文档。当前该目录不存在，实施时新建。
 
-`title` 建议 `ORSI RES-1 claim envelope (res1-claim-1)`；`description` 必须写明「结构校验，不是证据认证，不是 owner 签署；cap、digest、日历与排序留在 `--res1-check`」。
+`title` 建议 `RSI RES-1 claim envelope (res1-claim-1)`；`description` 必须写明「结构校验，不是证据认证，不是 owner 签署；cap、digest、日历与排序留在 `--res1-check`」。
 
 ## 3. fixture 与 checker 映射
 
 ### 3.1 C1 fixture 精确形态
 
-文件 `packages/orsi-eval-demo/tests/fixtures/res1_claim_v0.json`，内容就是今天 checker 的最小合法 C1：
+文件 `crates/rsi-eval-demo/tests/fixtures/res1_claim_v0.json`，内容就是今天 checker 的最小合法 C1：
 
 ```json
 {
@@ -350,7 +350,7 @@ d1 缺 Grant 的最终形态是 `valid=false` + `effective=REJECT`，比 d2 多�
 
 把示例换成 fixture 的精简版：顶层补 `profile`、`declared_grade`、`evidence_level`、`measured_at`、`expires_at`（`expires_at` 从 `scope` 移到顶层）；`verifier` 补 `vi_level`，`jvr` 标 `diagnostic_only`（或写成「不在 v0.1」）；`budget` 改成 `design_match: true` + `usage_match: "known"`；split 用 `disjoint_from[]` 取代 `family_disjoint`/`repo_overlap_count`。
 
-在示例前写明它指向 `packages/orsi-eval-demo/tests/fixtures/res1_claim_v0.json` 与 `packages/orsi-eval-demo/schemas/res1-claim-1.schema.json`，并写明 schema 校验结构、checker 校验 cap/digest/日历/排序。保留「示意、不是完整 schema」的免责声明，但改成「fixture 可通过 schema 与 checker」。
+在示例前写明它指向 `crates/rsi-eval-demo/tests/fixtures/res1_claim_v0.json` 与 `crates/rsi-eval-demo/schemas/res1-claim-1.schema.json`，并写明 schema 校验结构、checker 校验 cap/digest/日历/排序。保留「示意、不是完整 schema」的免责声明，但改成「fixture 可通过 schema 与 checker」。
 
 ### 5.2 design §8.1 BudgetContract
 
@@ -398,28 +398,28 @@ d1 缺 Grant 的最终形态是 `valid=false` + `effective=REJECT`，比 d2 多�
 - defeaters 是否改名 `declared_status` 并把 `target_kind`/`trigger`/`evidence_refs` 降为可选：这会与 checker 现有 8 字段硬要求冲突，须同批改 checker。
 - C2+ 是否在 schema 里条件必填 `anchor`/`plan_ref`/`verification_budget`/`contamination`：本批不做；checker 现在对缺 anchor 发 `W_ANCHOR_NOT_MODELED` 并追加 `anchor.not_modeled` C1，但 schema 条件必填仍未签，C2+ 是否在 schema 层强制仍待 owner。
 - `$id` 的权威 URI：raw.githubusercontent 依赖 main 分支；若改用自持域名或 `urn:`，必须在首次发布前决定。
-- 根 schema 是否接受全对象闭合：闭合能抓 typo，但每个新字段都成为一次 schema MINOR，且非 `x-orsi-` 前缀的扩展会被拒绝。
+- 根 schema 是否接受全对象闭合：闭合能抓 typo，但每个新字段都成为一次 schema MINOR，且非 `x-rsi-` 前缀的扩展会被拒绝。
 - 单一枚举事实源：是否在 `res1_check.rs` 加 `pub const` 的 profile/grade/role/verifier 枚举表，让 schema 测试与解析器比对有唯一来源；否则测试只能硬编码第二份清单。
 
 ## 7. 实施计划
 
 ### 7.1 文件级改动
 
-新增 `packages/orsi-eval-demo/schemas/res1-claim-1.schema.json`（draft 2020-12，根 active，`$defs/canonical_claim` 不被引用）。
+新增 `crates/rsi-eval-demo/schemas/res1-claim-1.schema.json`（draft 2020-12，根 active，`$defs/canonical_claim` 不被引用）。
 
-新增 `packages/orsi-eval-demo/tests/fixtures/res1_claim_v0.json`（§3.1 的 C1 fixture）。
+新增 `crates/rsi-eval-demo/tests/fixtures/res1_claim_v0.json`（§3.1 的 C1 fixture）。
 
-新增 `packages/orsi-eval-demo/tests/res1_schema.rs`（结构不变量 + fixture 过 checker + 负例）。
+新增 `crates/rsi-eval-demo/tests/res1_schema.rs`（结构不变量 + fixture 过 checker + 负例）。
 
-修改 `packages/orsi-eval-demo/src/res1_check.rs`（§4.2 的 REJECT cap；可选：把 `caveats()` 里 `ApprovalGrant shape only` 那条补上 cap 语义）。
+修改 `crates/rsi-eval-demo/src/res1_check.rs`（§4.2 的 REJECT cap；可选：把 `caveats()` 里 `ApprovalGrant shape only` 那条补上 cap 语义）。
 
-修改 `packages/orsi-eval-demo/tests/res1_check.rs` 与 `tests/res1_golden.rs`（§4.3）。
+修改 `crates/rsi-eval-demo/tests/res1_check.rs` 与 `tests/res1_golden.rs`（§4.3）。
 
 修改 design §3.7/§8.1/§10.2/§11.1、claim-schema 决策包、checker note、评测器 README（§5）。
 
 ### 7.2 测试清单
 
-`tests/res1_schema.rs` 至少覆盖：schema 文件可解析、`$schema` 与 `$id` 正确、根 `required` ⊆ `properties`、根 `required` 恰为 checker 硬要求的 12 项、`profile` enum 恰为三值、`declared_grade` 与 `evidence_level` enum 与解析器一致、`claim_family` 两值、`splits.items.required` 三项、`budget.required` 为 `design_match`/`usage_match`、`verifier.required` 三项、`additionalProperties`/`unevaluatedProperties` 策略、`x-orsi-status` 只出现在声明过的 pending 字段、pending 字段不在 `required`、`$ref` 闭包可解析。
+`tests/res1_schema.rs` 至少覆盖：schema 文件可解析、`$schema` 与 `$id` 正确、根 `required` ⊆ `properties`、根 `required` 恰为 checker 硬要求的 12 项、`profile` enum 恰为三值、`declared_grade` 与 `evidence_level` enum 与解析器一致、`claim_family` 两值、`splits.items.required` 三项、`budget.required` 为 `design_match`/`usage_match`、`verifier.required` 三项、`additionalProperties`/`unevaluatedProperties` 策略、`x-rsi-status` 只出现在声明过的 pending 字段、pending 字段不在 `required`、`$ref` 闭包可解析。
 
 fixture 断言：读 fixture 调 `check_value`，断言 `valid`、`effective_grade`、`caps` 三条。
 
@@ -429,17 +429,17 @@ fixture 断言：读 fixture 调 `check_value`，断言 `valid`、`effective_gra
 
 ### 7.3 验收命令
 
-`cargo test -p orsi-eval-demo --offline --test res1_check`
+`cargo test -p rsi-eval-demo --offline --test res1_check`
 
-`cargo test -p orsi-eval-demo --offline --test res1_schema`
+`cargo test -p rsi-eval-demo --offline --test res1_schema`
 
-`cargo test -p orsi-eval-demo --offline --test res1_golden`
+`cargo test -p rsi-eval-demo --offline --test res1_golden`
 
-`cargo test -p orsi-eval-demo --offline`
+`cargo test -p rsi-eval-demo --offline`
 
 `cargo fmt --all -- --check`
 
-`cargo clippy -p orsi-eval-demo --all-targets --offline -- -D warnings`
+`cargo clippy -p rsi-eval-demo --all-targets --offline -- -D warnings`
 
 `node .agents/tools/check-docs.mjs --strict`
 
@@ -452,4 +452,4 @@ fixture 断言：读 fixture 调 `check_value`，断言 `valid`、`effective_gra
 - [RES-1 readiness 审查](2026-11-14-res1-readiness-review.md)
 - [RES-1 S2 阈值决策包](2026-11-14-res1-s2-thresholds.md)
 - [res1-check 检查器笔记](../notes/implemented/architecture/2026-11-14-res1-check-validator.md)
-- [评测器 README](../../packages/orsi-eval-demo/README.md)
+- [评测器 README](../../crates/rsi-eval-demo/README.md)

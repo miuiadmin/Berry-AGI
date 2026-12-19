@@ -4,7 +4,7 @@ Type: survey
 Status: current
 Updated: 2026-11-12
 
-一句话说明：把 coding/RSI、tool-call/API、agentic/terminal 与 general-agent 三路侦察合并成 [56 条数据集目录](../../packages/orsi-eval-demo/datasets/catalog.json)，并从中选出 11 条 direct 条目组成 14.8 MB 的 RES-0 核心集；目录只存元数据与固定 revision 的 URL，不复制第三方 question/gold。
+一句话说明：把 coding/RSI、tool-call/API、agentic/terminal 与 general-agent 三路侦察合并成 [56 条数据集目录](../../crates/rsi-eval-demo/datasets/catalog.json)，并从中选出 11 条 direct 条目组成 14.8 MB 的 RES-0 核心集；目录只存元数据与固定 revision 的 URL，不复制第三方 question/gold。
 
 ## 结论
 
@@ -22,7 +22,7 @@ direct 只描述“数据可直取”，不等于“评测可离线”：SWE-ben
 
 实测部分只做公开元数据读取：Hugging Face dataset API 取 `sha`、`gated`、`license` 与文件树；`curl -sS -I -L` 取每个 direct 文件的 `Content-Length` 与 `x-linked-etag`；GitHub raw 在固定 commit 读 LICENSE/README；`git ls-remote` 取仓库 HEAD commit。没有下载完整数据集，没有运行第三方代码，没有使用 API key、cookie 或登录态。
 
-证据等级分四档：`官方` 指官方仓库、HF dataset card/API、论文或公开 leaderboard；`实测` 指本轮 HF API/HEAD 读取与长度复算；`既有` 指 ORSI 已有调研已核对的数字；`未核实` 直接写进开放问题或 gap，不用推测补齐。
+证据等级分四档：`官方` 指官方仓库、HF dataset card/API、论文或公开 leaderboard；`实测` 指本轮 HF API/HEAD 读取与长度复算；`既有` 指 RSI 已有调研已核对的数字；`未核实` 直接写进开放问题或 gap，不用推测补齐。
 
 本轮对 69 个 direct 文件 URL 做了 HEAD，全部 `Content-Length` 与 HF tree 一致；侦察时原始 `hendrycks/competition_math` 的 `data/MATH.zip` 返回 HTTP 401（数据集 `disabled=true`），因此核心集改用 `EleutherAI/hendrycks_math` 镜像。50 个 LFS 文件的 `x-linked-etag` 是 SHA-256；2026-11-11 获取时对 19 个非 LFS JSON/CSV 逐一实测 SHA-256 并回填，目录现有 23 条 direct / 69 个文件全部有 64 位 pin，合计 37,974,570 字节。
 
@@ -112,7 +112,7 @@ direct 的硬门槛按任务要求执行：公开无 gated、无需登录、单�
 5. RepoBench 的 HF card 同样是裸 `cc`；既有调研写 CC-BY-4.0，但本轮在固定 revision 未找到对应 license 文本。
 6. AgentHarm 的 HF card 是 `license: other` 且没有 license 文本；在拿到 AISI 的书面许可前不能进 direct。
 7. ZebraLogic 的 HF card 没有 license 字段，上游 repo 未定位；在补 license 前只能 blocked。
-8. Rust 侧 parquet parser 的计划：12 条 direct 含 parquet，短期由 acquirer 转 JSONL，长期是否在 `orsi-eval` 内做最小 parquet reader，需要单独决策。
+8. Rust 侧 parquet parser 的计划：12 条 direct 含 parquet，短期由 acquirer 转 JSONL，长期是否在 `rsi-eval` 内做最小 parquet reader，需要单独决策。
 9. Terminal-Bench 2.1 的容器隔离与 test script 只读挂载尚未逐任务证明；5 trials/task 的预算也未核。
 10. AssistantBench 只用 dev 是否足以支撑 general-agent 结论；test 答案隐藏意味着 test 上的数字只能通过 leaderboard 取得。
 11. EvoAgentBench 的 test 隔离与两域 LLM judge 未核实；HF 镜像只含一个域的 test/train，其他域由 benchmark runner 解析上游。
@@ -122,11 +122,11 @@ direct 的硬门槛按任务要求执行：公开无 gated、无需登录、单�
 
 ## 获取命令落地（2026-11-11）
 
-目录已接进 `orsi-eval-demo` 的只读与获取命令。dataset 命令通过 `Catalog::cli()` 加载 catalog：默认解析 `include_str!` 嵌入的 [catalog.json](../../packages/orsi-eval-demo/datasets/catalog.json)，`ORSI_EVAL_DATASET_CATALOG_PATH` 仅作测试/开发覆盖并替换所有 dataset 命令的 catalog。`--list-datasets` 不联网：人类输出 id/category/acquisition/size/files/license/gated，`--json` 输出完整的 `res0-dataset-catalog-1` 目录 JSON（条目保留 files/requirements/verifier/adoption/notes）。`--fetch-dataset <id> --dataset-dir <dir>` 只接受 `acquisition=direct`，目标必须解析到仓库外（复用 `repo_guard`），数据写到 `<dir>/<id>/<path>`；每个文件先写唯一同目录 `.part`，用 `curl -q --fail --location --silent --show-error --proto =https --proto-redir =https --max-redirs 5 --max-time 300 --max-filesize 209715200` 下载，流式复算 SHA-256 与字节数，通过后才 rename，失败删除本次 `.part`。成功后写 `res0-dataset-manifest-1` 的 `MANIFEST.json`，报告为 `res0-dataset-fetch-1`；已有不同文件需 `--force`，且 `--force` 只覆盖该条目列出的文件。BFCL v3 simple 仍是 `builtin`，继续用 `--fetch-bfcl`。
+目录已接进 `rsi-eval-demo` 的只读与获取命令。dataset 命令通过 `Catalog::cli()` 加载 catalog：默认解析 `include_str!` 嵌入的 [catalog.json](../../crates/rsi-eval-demo/datasets/catalog.json)，`RSI_EVAL_DATASET_CATALOG_PATH` 仅作测试/开发覆盖并替换所有 dataset 命令的 catalog。`--list-datasets` 不联网：人类输出 id/category/acquisition/size/files/license/gated，`--json` 输出完整的 `res0-dataset-catalog-1` 目录 JSON（条目保留 files/requirements/verifier/adoption/notes）。`--fetch-dataset <id> --dataset-dir <dir>` 只接受 `acquisition=direct`，目标必须解析到仓库外（复用 `repo_guard`），数据写到 `<dir>/<id>/<path>`；每个文件先写唯一同目录 `.part`，用 `curl -q --fail --location --silent --show-error --proto =https --proto-redir =https --max-redirs 5 --max-time 300 --max-filesize 209715200` 下载，流式复算 SHA-256 与字节数，通过后才 rename，失败删除本次 `.part`。成功后写 `res0-dataset-manifest-1` 的 `MANIFEST.json`，报告为 `res0-dataset-fetch-1`；已有不同文件需 `--force`，且 `--force` 只覆盖该条目列出的文件。BFCL v3 simple 仍是 `builtin`，继续用 `--fetch-bfcl`。
 
-pin 状态：23 条 direct 的全部 69 个文件都有 64 位 SHA-256；2026-11-11 已把 23 条 direct 全部获取到仓外 `/Users/80417957/Documents/datasets/orsi-eval`，共 37,974,570 字节，并逐文件复核 catalog 哈希。gated、docker、git 与 blocked 只登记，不下载；全部 direct 可公开直取不等于全部 56 条目录已下载或可离线运行。
+pin 状态：23 条 direct 的全部 69 个文件都有 64 位 SHA-256；2026-11-11 已把 23 条 direct 全部获取到仓外 `/Users/80417957/Documents/datasets/rsi-eval`，共 37,974,570 字节，并逐文件复核 catalog 哈希。gated、docker、git 与 blocked 只登记，不下载；全部 direct 可公开直取不等于全部 56 条目录已下载或可离线运行。
 
-本轮实现验证先对最小的 direct 条目 `assistantbench-dev` 做真实获取，再用同一命令把 23 条 direct 全部拉到仓外：69 个文件、37,974,570 字节，逐文件 SHA-256/字节与 catalog pin 一致。当时的顶层 `MANIFEST.json` 记录 23 条 entry 与复合摘要，现为 legacy 聚合记录：新的批量获取与校验命令都不写、不校验也不刷新它，状态以 per-dataset `MANIFEST.json` 与 `--verify-datasets` 报告为准。本轮新增数据只落在仓外；仓库内既有 `packages/orsi-eval-demo/fixtures/real/` 的 BigCodeBench/Aider 快照是历史例外（已记录 source/license/url），本轮没有新增或移动它们。gated、docker、git 与 blocked 条目未下载，仍只登记获取配方。数据可获取不等于 Rust 侧可直接消费：12 条 direct 为 parquet，当前没有 parser；也不等于许可已清、verifier 可复现或可再分发。
+本轮实现验证先对最小的 direct 条目 `assistantbench-dev` 做真实获取，再用同一命令把 23 条 direct 全部拉到仓外：69 个文件、37,974,570 字节，逐文件 SHA-256/字节与 catalog pin 一致。当时的顶层 `MANIFEST.json` 记录 23 条 entry 与复合摘要，现为 legacy 聚合记录：新的批量获取与校验命令都不写、不校验也不刷新它，状态以 per-dataset `MANIFEST.json` 与 `--verify-datasets` 报告为准。本轮新增数据只落在仓外；仓库内既有 `crates/rsi-eval-demo/fixtures/real/` 的 BigCodeBench/Aider 快照是历史例外（已记录 source/license/url），本轮没有新增或移动它们。gated、docker、git 与 blocked 条目未下载，仍只登记获取配方。数据可获取不等于 Rust 侧可直接消费：12 条 direct 为 parquet，当前没有 parser；也不等于许可已清、verifier 可复现或可再分发。
 
 ## 批量获取与校验命令（2026-11-12）
 
@@ -134,11 +134,11 @@ pin 状态：23 条 direct 的全部 69 个文件都有 64 位 SHA-256；2026-11
 
 `--verify-datasets --dataset-dir <dir>` 不写文件、不联网，逐 direct 条目逐文件检查存在、字节与 SHA-256，流式读取不整文件进内存；状态为 `ok|missing|mismatch|unpinned`，优先级 `missing > mismatch > unpinned > ok`，无 catalog SHA-256 的文件只校验字节。路径按精确大小写逐段匹配：大小写不敏感文件系统上不同大小写的路径记为 `missing`；条目目录或中间组件是符号链接时拒绝跟随并记为 `mismatch`，末段必须是 regular file。catalog 中的大写 SHA-256 在加载时规范化为小写，manifest 的 SHA-256 比较也不区分大小写。可选读取 per-dataset `MANIFEST.json`，但只在它是 regular file 且不超过 1 MiB 时读取；manifest 不是权威：损坏、超大、schema/id/revision/source/license/catalog_schema_version/逐文件 url/字节/hash 与 catalog 或实测不一致只产生 `manifest_warning` problem 与 `manifest_warnings` 计数，不改变字节状态或退出码；额外文件与 `.part` 不判失败。报告 schema 为 `res0-dataset-verify-1`（`dataset_dir`、`catalog`、`verified`、`missing`、`mismatch`、`unpinned`、`manifest_warnings`、`total_bytes`、`entries[{id,status,files,bytes,problems[]}]`、`caveats`），人类输出 id/status/files/bytes/first problem；全部 `ok` 退出 0，任一 `missing`/`mismatch`/`unpinned` 或目录不存在/不可读/仓内退出 1，缺值/冲突退出 2。目录根的历史顶层 `MANIFEST.json` 只作为 legacy caveat，不校验也不刷新。
 
-两条命令互斥且都必须有 `--dataset-dir`，与 `--list-datasets`、`--fetch-dataset`、`--fetch-bfcl`、suite/`--run-all`、ledger/compare/history/out 与 `--candidate*` 混用退出 2；`--fail-fast` 只与批量获取同用，`--verify-datasets --force` 退出 2。`ORSI_EVAL_DATASET_CATALOG_PATH` 是测试/开发覆盖，设置后替换所有 dataset 命令的 catalog，并在新报告 `catalog.source=override`/`catalog.path` 中留痕；未设置时使用内嵌目录（`source=embedded`）。2026-11-12 对仓外 `/Users/80417957/Documents/datasets/orsi-eval` 实跑校验：23 条 direct 全部 `ok`、69 个文件、37,974,570 字节、0 个 manifest warning；同一目录再跑批量获取：23 条全部完成，`kept_entries=23`、`downloaded_entries=0`、`downloaded_bytes=0`，已有同哈希文件未被重新下载。校验只证明本地字节与 catalog pin 一致，不是上游 attestation，不证明 verifier 或许可；批量获取也不是目录级原子；parquet 仍不可被 Rust 侧直接消费。
+两条命令互斥且都必须有 `--dataset-dir`，与 `--list-datasets`、`--fetch-dataset`、`--fetch-bfcl`、suite/`--run-all`、ledger/compare/history/out 与 `--candidate*` 混用退出 2；`--fail-fast` 只与批量获取同用，`--verify-datasets --force` 退出 2。`RSI_EVAL_DATASET_CATALOG_PATH` 是测试/开发覆盖，设置后替换所有 dataset 命令的 catalog，并在新报告 `catalog.source=override`/`catalog.path` 中留痕；未设置时使用内嵌目录（`source=embedded`）。2026-11-12 对仓外 `/Users/80417957/Documents/datasets/rsi-eval` 实跑校验：23 条 direct 全部 `ok`、69 个文件、37,974,570 字节、0 个 manifest warning；同一目录再跑批量获取：23 条全部完成，`kept_entries=23`、`downloaded_entries=0`、`downloaded_bytes=0`，已有同哈希文件未被重新下载。校验只证明本地字节与 catalog pin 一致，不是上游 attestation，不证明 verifier 或许可；批量获取也不是目录级原子；parquet 仍不可被 Rust 侧直接消费。
 
 ## 来源
 
-- 目录：[catalog.json](../../packages/orsi-eval-demo/datasets/catalog.json)
+- 目录：[catalog.json](../../crates/rsi-eval-demo/datasets/catalog.json)
 - HumanEval：https://huggingface.co/datasets/openai/openai_humaneval
 - MBPP：https://huggingface.co/datasets/google-research-datasets/mbpp
 - BigCodeBench：https://huggingface.co/datasets/bigcode/bigcodebench

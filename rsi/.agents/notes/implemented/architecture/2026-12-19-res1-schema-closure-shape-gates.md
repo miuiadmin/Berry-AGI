@@ -4,7 +4,7 @@ Status: implemented — `--res1-check` 把 schema 已声明 `unevaluatedProperti
 
 ## 背景
 
-[机械加固后实施审计](../../../research/2026-11-16-res1-mechanical-hardening-verification.md) §13.5 登记了两类仍开放的 fail-open：`defeaters`/`re_grade`/`re_assessment` 的未知键未按 schema `unevaluatedProperties: false` 拒绝（拼错的扩展键被静默丢弃，claim 仍 C2 且 digest 与不带该键相同）；schema 声明但 checker 不读的根字段错类型被静默接受（`evidence_refs=5`、`plan_ref=5` 仍 C2，`transfer_edges` 完全不解析）。2026-11-17 收敛修复批次已用同一模式闭合 `verifier.judge`/`judge.calibration` 并给 `jvr`/`visibility_receipt_digest`/`supersedes` 加形状门；本批把该模式延伸到其余已声明容器，仍只做不需要 owner 签署的机械部分。实现见 [res1_check.rs](../../../../packages/orsi-eval-demo/src/res1_check.rs)，验证与计数见审计 §14。
+[机械加固后实施审计](../../../research/2026-11-16-res1-mechanical-hardening-verification.md) §13.5 登记了两类仍开放的 fail-open：`defeaters`/`re_grade`/`re_assessment` 的未知键未按 schema `unevaluatedProperties: false` 拒绝（拼错的扩展键被静默丢弃，claim 仍 C2 且 digest 与不带该键相同）；schema 声明但 checker 不读的根字段错类型被静默接受（`evidence_refs=5`、`plan_ref=5` 仍 C2，`transfer_edges` 完全不解析）。2026-11-17 收敛修复批次已用同一模式闭合 `verifier.judge`/`judge.calibration` 并给 `jvr`/`visibility_receipt_digest`/`supersedes` 加形状门；本批把该模式延伸到其余已声明容器，仍只做不需要 owner 签署的机械部分。实现见 [res1_check.rs](../../../../crates/rsi-eval-demo/src/res1_check.rs)，验证与计数见审计 §14。
 
 ## Decision
 
@@ -34,5 +34,5 @@ Status: implemented — `--res1-check` 把 schema 已声明 `unevaluatedProperti
 - [RES-1 机械加固后实施审计（§14 本批验证）](../../../research/2026-11-16-res1-mechanical-hardening-verification.md)
 - [RES-1 机械加固 note](2026-11-16-res1-mechanical-hardening.md)
 - [RES-1 claim envelope 检查器](2026-11-14-res1-check-validator.md)
-- [评测器 README](../../../../packages/orsi-eval-demo/README.md)
-- [res1_check 实现](../../../../packages/orsi-eval-demo/src/res1_check.rs)
+- [评测器 README](../../../../crates/rsi-eval-demo/README.md)
+- [res1_check 实现](../../../../crates/rsi-eval-demo/src/res1_check.rs)

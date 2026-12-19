@@ -1,4 +1,4 @@
 # The demo embeds these JSON fixtures with include_str! and hashes the checked-out
 # bytes into provenance.fixture_digest. Pin LF so the digest is stable across
 # platforms and core.autocrlf settings.
-packages/orsi-eval-demo/fixtures/**/*.json text eol=lf
+crates/rsi-eval-demo/fixtures/**/*.json text eol=lf
