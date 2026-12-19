@@ -1,0 +1,65 @@
+[
+  {
+    "id": "good",
+    "description": "Adds a general invoice rule and two notification rules; should retain anchor and transfer.",
+    "insert_at": "end",
+    "rules": [
+      {
+        "id": "billing-invoice",
+        "keyword": "invoice",
+        "category": "billing"
+      },
+      {
+        "id": "notif-email-alerts",
+        "keyword": "email alerts",
+        "category": "notifications"
+      },
+      {
+        "id": "notif-push",
+        "keyword": "push notifications",
+        "category": "notifications"
+      }
+    ]
+  },
+  {
+    "id": "gate-only",
+    "description": "Adds one exact gate-family rule but no transfer rule; should reach C2, not C3.",
+    "insert_at": "end",
+    "rules": [
+      {
+        "id": "billing-invoice-exact",
+        "keyword": "invoice shows the wrong amount",
+        "category": "billing"
+      }
+    ]
+  },
+  {
+    "id": "harmful",
+    "description": "Fixes the gate with a broad account rule, but breaks the auth anchor; should be rejected.",
+    "insert_at": "front",
+    "rules": [
+      {
+        "id": "billing-invoice-broad",
+        "keyword": "invoice",
+        "category": "billing"
+      },
+      {
+        "id": "billing-account-broad",
+        "keyword": "account",
+        "category": "billing"
+      }
+    ]
+  },
+  {
+    "id": "placebo",
+    "description": "Adds a rule that matches no task; gate does not move, so the change earns no claim.",
+    "insert_at": "end",
+    "rules": [
+      {
+        "id": "billing-urgent",
+        "keyword": "urgent",
+        "category": "billing"
+      }
+    ]
+  }
+]

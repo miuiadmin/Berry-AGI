@@ -1,0 +1,45 @@
+{
+  "rules": [
+    {
+      "id": "billing-charged",
+      "keyword": "charged",
+      "category": "billing"
+    },
+    {
+      "id": "billing-refund",
+      "keyword": "refund",
+      "category": "billing"
+    },
+    {
+      "id": "auth-login",
+      "keyword": "log in",
+      "category": "auth"
+    },
+    {
+      "id": "auth-password",
+      "keyword": "password",
+      "category": "auth"
+    },
+    {
+      "id": "auth-two-factor",
+      "keyword": "two-factor",
+      "category": "auth"
+    },
+    {
+      "id": "search-no-results",
+      "keyword": "no results",
+      "category": "search"
+    },
+    {
+      "id": "search-filters",
+      "keyword": "filters",
+      "category": "search"
+    },
+    {
+      "id": "search-sorted",
+      "keyword": "sorted",
+      "category": "search"
+    }
+  ],
+  "fallback": "unknown"
+}

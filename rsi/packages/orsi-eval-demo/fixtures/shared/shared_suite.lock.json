@@ -1,0 +1,7 @@
+{
+  "note": "Expected digests for shared_suite.json, kept outside the fixture data so an uncoordinated fixture edit is a visible pin mismatch. This is a fixture-drift lock, not external attestation; editing the fixture and this lock file together is not prevented. Encodings: anchor_manifest_sha256 covers the anchor cases' length-prefixed (case_id, split, family, test) sequence in fixture order; verifier_receipt_sha256 covers all cases in the same encoding; baseline_sha256 and candidate_sha256 are sha256(code).",
+  "anchor_manifest_sha256": "cf93240f67abce0bbc106db6fcbe656b5787feeceb84e5c666f34aea31277114",
+  "verifier_receipt_sha256": "87c4908a832df568c6e5a1ecb2d66db8a7da5e76e573b45e32fc34b1b3ca299c",
+  "baseline_sha256": "eb5a6f5591a9ffe82f653b07ad5371ed87cbda6ab6b269d0e20df6b6daed1459",
+  "candidate_sha256": "6b2acb721e38388cfeca24dd519952f8f1f2b73688170fa43e0a61b4588ea24b"
+}

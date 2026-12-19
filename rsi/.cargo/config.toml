@@ -1,0 +1,15 @@
+# 构建足迹限制（rust-build-footprint）：dev/test 只留行号表、依赖无调试信息、关增量缓存。
+# 覆盖优先级：命令行 > 环境变量（CARGO_PROFILE_*）> 本文件 > Cargo.toml。
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+debug = "line-tables-only"
+
+[build]
+jobs = 4

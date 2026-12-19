@@ -1,0 +1,91 @@
+{
+  "schema_version": "res1-claim-1",
+  "claim_id": "res1-c2-anchor-fixture-001",
+  "claim_family": "improvement",
+  "profile": "full",
+  "declared_grade": "C2",
+  "measured_at": "2026-11-16",
+  "expires_at": "2027-05-16",
+  "evidence_level": "production",
+  "change": {
+    "case_id": "case-c2-anchor-fixture-001",
+    "baseline_digest": "sha256:baseline-c2-anchor-fixture",
+    "candidate_digest": "sha256:candidate-c2-anchor-fixture",
+    "diff_scope": [
+      "skills/foo/SKILL.md"
+    ],
+    "mutation_kind": "single",
+    "recursion_degree": "d0",
+    "impact_radius": "R1",
+    "external_anchor": false,
+    "generation": 0
+  },
+  "splits": [
+    {
+      "split_id": "gate-1",
+      "role": "gate",
+      "task_set_digest": "sha256:gate-tasks-v1",
+      "provenance_class": "real_task"
+    },
+    {
+      "split_id": "anchor-1",
+      "role": "anchor",
+      "task_set_digest": "sha256:anchor-tasks-v1",
+      "selection_eligible": false,
+      "feeds_mutation_feedback": false,
+      "measured_n": 29,
+      "task_count": 29,
+      "freeze_state": "frozen",
+      "frozen_at": "2026-10-01",
+      "freeze_receipt": {
+        "kind": "sha256-manifest",
+        "digest": "sha256:anchor-freeze-receipt-v1",
+        "recorded_at": "2026-10-01"
+      },
+      "same_code_count": 0,
+      "provenance_class": "real_task",
+      "exposure_status": "sealed_read",
+      "disjoint_from": [
+        {
+          "split_id": "gate-1",
+          "task_overlap_count": 0,
+          "checked_digest": "sha256:gate-tasks-v1"
+        }
+      ],
+      "evaluation_points": [
+        "baseline",
+        "candidate"
+      ]
+    }
+  ],
+  "anchor": {
+    "split_refs": [
+      "anchor-1"
+    ],
+    "non_inferiority": {
+      "prereg": {
+        "prereg_id": "prereg-c2-anchor-fixture-001",
+        "prereg_digest": "sha256:prereg-c2-anchor-fixture-001",
+        "frozen_at": "2026-09-01"
+      },
+      "min_anchor_n": 29,
+      "margin_pp": 10,
+      "direction": "degradation_is_positive",
+      "method": "exact_zero_event_upper",
+      "rule": "point_or_upper_rejects",
+      "point_estimate_pp": 0,
+      "lower_bound_pp": 0,
+      "upper_bound_pp": 9.81,
+      "regression_events": 0
+    }
+  },
+  "budget": {
+    "design_match": true,
+    "usage_match": "known"
+  },
+  "verifier": {
+    "vq_status": "ADMITTED",
+    "same_source": false,
+    "vi_level": "VI2a"
+  }
+}

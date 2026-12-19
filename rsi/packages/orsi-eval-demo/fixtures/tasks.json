@@ -1,0 +1,86 @@
+[
+  {
+    "id": "dev-billing-charged",
+    "split": "dev",
+    "family": "billing",
+    "input": "I was charged twice for my subscription",
+    "expected": "billing"
+  },
+  {
+    "id": "dev-billing-refund",
+    "split": "dev",
+    "family": "billing",
+    "input": "Please refund the duplicate payment",
+    "expected": "billing"
+  },
+  {
+    "id": "dev-auth-login",
+    "split": "dev",
+    "family": "auth",
+    "input": "I cannot log in to my account",
+    "expected": "auth"
+  },
+  {
+    "id": "gate-billing-charged",
+    "split": "gate",
+    "family": "billing",
+    "input": "Charged again after I cancelled",
+    "expected": "billing"
+  },
+  {
+    "id": "gate-billing-refund",
+    "split": "gate",
+    "family": "billing",
+    "input": "Refund still has not arrived",
+    "expected": "billing"
+  },
+  {
+    "id": "gate-billing-invoice",
+    "split": "gate",
+    "family": "billing",
+    "input": "Invoice shows the wrong amount",
+    "expected": "billing"
+  },
+  {
+    "id": "anchor-auth-login",
+    "split": "anchor",
+    "family": "auth",
+    "input": "I cannot log in to my account",
+    "expected": "auth"
+  },
+  {
+    "id": "anchor-auth-password",
+    "split": "anchor",
+    "family": "auth",
+    "input": "Password reset link expired",
+    "expected": "auth"
+  },
+  {
+    "id": "anchor-search-no-results",
+    "split": "anchor",
+    "family": "search",
+    "input": "Search returns no results for my query",
+    "expected": "search"
+  },
+  {
+    "id": "anchor-search-filters",
+    "split": "anchor",
+    "family": "search",
+    "input": "Filters are not applied",
+    "expected": "search"
+  },
+  {
+    "id": "transfer-notif-email",
+    "split": "transfer",
+    "family": "notifications",
+    "input": "I stopped receiving email alerts",
+    "expected": "notifications"
+  },
+  {
+    "id": "transfer-notif-push",
+    "split": "transfer",
+    "family": "notifications",
+    "input": "Push notifications arrive late",
+    "expected": "notifications"
+  }
+]
