@@ -1,7 +1,9 @@
 //! Resolve repository roots at runtime instead of trusting the build checkout.
 //!
 //! The BFCL fetch target and the tool-suite data directory must stay outside
-//! any checkout, because third-party data must not enter the repository. A
+//! any checkout, because third-party data must not enter the repository. The
+//! one sanctioned exception is a top-level `datasets/` directory that is local
+//! and git-ignored. A
 //! compile-time `CARGO_MANIFEST_DIR` only protects the checkout the binary was
 //! built in: copying the binary to another checkout, or moving the repository,
 //! would otherwise leave the new checkout unprotected. This module combines
@@ -73,6 +75,12 @@ pub fn containing_repository(resolved: &Path) -> Option<PathBuf> {
         if !roots.iter().any(|root| root == &build_root) {
             roots.push(build_root);
         }
+    }
+    if roots
+        .iter()
+        .any(|root| resolved.starts_with(root.join("datasets")))
+    {
+        return None;
     }
     roots.into_iter().find(|root| resolved.starts_with(root))
 }
@@ -154,5 +162,21 @@ mod tests {
         let dir = tempdir();
         let target = dir.path().join("plain").join("target");
         assert_eq!(containing_repository(&target), None);
+    }
+
+    #[test]
+    fn local_datasets_directory_is_not_a_repository_target() {
+        let dir = tempdir();
+        let repo = dir.path().join("repo");
+        fs::create_dir_all(repo.join("datasets").join("bfcl")).expect("create datasets");
+        fs::create_dir_all(repo.join("packages")).expect("create packages");
+        fs::create_dir(repo.join(".git")).expect("create .git");
+        let datasets = repo.join("datasets").join("bfcl");
+        assert_eq!(containing_repository(&datasets), None);
+        let packages = repo.join("packages");
+        assert_eq!(
+            containing_repository(&packages),
+            Some(fs::canonicalize(&repo).expect("canonical repo"))
+        );
     }
 }
