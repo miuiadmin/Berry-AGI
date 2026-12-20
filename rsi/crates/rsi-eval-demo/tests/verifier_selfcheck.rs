@@ -1,5 +1,9 @@
 use rsi_eval_demo::res1_check::{self, CheckError};
+use rsi_eval_demo::json_dup_keys::{DuplicateKeyScan, scan_duplicate_object_keys};
+use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::fmt;
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> (String, Value) {
@@ -254,5 +258,181 @@ fn canonical_field_mutation_sweep_changes_digest_or_fails() {
             report["request_digest"], base_digest,
             "non-projected mutation `{label}` must not change request_digest"
         );
+    }
+}
+
+struct ReferenceState {
+    path: Vec<String>,
+    first: Option<(String, String)>,
+}
+
+fn escape_reference(token: &str) -> String {
+    token.replace('~', "~0").replace('/', "~1")
+}
+
+fn pointer_reference(path: &[String], token: &str) -> String {
+    let mut pointer = String::new();
+    for part in path {
+        pointer.push('/');
+        pointer.push_str(part);
+    }
+    pointer.push('/');
+    pointer.push_str(&escape_reference(token));
+    pointer
+}
+
+struct ReferenceSeed<'a> {
+    state: &'a mut ReferenceState,
+}
+
+impl<'de> DeserializeSeed<'de> for ReferenceSeed<'_> {
+    type Value = ();
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(ReferenceVisitor { state: self.state })
+    }
+}
+
+struct ReferenceVisitor<'a> {
+    state: &'a mut ReferenceState,
+}
+
+impl<'de> Visitor<'de> for ReferenceVisitor<'_> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("any valid JSON value")
+    }
+
+    fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_none<E>(self) -> Result<Self::Value, E> {
+        Ok(())
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        let mut index = 0usize;
+        loop {
+            self.state.path.push(index.to_string());
+            let next = seq.next_element_seed(ReferenceSeed {
+                state: &mut *self.state,
+            })?;
+            self.state.path.pop();
+            if next.is_none() {
+                break;
+            }
+            index += 1;
+        }
+        Ok(())
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut seen = HashSet::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if !seen.insert(key.clone()) && self.state.first.is_none() {
+                let pointer = pointer_reference(&self.state.path, &key);
+                self.state.first = Some((pointer, key.clone()));
+            }
+            self.state.path.push(escape_reference(&key));
+            map.next_value_seed(ReferenceSeed {
+                state: &mut *self.state,
+            })?;
+            self.state.path.pop();
+        }
+        Ok(())
+    }
+}
+
+fn reference_duplicate(text: &str) -> Option<(String, String)> {
+    let mut state = ReferenceState {
+        path: Vec::new(),
+        first: None,
+    };
+    let mut deserializer = serde_json::Deserializer::from_str(text);
+    ReferenceSeed {
+        state: &mut state,
+    }
+    .deserialize(&mut deserializer)
+    .ok()?;
+    deserializer.end().ok()?;
+    state.first
+}
+
+fn assert_scanner_matches_reference(text: &str) {
+    let expected = reference_duplicate(text);
+    match (expected, scan_duplicate_object_keys(text.as_bytes())) {
+        (None, DuplicateKeyScan::Clean) => {}
+        (Some((pointer, key)), DuplicateKeyScan::Duplicate(actual)) => {
+            assert_eq!(actual.pointer, pointer, "pointer mismatch for {text}");
+            assert_eq!(actual.key, key, "key mismatch for {text}");
+        }
+        (expected, actual) => {
+            panic!("scanner/reference mismatch for {text}: expected {expected:?}, got {actual:?}");
+        }
+    }
+}
+
+#[test]
+fn independent_reference_duplicate_key_scanner_matches_generated_corpus() {
+    let keys = ["a", "b", "a/b", "a~b", "\\u0061", "k"];
+    for first in keys {
+        for second in keys {
+            assert_scanner_matches_reference(&format!(
+                "{{\"{first}\":1,\"{second}\":2}}"
+            ));
+            assert_scanner_matches_reference(&format!(
+                "{{\"outer\":[{{\"{first}\":1}},{{\"{second}\":2}}]}}"
+            ));
+            assert_scanner_matches_reference(&format!(
+                "{{\"left\":{{\"{first}\":1}},\"right\":{{\"{second}\":2}}}}"
+            ));
+        }
+    }
+    for case in [
+        "{}",
+        "{\"a\":1,\"b\":2}",
+        "{\"a\":{\"b\":{\"c\":1,\"c\":2}}}",
+        "{\"z\":{\"a\":1,\"a\":2},\"b\":1,\"b\":2}",
+        "{\"arr\":[[{\"a\":1,\"a\":2}]]}",
+        "{\"a\":1,\"\\u0061\":2}",
+        "{\"\\u0061\":1,\"a\":2}",
+        "{\"a\":1,\"A\":2}",
+        "{\"a/b\":1,\"a~b\":2}",
+        "{\"a/b\":1,\"a/b\":2}",
+        "{\"a~b\":1,\"a~b\":2}",
+        " { \"a\" : 1 , \"b\" : { \"c\" : 1 , \"c\" : 2 } } ",
+    ] {
+        assert_scanner_matches_reference(case);
     }
 }

@@ -43,18 +43,20 @@ Updated: 2026-12-20
 
 - RES-1 文档补充：预注册内容契约、换尺子双口径规则、非对称风险红线、实现侧变异与独立参照/旧域零差分、元评测执行核验。
 - M3 文档补充吸收条款：预注册内容契约、证据包与执行回执、换尺子、非对称风险红线、经验/知识治理、未来 scope-change 边界。
-- `rsi-eval-demo` 新增 `tests/verifier_selfcheck.rs`：旧域 fixture digest 快照、根必填字段删除 fail-closed 扫描、canonical 字段变更必须改 digest 或报错（并验证非投影字段不改 digest）。
+- `rsi-eval-demo` 新增 `tests/verifier_selfcheck.rs`：旧域 fixture digest 快照、根必填字段删除 fail-closed 扫描、canonical 字段变更必须改 digest 或报错（并验证非投影字段不改 digest），以及独立参照（serde 自定义 visitor）对 duplicate-key scanner 的生成语料穷举对照。
 - 提供可复现的 verifier 实现侧变异审计脚本 `crates/rsi-eval-demo/scripts/verifier_mutation_audit.py`；2026-12-20 执行结果为 4/4 killed（仅 `mechanism_demo`/`diagnostic_only`，不等于 oracle 强）。
 - `rsi-eval-demo` README 补自检说明与文件登记。
 
 ### 批 2（待 M2/M3 实现，需 owner 签署）
 
+- 已整理 owner 决策提案包：[微信文章吸收批 2 owner 决策提案包](2026-12-20-wechat-absorption-owner-decisions.md)（AD-1..AD-8，待逐项签署/退回/改选）。
 - 按 owner 签署后的 schema 变更，把预注册内容契约、证据包、执行回执、非对称风险红线、记忆治理字段落到 `ProposalHypothesis`、`GateDecision`、`Attribution`、`ExperienceRecord`、`ApplyRecord`。
 - 复用现有 M2/M3 对象；不建第二套 eval/experience/proposal store。
 - 任何 schema 字段新增先走 ADR/owner 决策，不把批 1 的文档条款直接当作已实现。
 
 ### 批 3（M3 之后，另行 scope-change）
 
+- 已整理候选轨道提案：[批 3 后续轨道提案](2026-12-20-m4-workflow-runtime-absorption-proposal.md)（轨道 A-D，待 M3b/M2x 或 owner 授权后分别拆 ADR）。
 - Durable Runtime、Router–Worker 异步委派、Brain–Hands、Knowledge Wiki 构建/查询分离、CUA adapter、多智能体编排。
 - 每项单独提案、单独评估与回滚；先完成 M3b 真实闭环与 M2x 前置。
 
@@ -67,6 +69,5 @@ Updated: 2026-12-20
 
 ## 未完成事项
 
-- [ ] 批 2：等待 M2/M3 实现与 owner 对相关 schema/决策项的签署后，落字段与测试。
-- [ ] 批 3：M3b 后按需单独立项 durable runtime、多智能体、Knowledge Wiki 与 CUA 适配。
-- [ ] 将 `rsi-eval-demo` 的独立参照穷举从机械层扩展到更多可枚举校验面（当前批 1 只覆盖 fixture 旧域快照与 claim 字段变异扫描）。
+- [ ] 批 2：等待 owner 对 [批 2 提案包](2026-12-20-wechat-absorption-owner-decisions.md) AD-1..AD-8 的签署后，按签署结果落 schema/字段与测试。
+- [ ] 批 3：M3b/M2x 完成或 owner 授权后，按 [后续轨道提案](2026-12-20-m4-workflow-runtime-absorption-proposal.md) 的轨道 A-D 分别拆 proposal/ADR。

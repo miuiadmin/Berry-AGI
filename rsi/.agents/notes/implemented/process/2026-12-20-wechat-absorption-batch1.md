@@ -10,7 +10,9 @@ Status: implemented — 批 0/1 已落为吸收计划、RES-1/M3 文档条款、
 
 - 以 [微信文章吸收计划](../../../plans/2026-12-20-wechat-absorption-plan.md) 做分层映射：批 0 调研与矩阵；批 1 只落协议条款与 verifier 自检，不改 M3 scope、不新增 schema；批 2 等 M2/M3 实现与 owner 签署；批 3 将 durable runtime、多智能体、Knowledge Wiki、CUA adapter 留作单独 scope-change。
 - 批 1 在 RES-1 补：预注册内容契约（预测改善切片/竞争解释/放弃判据）、换尺子双口径规则、非对称风险红线、实现侧变异与独立参照/旧域零差分、元评测执行核验；在 M3 §4.1 补对应吸收条款与未来映射边界。
-- 在 `rsi-eval-demo` 新增 `tests/verifier_selfcheck.rs`（旧域 digest 快照、根必填字段删除 fail-closed 扫描、canonical 字段变异扫描、非投影字段不改 digest）与 `scripts/verifier_mutation_audit.py`（4 个源码单点变异，2026-12-20 实测 4/4 killed，标 `mechanism_demo`/`diagnostic_only`）。
+- 在 `rsi-eval-demo` 新增 `tests/verifier_selfcheck.rs`（旧域 digest 快照、根必填字段删除 fail-closed 扫描、canonical 字段变异扫描、非投影字段不改 digest、独立参照 duplicate-key 语料对照）与 `scripts/verifier_mutation_audit.py`（4 个源码单点变异，2026-12-20 实测 4/4 killed，标 `mechanism_demo`/`diagnostic_only`）。
+- 批 2 前置准备：新增 [批 2 owner 决策提案包](../../../plans/2026-12-20-wechat-absorption-owner-decisions.md)（AD-1..AD-8），未签前不改 schema/checker。
+- 批 3 前置准备：新增 [后续轨道提案](../../../plans/2026-12-20-m4-workflow-runtime-absorption-proposal.md)（durable runtime/多智能体/Knowledge Wiki/CUA 四轨道，待 M3b/M2x 或 owner 授权后单独拆 ADR）。
 
 ## Alternatives considered
 

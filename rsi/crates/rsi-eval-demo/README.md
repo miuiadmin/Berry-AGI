@@ -833,7 +833,7 @@ placebo          0/6     6/6*       0/2      C0    REJECT
 
 按 [微信文章吸收计划](../../.agents/plans/2026-12-20-wechat-absorption-plan.md) 批 1，把外部文章中的 verifier 自检原则落为可复算测试与开发脚本；这些结果均为 `mechanism_demo`/`diagnostic_only`，不证明证据真实、不认证 grade，也不把 mutation score 当 oracle 强度：
 
-- `tests/verifier_selfcheck.rs`：固定旧域 fixture digest 与 caps/findings 快照（`res1_claim_v0.json` 与 `res1_claim_system_v0.json` 同 digest，`res1_claim_c2_anchor_v0.json` 固定 `92a1891b…`，canonical loop fixture 仍被 active checker 拒绝）；对 12 个根必填字段逐个删除做 fail-closed 扫描；对 claim_id/日期/change/split/budget/verifier/evidence_level 等 canonical 字段做变异扫描（必须改 digest 或报错），并断言未知根字段、`verifier.jvr` 与 `verifier.visibility_receipt_digest` 不改 digest。
+- `tests/verifier_selfcheck.rs`：固定旧域 fixture digest 与 caps/findings 快照（`res1_claim_v0.json` 与 `res1_claim_system_v0.json` 同 digest，`res1_claim_c2_anchor_v0.json` 固定 `92a1891b…`，canonical loop fixture 仍被 active checker 拒绝）；对 12 个根必填字段逐个删除做 fail-closed 扫描；对 claim_id/日期/change/split/budget/verifier/evidence_level 等 canonical 字段做变异扫描（必须改 digest 或报错），并断言未知根字段、`verifier.jvr` 与 `verifier.visibility_receipt_digest` 不改 digest；另用 serde 自定义 visitor 写独立参照，对 duplicate-key scanner 做生成语料对照（嵌套对象/数组、转义 key、`/` 与 `~` pointer）。
 - `scripts/verifier_mutation_audit.py`：对 `src/res1_check.rs` 的 4 个精确源码位置注入单点变异（CLAIM_SCHEMA、judge advisory-only、C4 closed、grade-family 检查），运行 `tests/res1_check.rs` + `tests/res1_golden.rs` 后恢复源码；2026-12-20 实测 4/4 killed。该脚本是开发/诊断工具，不是 CI gate；覆盖与存活清单必须结合 RES-1 §5.3 的独立参照/旧域零差分一起看。
 
 相关规则见 RES-1 §4.2/§4.10/§5.1/§5.3/§9.7 与 M3 §4.1；来源与证据分级见 [微信文章调研](../../.agents/research/2026-12-20-wechat-workflow-rsi-articles.md)。
