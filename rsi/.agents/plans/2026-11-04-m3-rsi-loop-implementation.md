@@ -2,7 +2,7 @@
 
 Type: plan
 Status: draft
-Updated: 2026-11-04
+Updated: 2026-12-20
 
 一句话说明：把 M2 的 EvalContract/EvalReport 与 RSI 诊断、技能/经验、事故审计接成一条本地单用户闭环：一次真实失败如何变成可证伪提案、冻结评测、归因、Gate、受控 Apply、Monitor 与 Rollback；本文是实施规格，不是已实现能力。
 
@@ -42,6 +42,7 @@ Updated: 2026-11-04
 - 不做 PriceBook/成本账本；USD 成本只标 Unaccounted/UNVERIFIED。
 - 不做 daemon；Monitor 只能下次命令扫描 + 本地日志，不承诺 armed watch/dead-man/24x7。
 - 不做 second EvalContract/EvalReport/ApprovalGrant/Experience store/Proposal ledger。
+- 2026-12-20 吸收外部文章概念不改变本范围：durable runtime、多智能体 Router–Worker、Brain–Hands、Knowledge Wiki、CUA adapter 仍不是 M3 实现目标；仅作为后续 scope-change 设计输入（见 [微信文章吸收计划](2026-12-20-wechat-absorption-plan.md)）。
 
 ### 1.3 M2 前置
 
@@ -96,6 +97,17 @@ M3.0 开始前必须冻结 M2 implementation spec：TaskCard、EvalContract、Ev
 8. **Monitor。** 输入 applied/probation admission、冻结 MonitorPlan、真实轨迹/canary、instrument/model/asset digest、用户反馈、预算；输出 observations、regression_detected/asset_stale、rollback_requested、必要时新 FailureCase、EffectClaim/Experience stale；前置指标/窗口/阈值/早停 Apply 前预注册、不复用 confirmation/held-out、telemetry/capture 已知、canary 可用、无 daemon 时下次命令扫描；事件 monitor/window_opened|sample_recorded|regression_detected|inconclusive|closed、rsi/asset_stale、rsi/rollback_requested、security/detected（若 M2）；状态 observing→passed|regressed|inconclusive，Admission 通常不变，EffectClaim/Experience active→stale，probation 超时→inconclusive/rolled_back；人工门回归/危害确认与 rollback 默认人工，只有预注册、可逆、本地、无外部副作用的动作可自动，不承诺 armed watch/dead-man/自动 pause/24x7；失败边界 monitor 不是因果、telemetry 缺失=unknown 不是成功、不得事后改阈值、false positive 保留证据、低流量需 max window、rollback 触发不等于证明效应方向。
 9. **Consolidate。** 输入 confirmed Diagnosis、Attribution/EffectClaim、counterevidence、eval_refs、scope/owner、用户纠正、rejection_class、预算；输出 ExperienceDecision、ExperienceRecord、ExperienceState、EffectClaim、RetrievalExposure、索引；前置 evidence 可解析、active 需两条独立失败+匹配成功对照+held-out 干预或确定性机制、negative 仅 rejection_class=proposal 且有 execution contrast、scope/owner/expires_at 已定、人工批准、sealed/gold 不入库；事件 rsi/experience_decision|recorded|activated|disputed|stale|expired|superseded|quarantined|refuted|archived、rsi/effect_claim_issued|active|stale|expired|revoked|superseded、retrieval/recorded；状态 candidate→active→disputed/stale/expired/superseded/refuted/archived，candidate→rejected|refuted，active→quarantined，quarantined→active/refuted/expired；人工门 active/negative candidate/scope/expiry、单次成功只能 observation、NO_ENTRY 可机械、默认不共享不跨 scope；失败边界 implementation/measurement/environment 失败→NO_ENTRY/retry、无 counterevidence 不 active、同 cue 正负冲突→disputed、expires_at 空拒绝、过期退出检索但保留 payload、检索 gate 失败空注入、Record 不含脚本/hooks。
 10. **Rollback。** 输入回归/security/人工触发、Admission、上一已验证 revision、rollback_plan/journal、before/after、Grant 或预注册策略、副作用分类、预算；输出 rolled_back、restored revision、rollback receipt、Experience quarantine、EffectClaim revoked、失败证据保留、必要时新 FailureCase；前置 target 可取回、before/after 已记录、Grant/策略有效、无 in-flight apply lease、副作用已分类、post-rollback state_digest 可校验；事件 admission/rollback_requested|rolled_back|rollback_failed、asset/rolled_back|restored、rsi/effect_claim_revoked、rsi/experience_quarantined、rsi/cycle_closed|superseded、security/detected（若 M2）；状态 adopted|probation→rollback_pending→rolled_back|rollback_failed，Proposal applied→rolled_back，EffectClaim active→revoked，Experience active→quarantined/refuted，cycle applied|monitoring→rolled_back→closed|superseded；人工门除预注册、可逆、本地、无外部副作用外均人工，L3/不可逆/外发/凭据/SEV 必须人工，单用户 self_attested+冷却+二次确认，模型不能自报成功；失败边界 rollback 失败写 rollback_failed 绝不标 restored、部分恢复不是成功、外部副作用只能 compensate、崩溃按 hash+idempotency 重入、state_digest 不一致重开、旧版本只 supersede、revoke≠停止进程、kill≠severity、rollback≠重评。
+
+### 4.1 吸收条款（2026-12-20，不改现有 schema 冻结）
+
+以下条款来自 [微信文章吸收计划](2026-12-20-wechat-absorption-plan.md) 批 1；在 M2/M3 schema 正式纳入前只是设计约束，不得在检查器/实现中单方面改字段或伪造已实现：
+
+- **预注册内容契约**：`ProposalHypothesis`/PAP 在现有 `falsifier`/`predicted_effect`/`conditions`/`contraindications` 外，须能写清预期改善的具体切片、可观测竞争解释与放弃/停止判据；缺项不得进入确认性解释，只能 `direction_only`/`insufficient`。GatePre 以 PAP 为唯一家，预注册冻结后不得原地改分析字段。
+- **证据包与执行回执**：GateFinal/Apply/Attribution 的证据必须能回答“为何改、改哪、怎么验证、请求/日志/状态变化、最终状态、未覆盖风险”；实际执行以平台运行记录/回执核验，不以 Agent 自报为准；缺失执行记录按未测量/`UNSCORED`，不能按成功。
+- **换尺子双口径**：verifier/rubric/judge/runner/image 变更必须产生新 `measurement_id`，旧报告不直接比较；需要对比时在冻结的新旧共有样本上双口径重评并同时保留两套分数与差异披露；换尺子不改变 `measurement_id` 不可比语义。
+- **非对称风险红线**：高置信误判、张冠李戴、越权/不可逆副作用等高风险错误必须在预注册中单列 redline 指标与阈值，作为独立否决项；不能加权平均或整体涨分抵消。
+- **经验/知识治理**：`ExperienceRecord` 遵守来源+as-of、`valid_from/valid_to`、反证与 scope；冲突不删除，标 `disputed`/CONFLICT 双保留；否定性结论限定“此文档未披露”而非全局不存在；晋升 active 仍须人工评审与普适性过滤，临时处理不固化；查询/推理阶段不得写回长期记忆。
+- **未来映射**：`_gCP`/`xlvv` 的持久 Turn/检查点/租约接管/outbox 去重/外部副作用核实/Brain–Hands/Router–Worker 只作为未来 runtime 与多智能体 scope-change 参考，M3 不实现；`1JhA` 的共享状态表/任务树/三层安全与 `Pc-jb` 的 Knowledge Wiki 构建/查询分离、`Wm1` 的 CUA 权限门控同理。
 
 ## 5. 状态机与事件矩阵
 
